@@ -295,7 +295,7 @@ R5上 問13 と同型。tf 6小問のうちA問題で出る唯一の型で、上
 
 解答先に自分で解いてから開く
 
-フィードバック結合  $W=\dfrac{G}{1+GH}$  に  $H=1$  を代入： $W(s)=\dfrac{G}{1+G}=\dfrac{\frac{9}{1+2s}}{1+\frac{9}{1+2s}}=\dfrac{9}{(1+2s)+9}=\dfrac{9}{10+2s}=\dfrac{0.9}{1+0.2s}$
+フィードバック結合  $W=\dfrac{G}{1+GH}$  に  $H=1$  を代入： $\begin{aligned} W(s) &= \dfrac{G}{1+G} = \dfrac{\frac{9}{1+2s}}{1+\frac{9}{1+2s}} \cr &= \dfrac{9}{(1+2s)+9} = \dfrac{9}{10+2s} \cr &= \dfrac{0.9}{1+0.2s} \end{aligned}$
 
 最終値（単位ステップの定常値＝直流ゲイン  $W(0)$ ）＝  $\dfrac{0.9}{1}=0.9$ 。閉ループ時定数は分母  $1+0.2s$  より  $T=0.2\;\mathrm{s}$ 。
 
@@ -327,13 +327,13 @@ R5上 問13 と同型。tf 6小問のうちA問題で出る唯一の型で、上
 
 解答先に自分で解いてから開く
 
-① 内側を閉じる ——  $G_2$  と  $H_2$  だけを見て公式03 を当てる。 $G_2' = \dfrac{G_2}{1 + G_2 H_2} = \dfrac{5}{1 + 5\times0.4} = \dfrac{5}{3} \approx 1.667$
+① 内側を閉じる ——  $G_2$  と  $H_2$  だけを見て公式03 を当てる。 $\begin{aligned} G_2' &= \dfrac{G_2}{1 + G_2 H_2} = \dfrac{5}{1 + 5\times0.4} = \dfrac{5}{3} \cr &\approx 1.667 \end{aligned}$
 
 ② 直列にまとめる —— 内側を1つのブロックとみなして  $G_1$  と掛ける。 $G_{\text{fwd}} = G_1 G_2' = 2 \times \dfrac{5}{3} = \dfrac{10}{3} \approx 3.333$
 
-③ 外側を閉じる —— もう一度 公式03。 $W = \dfrac{G_{\text{fwd}}}{1 + G_{\text{fwd}} H_1} = \dfrac{10/3}{1 + (10/3)\times0.1} = \dfrac{10/3}{4/3} = 2.5$
+③ 外側を閉じる —— もう一度 公式03。 $\begin{aligned} W &= \dfrac{G_{\text{fwd}}}{1 + G_{\text{fwd}} H_1} = \dfrac{10/3}{1 + (10/3)\times0.1} \cr &= \dfrac{10/3}{4/3} = 2.5 \end{aligned}$
 
-検算：記号のまま最後まで整理すると $W = \dfrac{G_1 G_2}{1 + G_2 H_2 + G_1 G_2 H_1} = \dfrac{2\times5}{1 + 2 + 1} = \dfrac{10}{4} = 2.5$
+検算：記号のまま最後まで整理すると $\begin{aligned} W &= \dfrac{G_1 G_2}{1 + G_2 H_2 + G_1 G_2 H_1} = \dfrac{2\times5}{1 + 2 + 1} \cr &= \dfrac{10}{4} = 2.5 \end{aligned}$
 
 で一致する。分母に  $G_2 H_2$  と  $G_1 G_2 H_1$  の両方が出ているかを見れば、内側を閉じ忘れていないか分かる。
 
@@ -341,7 +341,7 @@ R5上 問13 と同型。tf 6小問のうちA問題で出る唯一の型で、上
 
 離れた（接触しない）ループが2つあると、和だけでは足りない
 
- $G_1$  に  $H_1$  の帰還をかけた閉ループと、 $G_2$  に  $H_2$  の帰還をかけた閉ループを縦続に並べた（2つのループがブロックを共有していない）場合、正しい答えは $W = \dfrac{G_1 G_2}{(1+G_1H_1)(1+G_2H_2)} = \dfrac{G_1 G_2}{1 + G_1H_1 + G_2H_2 + \underbrace{G_1H_1 \cdot G_2H_2}_{\text{積の項}}}$
+ $G_1$  に  $H_1$  の帰還をかけた閉ループと、 $G_2$  に  $H_2$  の帰還をかけた閉ループを縦続に並べた（2つのループがブロックを共有していない）場合、正しい答えは $\begin{aligned} &W \cr &= \dfrac{G_1 G_2}{(1+G_1H_1)(1+G_2H_2)} \cr &= \dfrac{G_1 G_2}{1 + G_1H_1 + G_2H_2 + \underbrace{G_1H_1 \cdot G_2H_2}_{\text{積の項}}} \end{aligned}$
 
 で、分母に積の項が加わる。 $G_1=2,\;G_2=5,\;H_1=0.1,\;H_2=0.4$  なら正しい値は  $25/9 \approx 2.78$  だが、 「1 ＋ 和」で済ませると  $25/8 = 3.125$  になって合わない。
 
@@ -374,7 +374,7 @@ R5上 問13 と同型。tf 6小問のうちA問題で出る唯一の型で、上
 
 周波数伝達関数
 
- $G(j\omega) = G(s)\big|_{s=j\omega}\;,\qquad |G(j\omega)|\;,\quad \angle G(j\omega)$
+ $\begin{aligned} &G(j\omega) = G(s)\big|_{s=j\omega}\;, \cr &|G(j\omega)|\;,\quad \angle G(j\omega) \end{aligned}$
 
 ゲインを dB で表すときは  $20\log_{10}|G|$ （電圧・電流など振幅比なので 20 倍。電力比の 10 倍と混同しない）。 $|G|=1 \to 0$  dB、 $1/\sqrt2 \to -3$  dB、 $1/10 \to -20$  dB。
 
@@ -382,7 +382,7 @@ R5上 問13 と同型。tf 6小問のうちA問題で出る唯一の型で、上
 
 一次遅れ要素の周波数特性
 
- $G(j\omega) = \dfrac{K}{1 + j\omega T} \;\Rightarrow\; |G| = \dfrac{K}{\sqrt{1+(\omega T)^2}}\;,\quad \angle G = -\tan^{-1}(\omega T)$
+ $\begin{aligned} G(j\omega) &= \dfrac{K}{1 + j\omega T} \cr \Rightarrow\; |G| &= \dfrac{K}{\sqrt{1+(\omega T)^2}}\;, \cr \angle G &= -\tan^{-1}(\omega T) \end{aligned}$
 
 折れ点角周波数は  $\omega_c = 1/T$ （時定数の逆数）。 $T$  は分母の  $j\omega$  に掛かっている数だが、読む前に分母の定数項を 1 に正規化する。 $10/(11 + j0.1\omega)$  を「そのまま」読むと  $T=0.1$  と誤り、正しくは $(10/11)/(1 + j(0.1/11)\omega)$  なので  $T = 0.1/11$ （11 倍ずれる）。 角周波数 [rad/s] と周波数 [Hz] は  $\omega = 2\pi f$  で、設問がどちらを聞いているかを必ず確認する。
 
@@ -404,13 +404,13 @@ R5上 問13 と同型。tf 6小問のうちA問題で出る唯一の型で、上
 
 ① 分圧で伝達関数を作る（コンデンサのインピーダンスは  $1/(j\omega C)$ ）。 $G(j\omega) = \dfrac{\frac{1}{j\omega C}}{R + \frac{1}{j\omega C}} = \dfrac{1}{1 + j\omega C R}$
 
-② 時定数と折れ点 ——  $j\omega$  に掛かっている  $CR$  がそのまま時定数。 $T = CR = 10^{4} \times 10^{-6} = 10^{-2}\;[\mathrm{s}] \quad\Rightarrow\quad \omega_c = \dfrac{1}{T} = 100\;[\mathrm{rad/s}]$
+② 時定数と折れ点 ——  $j\omega$  に掛かっている  $CR$  がそのまま時定数。 $\begin{aligned} T &= CR = 10^{4} \times 10^{-6} = 10^{-2}\;[\mathrm{s}] \cr &\Rightarrow \quad \omega_c = \dfrac{1}{T} = 100\;[\mathrm{rad/s}] \end{aligned}$
 
 周波数で聞かれたら  $f_c = \omega_c/(2\pi) \approx 15.9\;[\mathrm{Hz}]$ 。
 
-③ 折れ点でのゲインと位相（ $\omega T = 1$ ）。 $|G| = \dfrac{1}{\sqrt{1+1}} = \dfrac{1}{\sqrt2} \approx 0.707 \;\Rightarrow\; 20\log_{10} 0.707 \approx -3.0\;[\mathrm{dB}] \;,\quad \angle G = -\tan^{-1}1 = -45^\circ$
+③ 折れ点でのゲインと位相（ $\omega T = 1$ ）。 $\begin{aligned} |G| &= \dfrac{1}{\sqrt{1+1}} = \dfrac{1}{\sqrt2} \approx 0.707 \cr &\Rightarrow \; 20\log_{10} 0.707 \approx -3.0\;[\mathrm{dB}] \;, \cr \angle G &= -\tan^{-1}1 = -45^\circ \end{aligned}$
 
-④ 10 倍の角周波数  $\omega = 1000$  rad/s（ $\omega T = 10$ ）。 $|G| = \dfrac{1}{\sqrt{101}} \approx 0.0995 \;\Rightarrow\; \approx -20.0\;[\mathrm{dB}] \;,\quad \angle G = -\tan^{-1}10 \approx -84.3^\circ$
+④ 10 倍の角周波数  $\omega = 1000$  rad/s（ $\omega T = 10$ ）。 $\begin{aligned} |G| &= \dfrac{1}{\sqrt{101}} \approx 0.0995 \; \Rightarrow \; \approx -20.0\;[\mathrm{dB}] \;, \cr \angle G &= -\tan^{-1}10 \approx -84.3^\circ \end{aligned}$
 
 検算：折線近似は「折れ点から1デカードで −20 dB」。実際の −20.04 dB とほぼ一致するので、1 デカード以上離れれば折線近似で答えてよい（ずれ 0.04 dB）。 逆に折れ点の付近は近似で答えない —— 折れ点で 3.0 dB、その前後 1 オクターブ（ $0.5\omega_c$ ・ $2\omega_c$ ）でも約 1.0 dB ずれる。 ⚠️ 落とし穴 —— ①  $\omega$  と  $f$  の取り違え（2π 倍ずれる）。② ゲインの dB を  $10\log$  にする（振幅比は 20 倍）。③ 折れ点を 0 dB と答える（実際は −3 dB）。
 
@@ -422,7 +422,7 @@ R5上 問13 と同型。tf 6小問のうちA問題で出る唯一の型で、上
 
 解答先に自分で解いてから開く
 
- $W(j\omega) = \dfrac{G}{1+G} = \dfrac{\frac{10}{1+j0.1\omega}}{1 + \frac{10}{1+j0.1\omega}} = \dfrac{10}{(1+j0.1\omega) + 10} = \dfrac{10}{11 + j0.1\omega}$
+ $\begin{aligned} W(j\omega) &= \dfrac{G}{1+G} = \dfrac{\frac{10}{1+j0.1\omega}}{1 + \frac{10}{1+j0.1\omega}} \cr &= \dfrac{10}{(1+j0.1\omega) + 10} = \dfrac{10}{11 + j0.1\omega} \end{aligned}$
 
 分母の実部を 1 に正規化するのが要点。ここを踏まないと折れ点が読めない。 $W(j\omega) = \dfrac{10/11}{1 + j\frac{0.1}{11}\omega} \approx \dfrac{0.909}{1 + j\frac{\omega}{110}}$
 
@@ -433,7 +433,7 @@ R5上 問13 と同型。tf 6小問のうちA問題で出る唯一の型で、上
 
 負帰還をかけるとゲインは  $1/(1+K)$  倍に下がる（ $K \to K/(1+K)$ ）が、折れ点は  $(1+K)$  倍に上がる—— ここでは 11 分の1 と 11 倍。ゲインを捨てて帯域（速応性）を買っているのがフィードバックの正体である。 これはセクション2 で見た「時定数が 2 s → 0.2 s に短縮」を周波数側から見た同じ現象である。
 
-検算に使えるのがゲイン帯域幅積 —— 直流ゲイン × 折れ点角周波数はフィードバックの前後で変わらない。 $\text{開ループ}: 10 \times 10 = 100 \qquad \text{閉ループ}: \dfrac{K}{1+K} \times \dfrac{1+K}{T} = \dfrac{K}{T} = \dfrac{10}{0.1} = 100$
+検算に使えるのがゲイン帯域幅積 —— 直流ゲイン × 折れ点角周波数はフィードバックの前後で変わらない。 $\begin{aligned} \text{開ループ}: 10 \times 10 &= 100 \cr \text{閉ループ}: \dfrac{K}{1+K} \times \dfrac{1+K}{T} &= \dfrac{K}{T} = \dfrac{10}{0.1} \cr &= 100 \end{aligned}$
 
  $1+K$  が約分で消えるので成り立つ。積が合わなければ、下げ方か上げ方のどちらかを間違えている。
 
@@ -441,7 +441,7 @@ R5上 問13 と同型。tf 6小問のうちA問題で出る唯一の型で、上
 
 前向きが積分1つ・直結フィードバック — 閉ループは一次遅れ（R5下 問13）
 
-前向き  $G = K \cdot \dfrac{1}{j\omega T}$ 、フィードバック  $H = 1$  のとき $W(j\omega) = \dfrac{K/(j\omega T)}{1 + K/(j\omega T)} = \dfrac{K}{K + j\omega T} = \dfrac{1}{1 + j\omega\,\dfrac{T}{K}}$
+前向き  $G = K \cdot \dfrac{1}{j\omega T}$ 、フィードバック  $H = 1$  のとき $\begin{aligned} W(j\omega) &= \dfrac{K/(j\omega T)}{1 + K/(j\omega T)} = \dfrac{K}{K + j\omega T} \cr &= \dfrac{1}{1 + j\omega\,\dfrac{T}{K}} \end{aligned}$
 
 直流ゲインは 1（0 dB）、時定数は  $T/K$ 、折れ点角周波数は  $\omega = K/T$ 、その先は −20 dB/dec の一次遅れである。 開ループは積分なので低域でゲインが限りなく大きくなるが、閉ループでは低域が 0 dB にそろう。 R5下 問13 の正答 (4) は、0 dB から  $K/T$  で折れて下がる折線。 $20\log_{10}K$  から始まる図や、折れ点が  $T/K$ ・ $1/T$ ・ $T$  の図は誤り。
 
@@ -508,7 +508,7 @@ RLC 直列回路で出力をコンデンサの電圧に取ると、分圧から 
 
 解答先に自分で解いてから開く
 
- $\omega_0 = \dfrac{1}{\sqrt{10^{-3}\times10^{-6}}} = \dfrac{1}{\sqrt{10^{-9}}} \approx 3.16\times10^{4}\;[\mathrm{rad/s}] \;,\quad f_0 = \dfrac{\omega_0}{2\pi} \approx 5.03\;[\mathrm{kHz}]$  $|G(j\omega_0)| = \dfrac{1}{R}\sqrt{\dfrac{L}{C}} = \dfrac{1}{10}\sqrt{\dfrac{10^{-3}}{10^{-6}}} = \dfrac{\sqrt{1000}}{10} \approx 3.16$
+ $\begin{aligned} \omega_0 &= \dfrac{1}{\sqrt{10^{-3}\times10^{-6}}} = \dfrac{1}{\sqrt{10^{-9}}} \cr &\approx 3.16\times10^{4}\;[\mathrm{rad/s}] \;, \cr f_0 &= \dfrac{\omega_0}{2\pi} \approx 5.03\;[\mathrm{kHz}] \end{aligned}$  $\begin{aligned} |G(j\omega_0)| &= \dfrac{1}{R}\sqrt{\dfrac{L}{C}} = \dfrac{1}{10}\sqrt{\dfrac{10^{-3}}{10^{-6}}} \cr &= \dfrac{\sqrt{1000}}{10} \approx 3.16 \end{aligned}$
 
 ゲインが 1 を超えるのがこの型の特徴（入力より出力のほうが大きい）。ただし条件は2つに分かれる。 $|G(j\omega_0)|=1/(2\zeta)$  なので $\omega_0$  で 1 を超えるのは  $\zeta<0.5$ 、ゲインの最大値が 1 を超えるのは  $\zeta<1/\sqrt2=0.707$ （例:  $\zeta=0.6$  では  $\omega_0$  のゲインは 0.83 だが最大は 1.04）。この例は  $\zeta=0.158$  でどちらにも該当する。また 3.16 は  $\omega_0$  でのゲインであって最大値ではない（最大は  $\omega_n\sqrt{1-2\zeta^2}\approx3.08\times10^4$  で 3.20。セクション1 の例題「回路から伝達関数を作る」で対比している）。 共振時は分母が純虚数  $j\omega_0 CR$  だけになるので位相はちょうど −90°。検算： $1/(\omega_0 C R) = 1/(3.16\times10^4 \times 10^{-6} \times 10) \approx 3.16$  で $\sqrt{L/C}/R$  と一致する。
 
@@ -564,7 +564,7 @@ RLC 直列回路で出力をコンデンサの電圧に取ると、分圧から 
 
 ### 定常偏差 — 最終値定理で「いくら残るか」を出す
 
-P 動作だけでは定常偏差（オフセット）が残る、とはセクション6で触れるが、いくら残るかは計算できる。 使うのは最終値定理で、時間を無限大まで追わずに  $s \to 0$  の極限で求まる。 $e(\infty) = \lim_{t \to \infty} e(t) = \lim_{s \to 0} s\,E(s),\qquad E(s) = \dfrac{R(s)}{1 + G(s)H(s)}$
+P 動作だけでは定常偏差（オフセット）が残る、とはセクション6で触れるが、いくら残るかは計算できる。 使うのは最終値定理で、時間を無限大まで追わずに  $s \to 0$  の極限で求まる。 $\begin{aligned} e(\infty) &= \lim_{t \to \infty} e(t) = \lim_{s \to 0} s\,E(s), \cr E(s) &= \dfrac{R(s)}{1 + G(s)H(s)} \end{aligned}$
 
 使えるのは閉ループが安定なときだけである。不安定な系では  $e(t)$  が発散するので極限が存在せず、式に入れれば有限の値は出るが、それは意味を持たない。セクション4で安定を確かめてから使う。
 
@@ -645,15 +645,15 @@ PID の伝達関数 — 3つの動作を1本の式に
 
 解答先に自分で解いてから開く
 
-(a) 一巡伝達関数の直流ゲインは  $K_p = G(0)H = 10$ 。 $e(\infty) = \dfrac{1}{1 + K_p} = \dfrac{1}{1 + 10} = \dfrac{1}{11} \approx 0.091 \quad(9.1\;\%)$
+(a) 一巡伝達関数の直流ゲインは  $K_p = G(0)H = 10$ 。 $\begin{aligned} e(\infty) &= \dfrac{1}{1 + K_p} = \dfrac{1}{1 + 10} = \dfrac{1}{11} \cr &\approx 0.091 \quad(9.1\;\%) \end{aligned}$
 
-(b) 閉ループは  $W = G/(1+G)$  を整理して分母の実部を 1 にする（例題 3.1.2 と同じ操作）。 $W(s) = \dfrac{10}{11 + 0.1s} = \dfrac{10/11}{1 + \frac{0.1}{11}s} \quad\Rightarrow\quad T' = \dfrac{0.1}{11} \approx 9.1\;[\mathrm{ms}]$
+(b) 閉ループは  $W = G/(1+G)$  を整理して分母の実部を 1 にする（例題 3.1.2 と同じ操作）。 $\begin{aligned} W(s) &= \dfrac{10}{11 + 0.1s} = \dfrac{10/11}{1 + \frac{0.1}{11}s} \cr &\Rightarrow \quad T' = \dfrac{0.1}{11} \approx 9.1\;[\mathrm{ms}] \end{aligned}$
 
 例題 3.1.2 で出した折れ点角周波数 110 rad/s の逆数になっている（ $T' = 1/\omega_c$ ）。周波数領域と時間領域は同じことを別の言葉で言っているだけである。
 
 (c) 一次遅れなので  $t = T'$  でちょうど 63.2 %。つまり 9.1 ms。
 
-(d)  $\pm2\,\%$  の整定時間は  $3.9T'$ 。 $T_s \approx 3.9\,T' = 3.9 \times \dfrac{0.1}{11} \approx 35.5\;[\mathrm{ms}]\qquad(\text{約 }4T'\text{ で見れば }36\;\mathrm{ms})$
+(d)  $\pm2\,\%$  の整定時間は  $3.9T'$ 。 $\begin{aligned} T_s &\approx 3.9\,T' = 3.9 \times \dfrac{0.1}{11} \approx 35.5\;[\mathrm{ms}] \cr &(\text{約 }4T'\text{ で見れば }36\;\mathrm{ms}) \end{aligned}$
 
 (e) 積分要素を入れると  $K_p = \lim_{s\to0} GH \to \infty$  なので  $e(\infty) = 0$ 。 ただし位相が  $-90^\circ$  回るぶん位相余裕が減り、安定度は下がる。これはセクション6の一般則の当てはめである。積分要素をどこにどの時定数で入れるかを決めていないため、この系の位相余裕そのものは計算していない。
 

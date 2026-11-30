@@ -172,7 +172,7 @@ v: 巻上速度 [m/s]
 
 解答を開く自分で解いてから
 
-(a) 公式01 の  $H$  は全揚程なので、まず損失水頭を足す。 $H = 18 + 2.0 = 20\;[\mathrm{m}]$  $P_w = \rho g Q H = 1000 \times 9.8 \times 0.60 \times 20 = 117{,}600\;[\mathrm{W}] = 117.6\;[\mathrm{kW}]$
+(a) 公式01 の  $H$  は全揚程なので、まず損失水頭を足す。 $H = 18 + 2.0 = 20\;[\mathrm{m}]$  $\begin{aligned} P_w &= \rho g Q H = 1000 \times 9.8 \times 0.60 \times 20 \cr &= 117{,}600\;[\mathrm{W}] = 117.6\;[\mathrm{kW}] \end{aligned}$
 
 (b) ポンプ効率で割る。 $P_s = \dfrac{117.6}{0.80} = 147\;[\mathrm{kW}]$
 
@@ -188,7 +188,7 @@ v: 巻上速度 [m/s]
 
 解答を開く自分で解いてから
 
- $P = \dfrac{(1200-900)\times 9.8 \times 1.0}{0.75} = \dfrac{2940}{0.75} = 3920\;[\mathrm{W}] = 3.92\;[\mathrm{kW}]$
+ $\begin{aligned} P &= \dfrac{(1200-900)\times 9.8 \times 1.0}{0.75} = \dfrac{2940}{0.75} \cr &= 3920\;[\mathrm{W}] = 3.92\;[\mathrm{kW}] \end{aligned}$
 
 ⚠️  $m$  をそのまま入れると 15.7 kW になり、4倍外す。おもりを引くのがこの問題の全てで、そこさえ間違えなければ残りは巻上機と同じ式である。
 
@@ -202,7 +202,7 @@ v: 巻上速度 [m/s]
 
 減速機の関係（損失を無視）
 
- $N_L = \dfrac{N_M}{i}\;,\quad T_L = i\,T_M\;,\quad P = T\omega = \dfrac{2\pi N T}{60}$
+ $\begin{aligned} N_L &= \dfrac{N_M}{i}\;, \cr T_L &= i\,T_M\;, \cr P &= T\omega = \dfrac{2\pi N T}{60} \end{aligned}$
 
 添字 M はモータ側、L は負荷側。 $N$  は [min⁻¹] なので  $\omega = 2\pi N/60$  [rad/s] に直してから掛ける。 負荷の慣性をモータ軸へ換算すると  $1/i^2$  になる理由は4.6 メカトロニクス セクション6 に導出がある。
 
@@ -220,7 +220,7 @@ v: 巻上速度 [m/s]
 
 解答を開く自分で解いてから
 
- $N_L = \dfrac{1500}{5} = 300\;[\mathrm{min^{-1}}] \quad,\quad \omega_L = \dfrac{2\pi \times 300}{60} = 31.4\;[\mathrm{rad/s}]$  $P = T_L\,\omega_L = 200 \times 31.4 = 6.28\times 10^{3}\;[\mathrm{W}] = 6.28\;[\mathrm{kW}]$
+ $\begin{aligned} N_L &= \dfrac{1500}{5} = 300\;[\mathrm{min^{-1}}] \quad, \cr \omega_L &= \dfrac{2\pi \times 300}{60} = 31.4\;[\mathrm{rad/s}] \end{aligned}$  $\begin{aligned} P &= T_L\,\omega_L = 200 \times 31.4 \cr &= 6.28\times 10^{3}\;[\mathrm{W}] = 6.28\;[\mathrm{kW}] \end{aligned}$
 
 検算：モータ側トルクは  $T_M = T_L/i = 40$  N·m、 $\omega_M = 2\pi\times 1500/60 = 157$  rad/s だから  $P = 40 \times 157 = 6.28$  kW。両側で一致するので計算は正しい。ずれたら  $i$  を掛ける向きを間違えている。
 
@@ -232,7 +232,7 @@ v: 巻上速度 [m/s]
 
 解答を開く自分で解いてから
 
- $P_L = T_L\,\omega_L = 200 \times \dfrac{2\pi \times 300}{60} \approx 6.28\;[\mathrm{kW}]$  $P_M = \dfrac{P_L}{\eta_g} = \dfrac{6.28}{0.90} \approx 6.98\;[\mathrm{kW}]$  $T_M = \dfrac{T_L}{i\,\eta_g} = \dfrac{200}{5 \times 0.90} \approx 44.4\;[\mathrm{N\cdot m}]$
+ $\begin{aligned} P_L &= T_L\,\omega_L = 200 \times \dfrac{2\pi \times 300}{60} \cr &\approx 6.28\;[\mathrm{kW}] \end{aligned}$  $P_M = \dfrac{P_L}{\eta_g} = \dfrac{6.28}{0.90} \approx 6.98\;[\mathrm{kW}]$  $T_M = \dfrac{T_L}{i\,\eta_g} = \dfrac{200}{5 \times 0.90} \approx 44.4\;[\mathrm{N\cdot m}]$
 
 検算：電動機の回転速度は  $N_M = i\,N_L = 5 \times 300 = 1500\;\mathrm{min^{-1}}$ （ $\omega_M = 157.1$  rad/s）。 $T_M\,\omega_M = 44.4 \times 157.1 \approx 6.98$  kW で  $P_M$  と一致する。 負荷側の 6.28 kW とは一致しないのが正しい（差の 0.70 kW が減速機の損失）。
 
@@ -290,7 +290,7 @@ T ∝ N² が成り立つ条件
 
 解答を開く自分で解いてから
 
- $J = \dfrac{100}{4} = 25\;[\mathrm{kg\cdot m^2}]$  $\omega_1 = \dfrac{2\pi\times 1200}{60} = 125.7\;,\quad \omega_2 = \dfrac{2\pi\times 1000}{60} = 104.7\;[\mathrm{rad/s}]$  $W = \dfrac{1}{2}\times 25 \times \left(125.7^{2} - 104.7^{2}\right) \approx 6.0\times10^{4}\;[\mathrm{J}] = 60\;[\mathrm{kJ}]$
+ $J = \dfrac{100}{4} = 25\;[\mathrm{kg\cdot m^2}]$  $\begin{aligned} \omega_1 &= \dfrac{2\pi\times 1200}{60} = 125.7\;, \cr \omega_2 &= \dfrac{2\pi\times 1000}{60} = 104.7\;[\mathrm{rad/s}] \end{aligned}$  $\begin{aligned} W &= \dfrac{1}{2}\times 25 \times \left(125.7^{2} - 104.7^{2}\right) \cr &\approx 6.0\times10^{4}\;[\mathrm{J}] = 60\;[\mathrm{kJ}] \end{aligned}$
 
 ⚠️ 4 で割り忘れると 4 倍（240 kJ）に、(ω₁−ω₂)² と取り違えると桁がまるごと外れる。検算： $N$  のままなら  $W \approx GD^2(N_1^2-N_2^2)/730$  でも出る （730 は  $7200/\pi^2$  の丸め）。ここでは  $100\times(1200^2-1000^2)/730 \approx 6.0\times10^4$  J で一致する。
 
@@ -312,7 +312,7 @@ T ∝ N² が成り立つ条件
 
 解答を開く自分で解いてから
 
- $J = \dfrac{100}{4} = 25\;[\mathrm{kg\cdot m^2}]\;,\quad \omega = \dfrac{2\pi\times1200}{60} \approx 125.7\;[\mathrm{rad/s}]$  $t = \dfrac{J\,\omega}{T} = \dfrac{25 \times 125.7}{100} \approx 31.4\;[\mathrm{s}]$  $W = \dfrac{1}{2}J\omega^2 = \dfrac{1}{2}\times 25 \times 125.7^2 \approx 1.97\times10^{5}\;[\mathrm{J}] \approx 197\;[\mathrm{kJ}]$
+ $\begin{aligned} J &= \dfrac{100}{4} = 25\;[\mathrm{kg\cdot m^2}]\;, \cr \omega &= \dfrac{2\pi\times1200}{60} \approx 125.7\;[\mathrm{rad/s}] \end{aligned}$  $t = \dfrac{J\,\omega}{T} = \dfrac{25 \times 125.7}{100} \approx 31.4\;[\mathrm{s}]$  $\begin{aligned} W &= \dfrac{1}{2}J\omega^2 = \dfrac{1}{2}\times 25 \times 125.7^2 \cr &\approx 1.97\times10^{5}\;[\mathrm{J}] \approx 197\;[\mathrm{kJ}] \end{aligned}$
 
 検算：平均の角速度は  $\omega/2$  なので平均動力は $T\,\omega/2 = 100 \times 62.8 = 6.28$  kW。これに  $t = 31.4$  s を掛けると $6.28\times10^{3} \times 31.4 \approx 1.97\times10^{5}$  J で  $W$  と一致する。 ただし  $(T\omega/2)\times(J\omega/T) = \tfrac{1}{2}J\omega^2$  と、2つは代数的には同じ式なので独立な検算ではない。 $J$ ・ $\omega$  の取り違えは両方に同じように入るので、ここでは見つからない。見ているのは途中の数値の転記ミスまでである。
 

@@ -295,7 +295,7 @@ K は機械固定の定数、φ は極あたり磁束、N は回転速度。
 | 無負荷（直巻） | 危険な高速（理想化モデルでは上限なし） | ほぼ V | 小さい → φ も小さい | 小さい | 小さい φ で $E \approx V$ を作る＝高速（4節） |
 | 定常（負荷運転） | 一定 | $V - I_aR_a$ | 負荷で決まる。 $I_a = T/(K'\phi)$ | 負荷トルク＋損失ぶん（損失を無視すれば $T = T_L$ ） | 加速も減速もしない＝トルクが釣り合う |
 | 切替直後（他励で V を、または電機子回路の抵抗を変えた瞬間） | 変わらない（慣性） | 変わらない（N も φ も同じ） | 新しい V・R で $(V - E)/R$ | Iₐ に比例して跳ねる | N と E を前の値で固定し、Iₐ だけ計算し直す。V を E より下げると Iₐ が逆向き＝回生。分巻で V を変えると界磁電流 $V/R_f$ も変わり φ が V に比例して動くので、下の「弱め界磁の直後」と同じく φ も入れる |
-| 弱め界磁の直後（φ を k 倍、k＜1） | 変わらない | k 倍に下がる | $(V - kE)/R_a$ に急増 | $k(V - kE)/(V - E)$ 倍。 $E \gt V/(1+k)$ のとき増える | φ と Iₐ の両方を入れる（6節） |
+| 弱め界磁の直後（φ を k 倍、k＜1） | 変わらない | k 倍に下がる | $(V - kE)/R_a$ に急増 | $k(V - kE)/(V - E)$ 倍。 <br> $E \gt V/(1+k)$ のとき増える | φ と Iₐ の両方を入れる（6節） |
 | 弱め界磁の最終定常（負荷トルク一定） | 1/k 倍より少し低い（E が V に近いとき）。 $E \lt V/(1+k)$ ならかえって下がる | ほぼ V（IₐRₐ ぶん少し下がる） | 1/k 倍 | 負荷トルクに戻る | T を固定して Iₐ を出し、それから N |
 | 発電機運転（回生制動を含む） | 外から回される | $E \gt V$ | 電動機と逆向き（機械 → 電源） | 回転を妨げる向き（制動トルク） | $V = E - I_aR_a$ 。出力は $VI_a = EI_a - I_a^2R_a$ |
 
@@ -416,8 +416,8 @@ Iₐ が負（逆向き）になると発電方向の電磁トルク（制動ト
 
 | 巻線法 | 並列回路数 $a$ | 直列導体数 |
 | --- | --- | --- |
-| 重ね巻（並列巻） | $a = p$ 極数と同じ | $Z/p$ |
-| 波巻（直列巻） | $a = 2$ 極数によらず常に 2 | $Z/2$ |
+| 重ね巻 <br> （並列巻） | $a = p$ <br> 極数と同じ | $Z/p$ |
+| 波巻 <br> （直列巻） | $a = 2$ <br> 極数によらず常に 2 | $Z/2$ |
 
 ブラシ数も連動する。重ね巻は極数と同数、波巻は2本（正負1対）。 並列路の多い重ね巻は低電圧・大電流機に、直列導体の多い波巻は高電圧・小電流機に向く。
 
@@ -428,7 +428,7 @@ Iₐ が負（逆向き）になると発電方向の電磁トルク（制動ト
 
 問: 磁極数 2 の直流発電機がある。電機子の直径  $D = 0.4\;\mathrm{m}$ 、電機子導体の有効長  $\ell = 0.25\;\mathrm{m}$ 、 導体が磁極の中心付近にあるときのギャップ磁束密度は一定で  $B = 0.5\;\mathrm{T}$ 、回転速度は  $n = 1200\;\mathrm{min^{-1}}$  である。 このとき1巻きのコイルに誘導される起電力を求めよ。
 
-① 周速度（直径であることと /60 に注意） $v = \frac{\pi D n}{60} = \frac{\pi \times 0.4 \times 1200}{60} = \pi \times 0.4 \times 20 \approx 25.13\;[\mathrm{m/s}]$
+① 周速度（直径であることと /60 に注意） $\begin{aligned} v &= \frac{\pi D n}{60} = \frac{\pi \times 0.4 \times 1200}{60} = \pi \times 0.4 \times 20 \cr &\approx 25.13\;[\mathrm{m/s}] \end{aligned}$
 
 ② 導体1本の起電力 $e_1 = B\ell v = 0.5 \times 0.25 \times 25.13 \approx 3.14\;[\mathrm{V}]$
 
@@ -609,7 +609,7 @@ Iₐ が負（逆向き）になると発電方向の電磁トルク（制動ト
 
 (a) 発生トルクと回転速度から内部の機械出力が出る。それが  $E I_a$  に等しい。 $\omega = \dfrac{2\pi \times 1500}{60} = 157.1\;[\mathrm{rad/s}]$  $E = \dfrac{T\omega}{I_a} = \dfrac{63.7 \times 157.1}{50} \approx 200\;[\mathrm{V}]$  $R_a = \dfrac{V - E}{I_a} = \dfrac{210 - 200}{50} = 0.20\;[\Omega]$
 
-(b) 分巻の界磁電流は  $I_f = V/R_f$  なので、 $R_f$  が 1.25 倍なら  $I_f$  も磁束  $\phi$  も  $1/1.25 = 0.8$  倍になる。 $T' = 0.8 \times 63.7 \approx 51.0\;[\mathrm{N\cdot m}]\qquad(T = K'\phi I_a,\ I_a\ \text{は同じ})$
+(b) 分巻の界磁電流は  $I_f = V/R_f$  なので、 $R_f$  が 1.25 倍なら  $I_f$  も磁束  $\phi$  も  $1/1.25 = 0.8$  倍になる。 $\begin{aligned} T' &= 0.8 \times 63.7 \approx 51.0\;[\mathrm{N\cdot m}] \cr &(T = K'\phi I_a,\ I_a\ \text{は同じ}) \end{aligned}$
 
 逆起電力は  $E = V - I_a R_a$  で、 $V$ ・ $I_a$ ・ $R_a$  が変わらないので 200 V のまま。 $E = K\phi N$  なので、磁束が 0.8 倍なら回転速度は 1/0.8 倍になる。 $N' = \dfrac{1500}{0.8} = 1875\;[\mathrm{min^{-1}}]$
 
@@ -644,7 +644,7 @@ Iₐ が負（逆向き）になると発電方向の電磁トルク（制動ト
 
 効率（電動機）
 
- $\eta = \dfrac{P_{out}}{P_{in}} = \dfrac{P_{in} - \sum{\text{損失}}}{P_{in}} = \dfrac{V I_a - I_a^{2}R_a - P_{i} - P_{fw}}{V I_a}$
+ $\begin{aligned} \eta &= \dfrac{P_{out}}{P_{in}} = \dfrac{P_{in} - \sum{\text{損失}}}{P_{in}} \cr &= \dfrac{V I_a - I_a^{2}R_a - P_{i} - P_{fw}}{V I_a} \end{aligned}$
 
 効率は 出力 ÷ 入力。 $P_i$ : 鉄損、 $P_{fw}$ : 機械損（摩擦損・風損。公式05 の  $P_m = E I_a$  とは別物）。励磁方式で変わるのは「入力に界磁の電流を数えるか」「損失に界磁銅損を足すか」の2点だけ。
 - 他励・永久磁石: 入力  $V I_a$ 、損失  $I_a^{2}R_a + P_i + P_{fw}$ （上の式そのもの。他励で問題文が界磁入力を含めると書けば、分巻と同じ扱い）
@@ -683,13 +683,13 @@ Iₐ が負（逆向き）になると発電方向の電磁トルク（制動ト
 
 問: 端子電圧 100 V の永久磁石直流電動機がある（磁束は一定）。停止状態で 100 V を直接加えたときに流れる電流は 100 A、 定格運転時の電機子電流は 10 A、無負荷時の回転速度は 1500 min−1 であった。鉄損・機械損は無視する。 (a) 電機子抵抗  $R_a$ 、(b) 定格運転時の効率、(c) 定格運転時の回転速度とトルク、 (d) 始動電流を定格の 2 倍に抑えるために必要な始動抵抗を求めよ。
 
-(a) 停止中は  $E = 0$  なので、そのときの電流がそのまま  $V/R_a$ 。 $R_a = \dfrac{V}{I_{a,start}} = \dfrac{100}{100} = 1.0\;[\Omega] \qquad(\text{始動電流は定格の }100/10 = 10\text{ 倍})$
+(a) 停止中は  $E = 0$  なので、そのときの電流がそのまま  $V/R_a$ 。 $\begin{aligned} R_a &= \dfrac{V}{I_{a,start}} = \dfrac{100}{100} = 1.0\;[\Omega] \cr &(\text{始動電流は定格の }100/10 = 10\text{ 倍}) \end{aligned}$
 
-(b) 鉄損・機械損を無視するので、損失は電機子銅損だけ。 $P_{in} = V I_a = 100 \times 10 = 1000\;[\mathrm{W}],\qquad P_{cu} = I_a^{2}R_a = 10^{2} \times 1.0 = 100\;[\mathrm{W}]$  $E = V - I_a R_a = 100 - 10 \times 1.0 = 90\;[\mathrm{V}],\qquad P_{m} = E I_a = 900\;[\mathrm{W}]$  $\eta = \dfrac{900}{1000} = 90\;\% \qquad\left(= \dfrac{E}{V} = \dfrac{90}{100}\right)$
+(b) 鉄損・機械損を無視するので、損失は電機子銅損だけ。 $\begin{aligned} P_{in} &= V I_a = 100 \times 10 = 1000\;[\mathrm{W}], \cr P_{cu} &= I_a^{2}R_a = 10^{2} \times 1.0 = 100\;[\mathrm{W}] \end{aligned}$  $\begin{aligned} E &= V - I_a R_a = 100 - 10 \times 1.0 = 90\;[\mathrm{V}], \cr P_{m} &= E I_a = 900\;[\mathrm{W}] \end{aligned}$  $\eta = \dfrac{900}{1000} = 90\;\% \qquad\left(= \dfrac{E}{V} = \dfrac{90}{100}\right)$
 
-(c) 無負荷では  $I_a \approx 0$  なので  $E_0 \approx V = 100$  V。磁束は一定だから  $K\phi$  が共通で、回転速度は  $E$  に比例する。 $K\phi = \dfrac{100}{1500},\qquad N = \dfrac{E}{K\phi} = 1500 \times \dfrac{90}{100} = 1350\;[\mathrm{min^{-1}}]$  $\omega = \dfrac{2\pi \times 1350}{60} = 45\pi \approx 141.37\;[\mathrm{rad/s}],\qquad T = \dfrac{P_m}{\omega} = \dfrac{900}{141.37} \approx 6.37\;[\mathrm{N \cdot m}]$
+(c) 無負荷では  $I_a \approx 0$  なので  $E_0 \approx V = 100$  V。磁束は一定だから  $K\phi$  が共通で、回転速度は  $E$  に比例する。 $\begin{aligned} K\phi &= \dfrac{100}{1500}, \cr N &= \dfrac{E}{K\phi} = 1500 \times \dfrac{90}{100} = 1350\;[\mathrm{min^{-1}}] \end{aligned}$  $\begin{aligned} \omega &= \dfrac{2\pi \times 1350}{60} = 45\pi \approx 141.37\;[\mathrm{rad/s}], \cr T &= \dfrac{P_m}{\omega} = \dfrac{900}{141.37} \approx 6.37\;[\mathrm{N \cdot m}] \end{aligned}$
 
-(d) 始動時も  $E = 0$  なので、合計抵抗で電流が決まる。 $R_a + R_{st} = \dfrac{V}{2 I_a} = \dfrac{100}{20} = 5.0\;[\Omega] \quad\Rightarrow\quad R_{st} = 5.0 - 1.0 = 4.0\;[\Omega]$
+(d) 始動時も  $E = 0$  なので、合計抵抗で電流が決まる。 $\begin{aligned} R_a + R_{st} &= \dfrac{V}{2 I_a} = \dfrac{100}{20} = 5.0\;[\Omega] \cr &\Rightarrow \quad R_{st} = 5.0 - 1.0 = 4.0\;[\Omega] \end{aligned}$
 
 5手順: ①Rₐ・効率・N と T・始動抵抗 ②(a)(d) は始動（ $E = 0$ ）、(b)(c) は定常、無負荷のデータは  $I_a \approx 0$  ③永久磁石なので φ は全状態で同じ ④ $V = E + I_aR_a$ 、 $N \propto E$ 、 $EI_a = \omega T$  ⑤収支 1000＝900＋100 W。トルクを別ルートで:  $K'\phi = \dfrac{60}{2\pi}K\phi = \dfrac{60}{2\pi} \times \dfrac{100}{1500} \approx 0.637$  から  $T = 0.637 \times 10 \approx 6.37$  N·m で一致
 

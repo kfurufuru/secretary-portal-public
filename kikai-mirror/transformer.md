@@ -324,7 +324,7 @@ V 結線
 
 一次換算（二次側の量を一次側へ寄せる）
 
- $r_2' = a^2 r_2,\quad x_2' = a^2 x_2,\quad I_2' = I_2 / a,\quad V_2' = a V_2$
+ $\begin{aligned} r_2' &= a^2 r_2, \cr x_2' &= a^2 x_2, \cr I_2' &= I_2 / a, \cr V_2' &= a V_2 \end{aligned}$
 
 インピーダンスは  $a^2$  倍、電流は  $1/a$  倍、電圧は  $a$  倍。一次換算と二次換算を計算の途中で混ぜない（どちら側に統一したかを必ず先に決める）。
 
@@ -378,11 +378,11 @@ Z₂′ = a²Z₂
 
 与えられた値:  $N_1 : N_2 = 2 : 1$ （よって  $a = 2$ ）、二次側の端子電圧  $V_2 = 100\;\mathrm{V}$ 、負荷  $Z_L = 10\;\Omega$ （純抵抗とする）。
 
-① 二次側で素直に解く $I_2 = \frac{V_2}{Z_L} = \frac{100}{10} = 10\;\mathrm{A},\qquad P_2 = V_2 I_2 = 100 \times 10 = 1000\;\mathrm{W}$
+① 二次側で素直に解く $\begin{aligned} I_2 &= \frac{V_2}{Z_L} = \frac{100}{10} = 10\;\mathrm{A}, \cr P_2 &= V_2 I_2 = 100 \times 10 = 1000\;\mathrm{W} \end{aligned}$
 
-② 一次側の値へ換算する $V_1 = a V_2 = 2 \times 100 = 200\;\mathrm{V},\qquad I_1 = \frac{I_2}{a} = \frac{10}{2} = 5\;\mathrm{A}$  $P_1 = V_1 I_1 = 200 \times 5 = 1000\;\mathrm{W}\quad(=P_2\ \text{で一致する})$
+② 一次側の値へ換算する $\begin{aligned} V_1 &= a V_2 = 2 \times 100 = 200\;\mathrm{V}, \cr I_1 &= \frac{I_2}{a} = \frac{10}{2} = 5\;\mathrm{A} \end{aligned}$  $\begin{aligned} P_1 &= V_1 I_1 = 200 \times 5 \cr &= 1000\;\mathrm{W}\quad(=P_2\ \text{で一致する}) \end{aligned}$
 
-③ 一次側から負荷はどう見えるか $Z_L' = \frac{V_1}{I_1} = \frac{200}{5} = 40\;\Omega \qquad \text{一方} \qquad a^2 Z_L = 2^2 \times 10 = 40\;\Omega$
+③ 一次側から負荷はどう見えるか $\begin{aligned} Z_L' &= \frac{V_1}{I_1} = \frac{200}{5} = 40\;\Omega \cr &\text{一方} \cr a^2 Z_L &= 2^2 \times 10 = 40\;\Omega \end{aligned}$
 
 答え: 二次側では 10 Ω の負荷が、一次側から見ると 40 Ω の負荷に見える。 電源から見れば「200 V を加えると 5 A 流れる相手」なので、それは 40 Ω の抵抗と区別がつかない。
 
@@ -405,7 +405,7 @@ Z₂′ = a²Z₂
 
 > 一次側に換算すると、理想変圧器を省略して計算できる。上段と下段は同じ変圧器で、部品が動いたのではなく基準がそろっただけである。
 
-換算後は、二次側の量も一次側の量も同じ基準に乗っているので、そのまま足せる。 $R_e = r_1 + r_2',\qquad X_e = x_1 + x_2'$  $Z_{\mathrm{total}} = (r_1 + r_2') + j\,(x_1 + x_2') + Z_L' = R_e + jX_e + Z_L'$
+換算後は、二次側の量も一次側の量も同じ基準に乗っているので、そのまま足せる。 $R_e = r_1 + r_2',\qquad X_e = x_1 + x_2'$  $\begin{aligned} Z_{\mathrm{total}} &= (r_1 + r_2') + j\,(x_1 + x_2') + Z_L' \cr &= R_e + jX_e + Z_L' \end{aligned}$
 
 これが換算の最大のメリットで、理想変圧器を計算上消せる。 短絡試験で求まる  $R_e,\ X_e$  が「一次換算した和」の形で出てくるのも、負荷を外して変圧器の内部だけを残した  $Z_e = R_e + jX_e$  をそのまま測っているからである（セクション6）。 $Z_e$  は変圧器の内部だけ、 $Z_{\mathrm{total}}$  は負荷まで含めた回路全体で、この2つは別物である。
 

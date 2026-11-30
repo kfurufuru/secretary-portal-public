@@ -325,7 +325,7 @@ V_L は線間電圧の実効値。脈動率が小さく実用上の主役。
 
 #### ② 出力にどの電圧が出るか — 相電圧ではなく線間電圧
 
-負荷は「最も高い相」と「最も低い相」の間につながる。したがって出力に現れるのは2つの相の差＝線間電圧であって、相電圧ではない。 $V_L = \sqrt{3}\;V_p \qquad(V_p:\ \text{相電圧の実効値},\ V_L:\ \text{線間電圧の実効値})$
+負荷は「最も高い相」と「最も低い相」の間につながる。したがって出力に現れるのは2つの相の差＝線間電圧であって、相電圧ではない。 $\begin{aligned} V_L &= \sqrt{3}\;V_p \cr &(V_p:\ \text{相電圧の実効値},\ V_L:\ \text{線間電圧の実効値}) \end{aligned}$
 
 ここが (a) 小問の失点 — 相電圧のまま √2 を掛けてしまう
 
@@ -335,9 +335,9 @@ V_L は線間電圧の実効値。脈動率が小さく実用上の主役。
 
 #### ③ 平均値・最大値・最小値
 
-出力は 60°（ $\pi/3$ ）ごとに同じ形を繰り返す。ひと山ぶんを積分して平均すれば平均値が出る。 ここでは θ を  $v_{ab}$  自身の位相に取り直す（①の導通表の θ は  $v_a$  基準なので 30° ずれる）。線間電圧を  $v_{ab} = \sqrt2 V_L \sin\theta$  と置き、山の中心が  $\theta = \pi/2$  に来るように  $\pi/3 \le \theta \le 2\pi/3$  で平均すると $V_d = \frac{1}{\pi/3}\int_{\pi/3}^{2\pi/3}\!\!\sqrt2\,V_L\sin\theta\;d\theta = \frac{3\sqrt2 V_L}{\pi}\Big[-\cos\theta\Big]_{\pi/3}^{2\pi/3} = \frac{3\sqrt2}{\pi}V_L \approx 1.35\,V_L$
+出力は 60°（ $\pi/3$ ）ごとに同じ形を繰り返す。ひと山ぶんを積分して平均すれば平均値が出る。 ここでは θ を  $v_{ab}$  自身の位相に取り直す（①の導通表の θ は  $v_a$  基準なので 30° ずれる）。線間電圧を  $v_{ab} = \sqrt2 V_L \sin\theta$  と置き、山の中心が  $\theta = \pi/2$  に来るように  $\pi/3 \le \theta \le 2\pi/3$  で平均すると $\begin{aligned} V_d &= \frac{1}{\pi/3}\int_{\pi/3}^{2\pi/3}\!\!\sqrt2\,V_L\sin\theta\;d\theta \cr &= \frac{3\sqrt2 V_L}{\pi}\Big[-\cos\theta\Big]_{\pi/3}^{2\pi/3} = \frac{3\sqrt2}{\pi}V_L \approx 1.35\,V_L \end{aligned}$
 
-山の頂点（ $\theta=\pi/2$ ）が最大値、乗り換え点（ $\theta=\pi/3$  と  $2\pi/3$ ）が最小値である。 $v_{d,\max} = \sqrt2\,V_L, \qquad v_{d,\min} = \sqrt2\,V_L\sin\frac{\pi}{3} = \sqrt2\,V_L\cos 30^\circ = \frac{\sqrt3}{2}\,\sqrt2\,V_L$
+山の頂点（ $\theta=\pi/2$ ）が最大値、乗り換え点（ $\theta=\pi/3$  と  $2\pi/3$ ）が最小値である。 $\begin{aligned} v_{d,\max} &= \sqrt2\,V_L, \cr v_{d,\min} &= \sqrt2\,V_L\sin\frac{\pi}{3} = \sqrt2\,V_L\cos 30^\circ = \frac{\sqrt3}{2}\,\sqrt2\,V_L \end{aligned}$
 
 #### ④ 脈動率 — 電圧の値によらない定数になる
 
@@ -349,7 +349,7 @@ V_L は線間電圧の実効値。脈動率が小さく実用上の主役。
 
 分母は平均値である。最大値でも実効値でもない。定義式が問題文に与えられたら、与えられた定義をそのまま使うのが安全。
 
-三相全波（6パルス）に上の3つを入れると、 $V_L$  がきれいに約分される。 $\delta = \frac{\sqrt2 V_L\left(1 - \frac{\sqrt3}{2}\right)}{\frac{3\sqrt2}{\pi}V_L} = \frac{\pi}{3}\left(1-\frac{\sqrt3}{2}\right) = \frac{\pi\,(2-\sqrt3)}{6} \approx 0.140$
+三相全波（6パルス）に上の3つを入れると、 $V_L$  がきれいに約分される。 $\begin{aligned} \delta &= \frac{\sqrt2 V_L\left(1 - \frac{\sqrt3}{2}\right)}{\frac{3\sqrt2}{\pi}V_L} = \frac{\pi}{3}\left(1-\frac{\sqrt3}{2}\right) \cr &= \frac{\pi\,(2-\sqrt3)}{6} \approx 0.140 \end{aligned}$
 
 脈動率は電源電圧にも負荷にもよらず、回路の相数（パルス数）だけで決まる。 だから「電圧が与えられていないのに脈動率が出せるのか」と迷う必要はない。パルス数が増えるほど脈動は小さくなる。
 
@@ -369,7 +369,7 @@ V_L は線間電圧の実効値。脈動率が小さく実用上の主役。
 
 (a) 線間は相電圧の  $\sqrt3$  倍（実効値どうしの比較） $V_L = \sqrt3 \times 200 \approx 346\;[\mathrm{V}]$
 
-(b) 3つの値を出してから定義式へ入れる $v_{d,\max} = \sqrt2 \times 346.4 \approx 489.9\;[\mathrm{V}]$  $v_{d,\min} = 489.9 \times \cos 30^\circ = 489.9 \times 0.8660 \approx 424.3\;[\mathrm{V}]$  $V_{d} = \frac{3\sqrt2}{\pi}\times 346.4 = 1.3505 \times 346.4 \approx 467.8\;[\mathrm{V}]$  $\delta = \frac{489.9 - 424.3}{467.8} = \frac{65.6}{467.8} \approx 0.140$
+(b) 3つの値を出してから定義式へ入れる $v_{d,\max} = \sqrt2 \times 346.4 \approx 489.9\;[\mathrm{V}]$  $\begin{aligned} v_{d,\min} &= 489.9 \times \cos 30^\circ = 489.9 \times 0.8660 \cr &\approx 424.3\;[\mathrm{V}] \end{aligned}$  $\begin{aligned} V_{d} &= \frac{3\sqrt2}{\pi}\times 346.4 = 1.3505 \times 346.4 \cr &\approx 467.8\;[\mathrm{V}] \end{aligned}$  $\delta = \frac{489.9 - 424.3}{467.8} = \frac{65.6}{467.8} \approx 0.140$
 
 答: (a) 約 346 V　(b) 約 0.140。 (b) は  $\pi(2-\sqrt3)/6$  を知っていれば電圧を通さず即答できる。電圧を通しても同じ 0.140 になることを一度は自分で確かめておくと、本番で迷わない。
 
@@ -416,7 +416,7 @@ V_L は線間電圧の実効値。脈動率が小さく実用上の主役。
 
 #### ① 転流の重なり — 電流は瞬時に乗り換えられない
 
-ダイオードが切り替わる（転流する）とき、交流側にはリアクタンス（電源や変圧器の漏れ）がある。そのため、電流が前の相からゼロになるのと、次の相で立ち上がるのが同時には終わらない。 その間は2つの相が同時に導通していて、出力には2相の電圧の平均が出る。 この重なっている期間の電気角を重なり角  $\mu$  という。 平均が出ている分だけ本来より低くなるので、平均値が下がる。 $\Delta V_x = \dfrac{3}{\pi}\,x\,I_d \quad(\text{三相全波ブリッジ}),\qquad \cos\mu = 1 - \dfrac{2 x I_d}{\sqrt{2}\,V_L}$
+ダイオードが切り替わる（転流する）とき、交流側にはリアクタンス（電源や変圧器の漏れ）がある。そのため、電流が前の相からゼロになるのと、次の相で立ち上がるのが同時には終わらない。 その間は2つの相が同時に導通していて、出力には2相の電圧の平均が出る。 この重なっている期間の電気角を重なり角  $\mu$  という。 平均が出ている分だけ本来より低くなるので、平均値が下がる。 $\begin{aligned} \Delta V_x &= \dfrac{3}{\pi}\,x\,I_d \quad(\text{三相全波ブリッジ}), \cr \cos\mu &= 1 - \dfrac{2 x I_d}{\sqrt{2}\,V_L} \end{aligned}$
 
  $x$ : 交流側1相あたりのリアクタンス [Ω]、 $I_d$ : 直流電流（平滑されて一定とみなす）。重なりによる降下は電流に比例するので、負荷が重いほど出力電圧が下がる。抵抗で電圧が落ちているわけではないので、ここでは電力は消費されない（リアクタンスは有効電力を食わない）。 この点を「損失が増える」と書いた選択肢は誤り。
 
@@ -444,7 +444,7 @@ R7下 問16(a)： $V_F = 1.0\;\mathrm{V}$ 、 $I_d = 36\;\mathrm{A}$  なので 
 
 (c) 素子は常に2個直列なので  $2V_F = 2.0$  V を引く。 $V_d = 270 - 4.8 - 2.0 \approx 263\;[\mathrm{V}]$
 
-(d) 重なり角は上の式から。 $\cos\mu = 1 - \dfrac{2 \times 0.5 \times 10}{\sqrt2 \times 200} = 1 - \dfrac{10}{283} \approx 0.965 \quad\Rightarrow\quad \mu \approx 15^\circ$
+(d) 重なり角は上の式から。 $\begin{aligned} \cos\mu &= 1 - \dfrac{2 \times 0.5 \times 10}{\sqrt2 \times 200} = 1 - \dfrac{10}{283} \cr &\approx 0.965 \cr &\Rightarrow \quad \mu \approx 15^\circ \end{aligned}$
 
 ここが失点源
 
@@ -495,7 +495,7 @@ L の電圧 v_L の符号 —「レンツの法則だから負」ではない
 
 解答を開く自分で解いてから
 
-状態: (a) は電流が β＝240° まで流れ、180°〜240° は負の電圧が出る。求める量: 1周期の平均電圧。 $\text{(a)}\ V_d = \frac{\sqrt2 \times 100}{2\pi}\left(1-\cos 240^\circ\right) = 22.5 \times (1+0.5) \approx 33.8\;[\mathrm{V}]$  $\text{(b)}\ V_d = \frac{\sqrt2 \times 100}{\pi} \approx 45.0\;[\mathrm{V}]$
+状態: (a) は電流が β＝240° まで流れ、180°〜240° は負の電圧が出る。求める量: 1周期の平均電圧。 $\begin{aligned} \text{(a)}\ V_d &= \frac{\sqrt2 \times 100}{2\pi}\left(1-\cos 240^\circ\right) \cr &= 22.5 \times (1+0.5) \approx 33.8\;[\mathrm{V}] \end{aligned}$  $\text{(b)}\ V_d = \frac{\sqrt2 \times 100}{\pi} \approx 45.0\;[\mathrm{V}]$
 
 検算: (a) は 0.45V＝45.0 V より小さい ✓（負の面積が引かれる）。 $\cos 240^\circ = -0.5$  の符号を落として  $1-0.5$  とすると 11.3 V になり、負の面積の大きさに見合わない。
 
@@ -562,7 +562,7 @@ D = 0.5 で入出力が等しく、それより大きければ昇圧・小さけ
 
 3つの式は覚えずに「電圧時間積の平衡」から出す
 
-定常状態ではリアクトルの電圧を1周期で平均するとゼロになる（そうでなければ電流が毎周期増え続けて定常にならない）。 これを電圧時間積の平衡（ボルト秒平衡）という。降圧チョッパならオン期間に  $L$  へ掛かるのが  $V_i - V_o$ 、オフ期間が  $-V_o$  なので $(V_i - V_o)\,t_{on} = V_o\,t_{off} \;\Rightarrow\; V_i t_{on} = V_o (t_{on}+t_{off}) \;\Rightarrow\; V_o = D V_i$
+定常状態ではリアクトルの電圧を1周期で平均するとゼロになる（そうでなければ電流が毎周期増え続けて定常にならない）。 これを電圧時間積の平衡（ボルト秒平衡）という。降圧チョッパならオン期間に  $L$  へ掛かるのが  $V_i - V_o$ 、オフ期間が  $-V_o$  なので $\begin{aligned} (V_i - V_o)\,t_{on} &= V_o\,t_{off} \cr &\Rightarrow \; V_i t_{on} = V_o (t_{on}+t_{off}) \cr &\Rightarrow \; V_o = D V_i \end{aligned}$
 
 昇圧なら  $V_i t_{on} = (V_o - V_i) t_{off}$ 、昇降圧なら  $V_i t_{on} = V_o t_{off}$  と、「オン期間に  $L$  へ入った分＝オフ期間に出た分」を書くだけで3つとも出る。式を3本暗記して取り違えるより速い。
 
@@ -598,7 +598,7 @@ S を切った瞬間、 $L$  は電流を流し続けようとする。 帰り�
 
 ② 平均電流 —— 平均値どうしはオームの法則で結ばれる。 $I_o = V_o / R = 120 / 8 = 15\;\mathrm{A}$
 
-③ リプル —— オン期間に  $L$  へ掛かる電圧は  $V_i - V_o$ 、その間の電流増加分がリプル幅。 $\Delta I = \dfrac{(V_i - V_o)\,t_{on}}{L},\quad t_{on} = D T = 0.6 \times 200\;\mu\mathrm{s} = 120\;\mu\mathrm{s}$  $\Delta I = \dfrac{(200-120) \times 120 \times 10^{-6}}{10 \times 10^{-3}} = 0.96\;\mathrm{A}$
+③ リプル —— オン期間に  $L$  へ掛かる電圧は  $V_i - V_o$ 、その間の電流増加分がリプル幅。 $\begin{aligned} \Delta I &= \dfrac{(V_i - V_o)\,t_{on}}{L}, \cr t_{on} &= D T = 0.6 \times 200\;\mu\mathrm{s} = 120\;\mu\mathrm{s} \end{aligned}$  $\Delta I = \dfrac{(200-120) \times 120 \times 10^{-6}}{10 \times 10^{-3}} = 0.96\;\mathrm{A}$
 
 検算はオフ期間で：オフ期間は  $L$  に  $V_o$  が逆向きに掛かるので、 減少分は  $V_o t_{off}/L = 120 \times 80 \times 10^{-6} / (10 \times 10^{-3}) = 0.96\;\mathrm{A}$  で増加分と一致する。
 
@@ -702,15 +702,15 @@ D(1−D) は D = 0.5 で最大。つまり通流率が中央のときリプル�
 
 解答を開く自分で解いてから
 
-① 時定数と半周期 $\tau = L/R = 50/10 = 5\;\mathrm{ms},\qquad T/2 = 10\;\mathrm{ms}$
+① 時定数と半周期 $\begin{aligned} \tau &= L/R = 50/10 = 5\;\mathrm{ms}, \cr T/2 &= 10\;\mathrm{ms} \end{aligned}$
 
-② ピーク電流 —— 半周期ごとに  $-I_0 \to +I_0$  を往復する対称性から $I_0 = \dfrac{E}{R}\cdot\dfrac{1-a}{1+a},\qquad a = e^{-T/2\tau} = e^{-2} = 0.1353$  $I_0 = 10 \times \dfrac{0.8647}{1.1353} = 7.62\;\mathrm{A}$
+② ピーク電流 —— 半周期ごとに  $-I_0 \to +I_0$  を往復する対称性から $\begin{aligned} I_0 &= \dfrac{E}{R}\cdot\dfrac{1-a}{1+a}, \cr a &= e^{-T/2\tau} = e^{-2} = 0.1353 \end{aligned}$  $I_0 = 10 \times \dfrac{0.8647}{1.1353} = 7.62\;\mathrm{A}$
 
-③ 還流時間 ——  $-I_0$  から出発した電流が 0 に達する時刻。 $t_z = \tau \ln\!\left(1 + \dfrac{I_0 R}{E}\right) = 5 \ln(1.762) = 2.83\;\mathrm{ms}$
+③ 還流時間 ——  $-I_0$  から出発した電流が 0 に達する時刻。 $\begin{aligned} t_z &= \tau \ln\!\left(1 + \dfrac{I_0 R}{E}\right) = 5 \ln(1.762) \cr &= 2.83\;\mathrm{ms} \end{aligned}$
 
 半周期 10 ms のうち 2.83 ms（28%）が還流区間で、この間は電力が電源へ戻っている。 残りの 7.17 ms がトランジスタの導通区間である。
 
-④ 直流側の電流（R5上 問16(a)・R2 問16(b) はここを訊く）—— 電源から見た電流  $i_d$  は、次の2つを並べたものになる。 $+E$  の半周期はそのまま  $i$ 、 $-E$  の半周期は符号を反転した  $-i$ 。 還流区間では  $i_d$  が負（電源へ戻る）になり、脈流に凹みができる。平均値は $I_{d,avg} = \dfrac{E}{R} - \dfrac{4\tau}{T}\,I_0 = 10 - 1 \times 7.62 = 2.38\;\mathrm{A}$
+④ 直流側の電流（R5上 問16(a)・R2 問16(b) はここを訊く）—— 電源から見た電流  $i_d$  は、次の2つを並べたものになる。 $+E$  の半周期はそのまま  $i$ 、 $-E$  の半周期は符号を反転した  $-i$ 。 還流区間では  $i_d$  が負（電源へ戻る）になり、脈流に凹みができる。平均値は $\begin{aligned} I_{d,avg} &= \dfrac{E}{R} - \dfrac{4\tau}{T}\,I_0 = 10 - 1 \times 7.62 \cr &= 2.38\;\mathrm{A} \end{aligned}$
 
 半周期の平均を積分すると  $I_0$  に  $4\tau/T$  が掛かる。この例は  $\tau = 5$  ms・ $T = 20$  ms で  $4\tau/T = 1$  なので  $E/R - I_0$  に見えるが、それはこの数値だけの偶然で一般式ではない。
 
@@ -724,13 +724,13 @@ D(1−D) は D = 0.5 で最大。つまり通流率が中央のときリプル�
 
 解答を開く自分で解いてから
 
-R が無いので  $L\,di/dt = E_d$ 。電流は傾き  $E_d/L$  の直線になり、指数関数にはならない。 半周期  $T/2$  のあいだに  $-I_p$  から  $+I_p$  まで、 $2I_p$  だけ増える。 $2I_p = \dfrac{E_d}{L}\cdot\dfrac{T}{2} \quad\Rightarrow\quad I_p = \dfrac{E_d T}{4L} = \dfrac{100 \times 0.02}{4 \times 0.01} = 50\;\mathrm{A}$
+R が無いので  $L\,di/dt = E_d$ 。電流は傾き  $E_d/L$  の直線になり、指数関数にはならない。 半周期  $T/2$  のあいだに  $-I_p$  から  $+I_p$  まで、 $2I_p$  だけ増える。 $\begin{aligned} 2I_p &= \dfrac{E_d}{L}\cdot\dfrac{T}{2} \cr &\Rightarrow \quad I_p = \dfrac{E_d T}{4L} = \dfrac{100 \times 0.02}{4 \times 0.01} = 50\;\mathrm{A} \end{aligned}$
 
 正答 (3)。電流は 0 からではなく  $-I_p$  から始まる（正負対称）。 増える量を  $I_p$  と取り違えて  $I_p = E_d T/(2L)$  とすると、100 A の (5) を選んでしまう。
 
 方形波出力の実効値と基本波
 
- $V = E \quad(\text{方形波の実効値}),\qquad V_1 = \dfrac{2\sqrt{2}}{\pi}E \approx 0.900E \quad(\text{基本波の実効値})$
+ $\begin{aligned} V &= E \quad(\text{方形波の実効値}), \cr V_1 &= \dfrac{2\sqrt{2}}{\pi}E \approx 0.900E \quad(\text{基本波の実効値}) \end{aligned}$
 
 方形波は「ずっと  $|E|$ 」なので実効値はそのまま  $E$ 。
 
@@ -824,7 +824,7 @@ R が無いので  $L\,di/dt = E_d$ 。電流は傾き  $E_d/L$  の直線にな
 
 解答を開く自分で解いてから
 
-状態: 電流が連続なので公式04 がそのまま使える。求める量: 平均電圧  $V_a$  と逆起電力  $E_a$ 。条件式: 平均値どうしで  $V_a = E_a + R_a I_a$ （リアクトルの平均電圧は 0）。 $\text{(a)}\ V_a = D V_i = 0.7 \times 200 = 140\;[\mathrm{V}]$  $\text{(b)}\ E_a = V_a - R_a I_a = 140 - 0.5 \times 20 = 130\;[\mathrm{V}]$
+状態: 電流が連続なので公式04 がそのまま使える。求める量: 平均電圧  $V_a$  と逆起電力  $E_a$ 。条件式: 平均値どうしで  $V_a = E_a + R_a I_a$ （リアクトルの平均電圧は 0）。 $\text{(a)}\ V_a = D V_i = 0.7 \times 200 = 140\;[\mathrm{V}]$  $\begin{aligned} \text{(b)}\ E_a &= V_a - R_a I_a = 140 - 0.5 \times 20 \cr &= 130\;[\mathrm{V}] \end{aligned}$
 
 単位確認: Ω × A ＝ V ✓。検算:  $E_a < V_a$  なので電流は電源から電動機へ流れる（力行）✓。減速時に電流を逆向き（電動機から電源へ）に流す回生は、この1石の回路ではできない（3節「回生」）。
 
@@ -836,7 +836,7 @@ R が無いので  $L\,di/dt = E_d$ 。電流は傾き  $E_d/L$  の直線にな
 
 解答を開く自分で解いてから
 
-状態: 回生では電動機が電源になり、電流は電動機から電源へ流れる。 $S_2$  がオンの間は節点 A が 0 V、オフの間は  $D_R$  を通って A ＝  $E$ 。条件式: 3節の「電動機を駆動するときの関係」の回生側の式  $E_a = (1 - D_2)E + R_a I_a$ 。 $(1 - D_2) \times 200 = E_a - R_a I_a = 120 - 0.5 \times 20 = 110\;[\mathrm{V}]$  $D_2 = 1 - \dfrac{110}{200} = 0.45$
+状態: 回生では電動機が電源になり、電流は電動機から電源へ流れる。 $S_2$  がオンの間は節点 A が 0 V、オフの間は  $D_R$  を通って A ＝  $E$ 。条件式: 3節の「電動機を駆動するときの関係」の回生側の式  $E_a = (1 - D_2)E + R_a I_a$ 。 $\begin{aligned} (1 - D_2) \times 200 &= E_a - R_a I_a \cr &= 120 - 0.5 \times 20 \cr &= 110\;[\mathrm{V}] \end{aligned}$  $D_2 = 1 - \dfrac{110}{200} = 0.45$
 
 検算（電力）: 電動機が発生する電力  $E_a I_a = 120 \times 20 = 2400\;\mathrm{W}$ 、電機子抵抗の損失  $R_a I_a^2 = 200\;\mathrm{W}$ 、 電源へ戻る電力  $(1 - D_2)E \times I_a = 110 \times 20 = 2200\;\mathrm{W}$ 。 $2400 - 200 = 2200$  で合う ✓。
 

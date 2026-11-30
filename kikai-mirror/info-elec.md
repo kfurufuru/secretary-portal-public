@@ -170,9 +170,9 @@ AND・OR・NOT を基本素子とし、NAND・NOR・XOR が応用される。ド
 
 ① 積和形式 —— 出力 1 の 4 行から積項を作って OR する。 $f = \bar{A}BC + A\bar{B}C + AB\bar{C} + ABC$
 
-② 簡単化 ——  $ABC$  は何度でも使ってよいので、3 つの項それぞれと組にする。 積和では項どうしを OR で足しているので、根拠はべき等則  $X + X = X$ （同じ項を何度足しても値が変わらない）。 $\bar{A}BC + ABC = BC \;,\quad A\bar{B}C + ABC = AC \;,\quad AB\bar{C} + ABC = AB$  $\therefore\; f = AB + BC + CA$
+② 簡単化 ——  $ABC$  は何度でも使ってよいので、3 つの項それぞれと組にする。 積和では項どうしを OR で足しているので、根拠はべき等則  $X + X = X$ （同じ項を何度足しても値が変わらない）。 $\begin{aligned} \bar{A}BC + ABC &= BC \;, \cr A\bar{B}C + ABC &= AC \;, \cr AB\bar{C} + ABC &= AB \end{aligned}$  $\therefore\; f = AB + BC + CA$
 
-③ 和積形式 —— 出力 0 の 4 行から和項を作って AND する。1 の変数に否定を付ける（積和と逆）。 $f = (A+B+C)(A+B+\bar{C})(A+\bar{B}+C)(\bar{A}+B+C)$
+③ 和積形式 —— 出力 0 の 4 行から和項を作って AND する。1 の変数に否定を付ける（積和と逆）。 $\begin{aligned} f &= (A+B+C)(A+B+\bar{C}) \cr &\phantom{=}\ (A+\bar{B}+C)(\bar{A}+B+C) \end{aligned}$
 
 ④ 簡単化 ——  $(X+Y)(X+\bar{Y}) = X$  を使う。 $A+B+C$  を 3 回使い回してよい根拠は、積和側の  $X+X=X$  ではなくその双対のべき等則  $X \cdot X = X$ （和項どうしは AND で掛けているため）。 $f = (A+B)(B+C)(C+A)$
 
@@ -198,7 +198,7 @@ AND・OR・NOT を基本素子とし、NAND・NOR・XOR が応用される。ド
 
 全加算器（FA）
 
- $S = A \oplus B \oplus C_{in} \;,\qquad C_{out} = AB + BC_{in} + C_{in}A$
+ $\begin{aligned} S &= A \oplus B \oplus C_{in} \;, \cr C_{out} &= AB + BC_{in} + C_{in}A \end{aligned}$
 
 下位からの桁上げ  $C_{in}$  も足す。 $C_{out}$  は $AB + C_{in}(A \oplus B)$  と書いても同じ（全 8 行で一致）。 この形が半加算器 2 個＋OR 1 個という構成に対応する。
 
@@ -250,7 +250,7 @@ AND・OR・NOT を基本素子とし、NAND・NOR・XOR が応用される。ド
 
  $R$  の列は NAND なので  $B$  と  $C$  がともに 1 のときだけ 0（上から4行目  $(0,1,1)$  と最終行  $(1,1,1)$ ）。 $P$  の列は OR なので  $A$  と  $B$  がともに 0 のときだけ 0（上2行）。「0 になる行だけ探す」と、8行を1つずつ考えずに済む。
 
-検算は式を畳んで：ド・モルガンで  $R = \bar{B} + \bar{C}$  だから $Y = (A + B)(\bar{B} + \bar{C}) = A\bar{B} + A\bar{C} + B\bar{B} + B\bar{C} = A\bar{B} + A\bar{C} + B\bar{C}$
+検算は式を畳んで：ド・モルガンで  $R = \bar{B} + \bar{C}$  だから $\begin{aligned} Y &= (A + B)(\bar{B} + \bar{C}) \cr &= A\bar{B} + A\bar{C} + B\bar{B} + B\bar{C} \cr &= A\bar{B} + A\bar{C} + B\bar{C} \end{aligned}$
 
 （ $B\bar{B} = 0$  で消える）。 $A\bar{B}$  は  $A=1,B=0$  の2行、 $A\bar{C}$  は  $A=1,C=0$  の2行、 $B\bar{C}$  は  $B=1,C=0$  の2行 —— 重複を除くと  $(0,1,0),(1,0,0),(1,0,1),(1,1,0)$  の4行で、表の  $Y=1$  の行と一致する。
 
@@ -399,7 +399,7 @@ ExOR・OR・AND は上位を 0 で埋めても答えが変わらないが、否�
 
 JK が全部入りで、そこから機能を削ると他の3つになる。 $J$  と  $K$  を1本に結べば T-FF（結んだ線が  $T$ 。0,0＝保持／1,1＝反転しか作れない）、 $K$  に  $\bar{J}$  を入れれば D-FF（1,0＝セット／0,1＝リセットしか作れない）、T-FF は JK-FF の  $J,K$  を結んだものと覚えれば、特性式  $Q^{+} = T \oplus Q$  も $J\bar{Q} + \bar{K}Q$  に  $J=K=T$  を代入して  $T\bar{Q} + \bar{T}Q$  ＝ XOR と自分で出せる。
 
-RS だけは向きが逆で、RS に  $S = J\bar{Q},\; R = KQ$  のフィードバックを足したものが JK である。 これを  $Q^{+} = S + \bar{R}Q$  に入れると $Q^{+} = J\bar{Q} + \overline{KQ}\,Q = J\bar{Q} + (\bar{K}+\bar{Q})Q = J\bar{Q} + \bar{K}Q$
+RS だけは向きが逆で、RS に  $S = J\bar{Q},\; R = KQ$  のフィードバックを足したものが JK である。 これを  $Q^{+} = S + \bar{R}Q$  に入れると $\begin{aligned} Q^{+} &= J\bar{Q} + \overline{KQ}\,Q = J\bar{Q} + (\bar{K}+\bar{Q})Q \cr &= J\bar{Q} + \bar{K}Q \end{aligned}$
 
 で JK の特性式に戻る。さらに  $SR = J\bar{Q}\cdot KQ = JK(\bar{Q}Q) = 0$  なので、 $S$  と  $R$  が同時に 1 になることが原理的に起こらない。 これがJK に禁止入力が無い理由である。「禁止だから使うな」という約束ではなく、回路構造から出ている。
 
@@ -523,7 +523,7 @@ D-FF の「1コマ遅れ」は、列の切り方を決めてから言う
 
 ### r 進法 — 重みを並べて足すだけ
 
-2進・10進・16進は  $r = 2,\,10,\,16$  の特別な場合にすぎない。どの基数でも「各桁の数字 × その桁の重み  $r^{\,i}$ 」を足すだけである。 $(a_{n-1}\,a_{n-2}\cdots a_1 a_0)_r = a_{n-1}r^{\,n-1} + a_{n-2}r^{\,n-2} + \cdots + a_1 r + a_0$
+2進・10進・16進は  $r = 2,\,10,\,16$  の特別な場合にすぎない。どの基数でも「各桁の数字 × その桁の重み  $r^{\,i}$ 」を足すだけである。 $\begin{aligned} &(a_{n-1}\,a_{n-2}\cdots a_1 a_0)_r \cr &= a_{n-1}r^{\,n-1} + a_{n-2}r^{\,n-2} + \cdots + a_1 r + a_0 \end{aligned}$
 
 各桁に入れる数字は  $0$  から  $r-1$  まで（ $r$  は入らない）。 $r > 10$  のときは 10 以上を A・B・C… の文字で書く（16進の A〜F がこれ）。 逆向き（10進 →  $r$  進）は $r$  で割った余りを下から並べる。
 
@@ -533,11 +533,11 @@ D-FF の「1コマ遅れ」は、列の切り方を決めてから言う
 
 解答を開く自分で解いてから
 
- $(2301)_4 = 2\times4^3 + 3\times4^2 + 0\times4^1 + 1\times4^0 = 128 + 48 + 0 + 1$
+ $\begin{aligned} &(2301)_4 \cr &= 2\times4^3 + 3\times4^2 + 0\times4^1 + 1\times4^0 \cr &= 128 + 48 + 0 + 1 \end{aligned}$
 
 足して 177（10進）。
 
-逆変換（4で割った余りを下から並べる）: $177 \div 4 = 44\;\text{余}\,1 \;,\; 44 \div 4 = 11\;\text{余}\,0 \;,\; 11 \div 4 = 2\;\text{余}\,3 \;,\; 2 \div 4 = 0\;\text{余}\,2$
+逆変換（4で割った余りを下から並べる）: $\begin{aligned} 177 \div 4 &= 44\;\text{余}\,1 \;, \cr 44 \div 4 &= 11\;\text{余}\,0 \;, \cr 11 \div 4 &= 2\;\text{余}\,3 \;, \cr 2 \div 4 &= 0\;\text{余}\,2 \end{aligned}$
 
 余りを下から読んで  $(2301)_4$ 。元に戻ったので正しい。
 
@@ -622,10 +622,10 @@ BASIC には処理系による方言がある。本ページに載せる BASIC �
 | 論理演算 | AND OR NOT | && || ! | 「かつ・または・でない」 |
 | 条件分岐 | IF 条件 THEN … ELSE … END IF | if (条件) { … } else { … } | 1行だけなら BASIC は IF 条件 THEN 文 とも書く |
 | 回数の繰り返し | FOR I = 1 TO 5 … NEXT I | for (i = 1; i <= 5; i++) { … } | i++ は i = i + 1 の略記。増分は STEP 2 ↔ i += 2（i = i + 2 の略記） |
-| 条件の繰り返し | DO WHILE 条件 … LOOP など綴りは処理系差あり | while (条件) { … } | 条件が真の間だけ繰り返す。条件が先頭なら0回もありうる／末尾（do { … } while (条件); 型）なら最低1回は動く。綴りより「条件をどこで見るか」を読む |
-| 配列の宣言 | DIM A(5)開始番号は宣言・ループ範囲・添字式で確認 | int a[5]; → a[0]〜a[4]C は必ず 0 から | 開始番号が違う（下の罠2） |
+| 条件の繰り返し | DO WHILE 条件 … LOOP など <br> 綴りは処理系差あり | while (条件) { … } | 条件が真の間だけ繰り返す。条件が先頭なら0回もありうる／末尾（do { … } while (条件); 型）なら最低1回は動く。綴りより「条件をどこで見るか」を読む |
+| 配列の宣言 | DIM A(5) <br> 開始番号は宣言・ループ範囲・添字式で確認 | int a[5]; → a[0]〜a[4] <br> C は必ず 0 から | 開始番号が違う（下の罠2） |
 | 配列の参照 | A(I)（丸かっこ） | a[i]（角かっこ） | かっこの形で言語を見分けられる |
-| 余り（剰余） | MOD(A, B) ／ A MOD B など関数形・演算子形の両方がある。問題文の表記に従う | a % b | A を B で割った余り |
+| 余り（剰余） | MOD(A, B) ／ A MOD B など <br> 関数形・演算子形の両方がある。問題文の表記に従う | a % b | A を B で割った余り |
 | 出力 | PRINT S | printf("%d\n", s); | %d は整数の埋め込み位置 |
 | コメント（注釈） | REM 注釈 | /* 注釈 */（C99 以降は // 注釈 も可） | 実行されない。読み飛ばしてよい |
 
@@ -895,7 +895,7 @@ n ビットで表せる状態の数
 
 解答を開く自分で解いてから
 
- $T = \dfrac{1}{2\times10^{9}} = 5\times10^{-10}\;[\mathrm{s}] = 0.5\;[\mathrm{ns}]$  $t_{\text{命令}} = 4 \times 0.5 = 2.0\;[\mathrm{ns}] = 2\times10^{-9}\;[\mathrm{s}]$  $\dfrac{f}{\mathrm{CPI}} = \dfrac{2\times10^{9}}{4} = 5\times10^{8}\;\text{命令/秒} = 500\;[\mathrm{MIPS}]$
+ $T = \dfrac{1}{2\times10^{9}} = 5\times10^{-10}\;[\mathrm{s}] = 0.5\;[\mathrm{ns}]$  $t_{\text{命令}} = 4 \times 0.5 = 2.0\;[\mathrm{ns}] = 2\times10^{-9}\;[\mathrm{s}]$  $\begin{aligned} \dfrac{f}{\mathrm{CPI}} &= \dfrac{2\times10^{9}}{4} = 5\times10^{8}\;\text{命令/秒} \cr &= 500\;[\mathrm{MIPS}] \end{aligned}$
 
 検算：1命令 2 ns なら 1秒で  $1/(2\times10^{-9}) = 5\times10^{8}$  命令。逆数の関係にあるのは 1秒あたりの命令数  $f/\mathrm{CPI}$  と 平均実行時間  $t$ で、 $(5\times10^{8}) \times (2\times10^{-9}) = 1$  とちょうど 1 になる。MIPS は「そのまま逆数」ではない ——  $\mathrm{MIPS} = (f/\mathrm{CPI}) \div 10^{6}$  なので $\mathrm{MIPS} \times t = 10^{-6}$ （ $500 \times 2\times10^{-9} = 10^{-6}$ ）。検算に使うのは命令数のほうで、MIPS に直すのは最後の1回にする。
 
@@ -998,7 +998,7 @@ FM が雑音に強い理由は「振幅を見ていない」から
 
 解答を開く自分で解いてから
 
-標本化定理の下限は  $2 \times 3.4 = 6.8\;\mathrm{kHz}$  で、規格の 8 kHz はこれを満たしている（余裕は折返し防止のフィルタ用）。 $8\,000\;[\text{回/s}] \times 8\;[\text{bit/回}] = 64\,000\;\mathrm{bit/s} = 64\;\mathrm{kbps}$
+標本化定理の下限は  $2 \times 3.4 = 6.8\;\mathrm{kHz}$  で、規格の 8 kHz はこれを満たしている（余裕は折返し防止のフィルタ用）。 $\begin{aligned} 8\,000\;[\text{回/s}] \times 8\;[\text{bit/回}] &= 64\,000\;\mathrm{bit/s} \cr &= 64\;\mathrm{kbps} \end{aligned}$
 
 式は「1秒あたり何回読むか × 1回で何ビット書くか」だけで、覚える公式ではない。 ステレオなら  $\times 2$ （2チャネル分）を掛けるだけである。
 

@@ -248,7 +248,7 @@ V カーブ
 | 5 | $e_{rms}=\dfrac{\pi}{\sqrt{2}}f\Phi=2.22f\Phi$ | 導体1本に誘導される起電力の実効値 |
 | 6 | $E=4.44fN\Phi$ | 1相の直列巻数 N ＝ 導体 2N 本（1巻きにつき2辺） |
 
-段4を段3に代入すると  $B_m=\dfrac{\pi\Phi}{2\tau l}$  なので $e_{rms}=\dfrac{B_m l v}{\sqrt{2}}=\dfrac{1}{\sqrt{2}}\cdot\dfrac{\pi\Phi}{2\tau l}\cdot l\cdot 2\tau f=\dfrac{\pi}{\sqrt{2}}f\Phi\;\;(=2.2214f\Phi)$
+段4を段3に代入すると  $B_m=\dfrac{\pi\Phi}{2\tau l}$  なので $\begin{aligned} e_{rms} &= \dfrac{B_m l v}{\sqrt{2}} = \dfrac{1}{\sqrt{2}}\cdot\dfrac{\pi\Phi}{2\tau l}\cdot l\cdot 2\tau f \cr &= \dfrac{\pi}{\sqrt{2}}f\Phi\;\;(=2.2214f\Phi) \end{aligned}$
 
 これを2倍して  $\sqrt{2}\,\pi=4.4429\approx 4.44$ 。実機ではさらに巻線係数  $k_w$  を掛けて  $E=4.44k_w fN\Phi$ （分布巻・短節巻で各コイルの起電力に位相差が出る分の目減り）。上の導出は  $k_w=1$ （集中巻・全節巻）の理想形にあたり、変圧器の  $E=4.44fN\Phi_m$  と同じ形になるのはこのため。
 
@@ -273,7 +273,7 @@ V カーブ
 
 巻線係数
 
- $k_w = k_d \times k_p,\qquad k_d = \dfrac{\sin\left(\dfrac{q\alpha}{2}\right)}{q\,\sin\left(\dfrac{\alpha}{2}\right)},\qquad k_p = \sin\left(\beta \times 90^\circ\right)$
+ $\begin{aligned} k_w &= k_d \times k_p, \cr k_d &= \dfrac{\sin\left(\dfrac{q\alpha}{2}\right)}{q\,\sin\left(\dfrac{\alpha}{2}\right)}, \cr k_p &= \sin\left(\beta \times 90^\circ\right) \end{aligned}$
 
  $q$ : 毎極毎相のスロット数、 $\alpha$ : 隣り合うスロット間の電気角、 $\beta$ : コイル幅 ÷ 極ピッチ（短節巻では  $\beta \lt 1$ ）。分布巻（ $q \ge 2$ ）なら  $k_d \lt 1$ 、短節巻（ $\beta \lt 1$ ）なら  $k_p \lt 1$ になるので、 $E = 4.44\,k_w f N \Phi$  は全節・集中巻より小さくなる（集中巻  $q=1$  なら  $k_d=1$ 、全節巻  $\beta=1$  なら  $k_p=1$ ）。 式を覚えていなくても、「1 より小さい数が2つ掛かる」と分かっていれば選択肢は絞れる。
 
@@ -351,7 +351,7 @@ I_f0: 無負荷で定格電圧を生じる界磁電流、I_fs: 三相短絡で�
 
 公式03 はベクトル図から3行で出る（丸暗記しない）
 
-電機子抵抗を無視すると  $\dot E = \dot V + \mathrm{j}x_s \dot I$ 。1相分の出力は  $P = V I \cos\varphi$  である。 ここでベクトル図を見ると、 $\mathrm{j}x_s\dot I$  の  $\dot V$  に直角な成分の長さが  $E\sin\delta$  に等しい。 $\mathrm{j}$  を掛けると 90° 回るので、その成分は  $\dot I$  の  $\dot V$  と同相な成分、つまり  $I\cos\varphi$  に対応する。 $x_s I \cos\varphi = E \sin\delta \quad\Rightarrow\quad I\cos\varphi = \dfrac{E\sin\delta}{x_s} \quad\Rightarrow\quad P = V I \cos\varphi = \dfrac{EV}{x_s}\sin\delta$
+電機子抵抗を無視すると  $\dot E = \dot V + \mathrm{j}x_s \dot I$ 。1相分の出力は  $P = V I \cos\varphi$  である。 ここでベクトル図を見ると、 $\mathrm{j}x_s\dot I$  の  $\dot V$  に直角な成分の長さが  $E\sin\delta$  に等しい。 $\mathrm{j}$  を掛けると 90° 回るので、その成分は  $\dot I$  の  $\dot V$  と同相な成分、つまり  $I\cos\varphi$  に対応する。 $\begin{aligned} x_s I \cos\varphi &= E \sin\delta \cr &\Rightarrow \quad I\cos\varphi = \dfrac{E\sin\delta}{x_s} \cr &\Rightarrow \quad P = V I \cos\varphi = \dfrac{EV}{x_s}\sin\delta \end{aligned}$
 
 ここから3つがまとめて読める。①  $\delta = 90^\circ$  で最大（ $P_{\max} = EV/x_s$ ）。②  $x_s$  が小さい＝短絡比が大きいほど最大出力が大きい＝安定度が高い（短絡比の表の根拠）。③ 三相と線間の扱いは上の公式03 の注記のとおり（ここでは繰り返さない）。
 
@@ -368,7 +368,7 @@ I_f0: 無負荷で定格電圧を生じる界磁電流、I_fs: 三相短絡で�
 | 問われ方 | 使う式 | 本試験の例・本文 |
 | --- | --- | --- |
 | Ω の値を求める | $Z_s = E_n/I_s$ | R6下問15(a)・R7下問6 |
-| p.u.・%Zs に直す | $\%Z_s = 100\,Z_s/Z_{\rm base}$ $Z_{\rm base} = E_n/I_n$ | R3問6 |
+| p.u.・%Zs に直す | $\%Z_s = 100\,Z_s/Z_{\rm base}$ <br> $Z_{\rm base} = E_n/I_n$ | R3問6 |
 | 短絡比と行き来する | $K_s = 1/Z_s\,[\mathrm{p.u.}] = 100/\%Z_s$ | H25問6・H27問5・R4下問5（下の表1.3.2） |
 | 起電力・電圧変動率 | $E = V + I(r_a + \mathrm{j}x_s)$ | 下の「同期発電機の電圧変動率」 |
 | 出力・安定度 | $P = (EV/x_s)\sin\delta$ （1相分・E と V は相電圧。三相合計は3倍。 $x_s$ が小さいほど最大出力が大きい） | 公式03 |
@@ -398,9 +398,9 @@ I_f0: 無負荷で定格電圧を生じる界磁電流、I_fs: 三相短絡で�
 
 | 顔 | 式 | 問題文の合図 | 他の顔とどうつながるか |
 | --- | --- | --- | --- |
-| ① 界磁電流の比（定義） | $K_s = \dfrac{I_{f1}}{I_{f2}}$ | 「無負荷で定格電圧を発生する界磁電流」「短絡電流が定格電流に等しくなる界磁電流」 | これが定義。図の横方向で測る。同じものを公式02 は $I_{f0}/I_{fs}$ 、セクション8 の例題は $I_{f1}/I_{f2}$ と書いている（ $I_{f0}=I_{f1}$ ・ $I_{fs}=I_{f2}$ ） |
+| ① 界磁電流の比 <br> （定義） | $K_s = \dfrac{I_{f1}}{I_{f2}}$ | 「無負荷で定格電圧を発生する界磁電流」「短絡電流が定格電流に等しくなる界磁電流」 | これが定義。図の横方向で測る。同じものを公式02 は $I_{f0}/I_{fs}$ 、セクション8 の例題は $I_{f1}/I_{f2}$ と書いている（ $I_{f0}=I_{f1}$ ・ $I_{fs}=I_{f2}$ ） |
 | ② 電流の比 | $K_s = \dfrac{I_s}{I_n}$ | 「持続短絡電流」「定格電流」 | 短絡曲線が原点を通る直線だから①と一致する。図の縦方向で測る |
-| ③ インピーダンスの逆数 | $K_s = \dfrac{1}{Z_s\,[\mathrm{p.u.}]}$ $K_s \approx \dfrac{1}{x_s\,[\mathrm{p.u.}]}$ | 「同期インピーダンス [p.u.]」「同期リアクタンス [p.u.]」「単位法」 | $Z_s = E_n/I_s$ と $Z_{\rm base}=E_n/I_n$ の比を取ると $E_n$ が約分で消えて $I_n/I_s = 1/K_s$ 。 $Z_s$ で書けば厳密で、 $x_s$ に置き換えるところで初めて $r_a$ を無視した近似になる（公式02 の注） |
+| ③ インピーダンスの逆数 | $K_s = \dfrac{1}{Z_s\,[\mathrm{p.u.}]}$ <br> $K_s \approx \dfrac{1}{x_s\,[\mathrm{p.u.}]}$ | 「同期インピーダンス [p.u.]」「同期リアクタンス [p.u.]」「単位法」 | $Z_s = E_n/I_s$ と $Z_{\rm base}=E_n/I_n$ の比を取ると $E_n$ が約分で消えて $I_n/I_s = 1/K_s$ 。 $Z_s$ で書けば厳密で、 $x_s$ に置き換えるところで初めて $r_a$ を無視した近似になる（公式02 の注） |
 | ④ %インピーダンスの逆数 | $K_s = \dfrac{100}{\%Z_s}$ | 「百分率同期インピーダンス [%]」 | $\%Z_s = 100\,Z_s[\mathrm{p.u.}]$ なので③の単位違い（こちらも厳密）。100 倍を忘れる／余計に掛けるのが定番 |
 
 別経路の照合が何を捕まえて、何を見逃すか試験では使わない。検算の考え方
@@ -431,7 +431,7 @@ I_f0: 無負荷で定格電圧を生じる界磁電流、I_fs: 三相短絡で�
 
 ② 短絡比（顔②。持続短絡電流 ÷ 定格電流） $K_s = \frac{I_s}{I_n} = \frac{547}{437} \fallingdotseq 1.25$
 
-③ 同期インピーダンス（分子は相電圧。Y 結線なので  $V_n/\sqrt3$ ） $E_n = \frac{6600}{\sqrt3} \fallingdotseq 3810\;[\mathrm{V}], \qquad Z_s = \frac{E_n}{I_s} = \frac{3810}{547} \fallingdotseq 6.97\;[\Omega]$
+③ 同期インピーダンス（分子は相電圧。Y 結線なので  $V_n/\sqrt3$ ） $\begin{aligned} E_n &= \frac{6600}{\sqrt3} \fallingdotseq 3810\;[\mathrm{V}], \cr Z_s &= \frac{E_n}{I_s} = \frac{3810}{547} \fallingdotseq 6.97\;[\Omega] \end{aligned}$
 
 ④ 百分率同期インピーダンス（顔④） $\%Z_s = \frac{100}{K_s} = \frac{100}{1.25} = 80.0\;[\%]$
 
@@ -528,7 +528,7 @@ V カーブは同期電動機で語られることが多いが、同期発電機
 
 同期発電機の誘導起電力の大きさ（1相）
 
- $\dot E = \dot V + \mathrm{j}x_s \dot I \qquad |E| = \sqrt{(V + x_s I\sin\varphi)^2 + (x_s I\cos\varphi)^2}$
+ $\begin{aligned} \dot E &= \dot V + \mathrm{j}x_s \dot I \cr |E| &= \sqrt{(V + x_s I\sin\varphi)^2 + (x_s I\cos\varphi)^2} \end{aligned}$
 
 円筒形・ $r_a$  無視。V・E は相電圧、 $x_s$  は1相分（線間電圧のまま入れない）。公式01 と同じ規約（ $\dot I$  は機械から外へ出る向きが正）。 $\varphi$  は遅れを正に取る（ $\dot I = I\angle-\varphi$ ）ので、進み力率では  $\sin\varphi$  を負で入れる。 $\dot V$  を実軸に置くと  $\mathrm{j}x_s\dot I = x_s I(\sin\varphi + \mathrm{j}\cos\varphi)$  なので、実部が  $V + x_s I\sin\varphi$ 、虚部が  $x_s I\cos\varphi$  になる。電動機の公式04 とは、|E| の式で見ると実部の  $x_s I\sin\varphi$  の符号だけが逆（ $\dot E$  そのものでは虚部の符号も逆だが、2乗で消える。電流の正方向の取り方の違いで、物理が違うわけではない）。力率1なら  $\sin\varphi = 0$  で  $\sqrt{V^2 + (x_s I)^2}$ （電動機と同じ形）。 同期インピーダンス法（飽和を無視）では、負荷を外した端子電圧を  $V_0 = |E|$  とみなすので、電圧変動率は  $\varepsilon = (|E| - V)/V \times 100\;[\%]$  で出る。 数値の例:  $x_s I = V$ （1 p.u.）なら、遅れ力率0.8 で  $|E| = \sqrt{1.6^2 + 0.8^2}\,V \fallingdotseq 1.79\,V$ 。進み力率0.95 でも  $|E| = \sqrt{0.688^2 + 0.95^2}\,V \fallingdotseq 1.17\,V$  で  $|E| \gt V$  になる（セクション2 末尾の「進み力率でも力率1に近ければ端子電圧は下がることがある」の数値）。進み力率0.8 なら  $|E| = \sqrt{0.4^2 + 0.8^2}\,V \fallingdotseq 0.89\,V$  で、 $\varepsilon$  は負になる。境目は  $\sin\varphi = -x_s I/(2V)$ （ $x_s I = V$  なら進み力率0.866。境目があるのは  $x_s I \le 2V$  のときだけで、 $x_s I \gt 2V$  なら進み力率0 でも  $|E| \gt V$ ）で、進みで |E| が V を上回るかどうかは  $x_s I$  と V の比で決まる。
 
@@ -540,7 +540,7 @@ V カーブは同期電動機で語られることが多いが、同期発電機
 
 同期電動機の誘導起電力（1相）
 
- $\dot E = \dot V - \mathrm{j}x_s \dot I \qquad |E| = \sqrt{(V - x_s I\sin\varphi)^2 + (x_s I\cos\varphi)^2}$
+ $\begin{aligned} \dot E &= \dot V - \mathrm{j}x_s \dot I \cr |E| &= \sqrt{(V - x_s I\sin\varphi)^2 + (x_s I\cos\varphi)^2} \end{aligned}$
 
 円筒形・ $r_a$  無視。 $\varphi$  は遅れを正に取る（ $\dot I = I\angle-\varphi$ ）。符号は「電流の正方向をどちらに取るか」で決まる規約で、物理が違うわけではない。 電動機では  $\dot I$  を電源から電動機へ流れ込む向きに正と取るので、1相の閉路方程式は  $\dot V = \dot E + \mathrm{j}x_s\dot I$ 、 移項して  $\dot E = \dot V - \mathrm{j}x_s\dot I$  になる。発電機の公式01  $\dot E = \dot V + \dot I(r_a + \mathrm{j}x_s)$  と符号が逆に見えるのは、 あちらが  $\dot I$  を機械から外へ出る向きに取っているためである。
 
@@ -592,15 +592,15 @@ V カーブが V 字になる理由は「Icosφ が動かせない」の一点
 
 (a) ① 相電圧（Y 結線なので  $\sqrt3$  で割る） $V = \frac{200}{\sqrt3} \fallingdotseq 115.5\;[\mathrm{V}]$
 
-② 誘導起電力 — 力率1 なら  $\dot I$  は  $\dot V$  と同相なので、 $\mathrm{j}x_s\dot I$  は  $\dot V$  と直角。三平方でよい。 $x_s I = 3 \times 20 = 60\;[\mathrm{V}], \qquad |E| = \sqrt{115.5^2 + 60^2} \fallingdotseq 130.1\;[\mathrm{V}]$
+② 誘導起電力 — 力率1 なら  $\dot I$  は  $\dot V$  と同相なので、 $\mathrm{j}x_s\dot I$  は  $\dot V$  と直角。三平方でよい。 $\begin{aligned} x_s I &= 3 \times 20 = 60\;[\mathrm{V}], \cr |E| &= \sqrt{115.5^2 + 60^2} \fallingdotseq 130.1\;[\mathrm{V}] \end{aligned}$
 
-③ トルク — 損失を無視すれば軸出力＝入力。同期速度で回るので同期角速度で割る。 $P = \sqrt3\,V_\ell I\cos\varphi = \sqrt3 \times 200 \times 20 \times 1 \fallingdotseq 6928\;[\mathrm{W}]$  $N_s = \frac{120 \times 50}{4} = 1500\;[\mathrm{min^{-1}}], \qquad \omega_s = \frac{2\pi \times 1500}{60} \fallingdotseq 157.1\;[\mathrm{rad/s}]$  $T = \frac{P}{\omega_s} = \frac{6928}{157.1} \fallingdotseq 44.1\;[\mathrm{N \cdot m}]$
+③ トルク — 損失を無視すれば軸出力＝入力。同期速度で回るので同期角速度で割る。 $\begin{aligned} P &= \sqrt3\,V_\ell I\cos\varphi = \sqrt3 \times 200 \times 20 \times 1 \cr &\fallingdotseq 6928\;[\mathrm{W}] \end{aligned}$  $\begin{aligned} N_s &= \frac{120 \times 50}{4} = 1500\;[\mathrm{min^{-1}}], \cr \omega_s &= \frac{2\pi \times 1500}{60} \fallingdotseq 157.1\;[\mathrm{rad/s}] \end{aligned}$  $T = \frac{P}{\omega_s} = \frac{6928}{157.1} \fallingdotseq 44.1\;[\mathrm{N \cdot m}]$
 
 (b) ① 電流 — トルクが同じ＝出力が同じ（同期速度は変わらない）。したがって  $I\cos\varphi$  は (a) の値  $20 \times 1 = 20\;\mathrm{A}$  のまま動かない。 $I = \frac{I\cos\varphi}{\cos\varphi} = \frac{20}{0.8} = 25.0\;[\mathrm{A}]$
 
  $I = P/(\sqrt3 V_\ell \cos\varphi)$  から出しても同じだが、丸めた  $P = 6928$  を経由すると 24.999 になる。 $I\cos\varphi$  を直接使うほうが速く、本節の主張とも一致する。
 
-② 誘導起電力 — 進み力率なので  $\sin\varphi < 0$ 、実部は  $V$  より大きくなる。 $x_s I = 3 \times 25 = 75\;[\mathrm{V}] \;\Rightarrow\; \text{実部} = 115.5 + 75 \times 0.6 = 160.5, \quad \text{虚部} = -75 \times 0.8 = -60$  $|E| = \sqrt{160.5^2 + 60^2} \fallingdotseq 171\;[\mathrm{V}]$
+② 誘導起電力 — 進み力率なので  $\sin\varphi < 0$ 、実部は  $V$  より大きくなる。 $\begin{aligned} x_s I &= 3 \times 25 = 75\;[\mathrm{V}] \cr \Rightarrow\; \text{実部} &= 115.5 + 75 \times 0.6 \cr &= 160.5, \cr \text{虚部} &= -75 \times 0.8 = -60 \end{aligned}$  $|E| = \sqrt{160.5^2 + 60^2} \fallingdotseq 171\;[\mathrm{V}]$
 
 答: (a)  $|E| \fallingdotseq 130.1\;\mathrm{V}$ ・ $T \fallingdotseq 44.1\;\mathrm{N \cdot m}$ 　(b)  $I = 25.0\;\mathrm{A}$ ・ $|E| \fallingdotseq 171\;\mathrm{V}$
 
@@ -653,7 +653,7 @@ T = P/ωs。ωs = 2πNs/60 [rad/s]（Ns = 120f/p）。滑りが無いので (1�
 
 ### なぜ回転速度が極数を決めるのか
 
-同期機は必ず  $N_s = 120f/p$  で回る。系統周波数  $f$  は 50/60 Hz に固定されているので、回転速度  $N_s$  と極数  $p$  は反比例するしかない。 $p = \frac{120 f}{N_s}\qquad\Longrightarrow\qquad N_s\ \text{が小さい} \;\Longleftrightarrow\; p\ \text{が大きい}$
+同期機は必ず  $N_s = 120f/p$  で回る。系統周波数  $f$  は 50/60 Hz に固定されているので、回転速度  $N_s$  と極数  $p$  は反比例するしかない。 $\begin{aligned} p &= \frac{120 f}{N_s} \cr &\Longrightarrow\; N_s\ \text{が小さい} \cr &\phantom{\Longrightarrow}\;\Longleftrightarrow\; p\ \text{が大きい} \end{aligned}$
 
 水車は落差と流量で回るため回転速度が比較的小さい（数百 min−1 以下も普通）。 したがって発電機の極数を大きくしなければ 50/60 Hz が作れない。 極数が多いということは磁極を円周上にたくさん並べる必要があるので、回転子の直径を大きくせざるを得ない。
 
@@ -786,9 +786,9 @@ T = P/ωs。ωs = 2πNs/60 [rad/s]（Ns = 120f/p）。滑りが無いので (1�
 
 解答を開く自分で解いてから
 
-① 基準インピーダンス $Z_{\mathrm{base}} = \frac{V_n^{\,2}}{S_n} = \frac{6600^2}{3000\times10^3} = \frac{43.56\times10^6}{3.0\times10^6} = 14.52\;[\Omega]$
+① 基準インピーダンス $\begin{aligned} Z_{\mathrm{base}} &= \frac{V_n^{\,2}}{S_n} = \frac{6600^2}{3000\times10^3} = \frac{43.56\times10^6}{3.0\times10^6} \cr &= 14.52\;[\Omega] \end{aligned}$
 
-② 同期リアクタンス（短絡比の逆数が p.u. 値） $x_s = \frac{1}{1.10}\times 14.52 = 0.9091 \times 14.52 \approx 13.20\;[\Omega]$
+② 同期リアクタンス（短絡比の逆数が p.u. 値） $\begin{aligned} x_s &= \frac{1}{1.10}\times 14.52 = 0.9091 \times 14.52 \cr &\approx 13.20\;[\Omega] \end{aligned}$
 
 ③ 横流（2台ぶんのリアクタンスが直列） $I_c = \frac{300}{2 \times 13.20} = \frac{300}{26.40} \approx 11.4\;[\mathrm{A}]$
 
@@ -934,7 +934,7 @@ x_s[p.u.] ≈ 1/K_s、Z_base = V_n²/S_n。掛けて x_s[Ω]
 
 解答を開く自分で解いてから
 
- $x_s = \dfrac{1}{K_s} = \dfrac{1}{1.25} = 0.8\;[\mathrm{p.u.}]$  $I_n = \dfrac{5000{\times}10^3}{\sqrt{3}\times 6600} \approx 437\;[\mathrm{A}] \quad\Rightarrow\quad I_s = K_s \times I_n = 1.25 \times 437 \approx 547\;[\mathrm{A}]$
+ $x_s = \dfrac{1}{K_s} = \dfrac{1}{1.25} = 0.8\;[\mathrm{p.u.}]$  $\begin{aligned} I_n &= \dfrac{5000{\times}10^3}{\sqrt{3}\times 6600} \approx 437\;[\mathrm{A}] \cr \Rightarrow\; I_s &= K_s \times I_n = 1.25 \times 437 \cr &\approx 547\;[\mathrm{A}] \end{aligned}$
 
 💡 短絡比は「短絡電流が定格電流の何倍か」そのもの（ $I_s = K_s I_n$ ）。 $x_s = 1/K_s$  の逆数関係とセットで覚える。この値は界磁電流を無負荷定格電圧相当に保ったときの定常（持続）短絡電流で、突発短絡直後の電流はこれより大きい。
 
@@ -944,11 +944,11 @@ x_s[p.u.] ≈ 1/K_s、Z_base = V_n²/S_n。掛けて x_s[Ω]
 
 解答を開く自分で解いてから
 
-(a) 分布係数と短節係数を別々に出して掛ける。 $k_d = \dfrac{\sin(3 \times 20^\circ/2)}{3\sin(20^\circ/2)} = \dfrac{\sin 30^\circ}{3\sin 10^\circ} = \dfrac{0.500}{3 \times 0.1736} \approx 0.960$
+(a) 分布係数と短節係数を別々に出して掛ける。 $\begin{aligned} k_d &= \dfrac{\sin(3 \times 20^\circ/2)}{3\sin(20^\circ/2)} = \dfrac{\sin 30^\circ}{3\sin 10^\circ} \cr &= \dfrac{0.500}{3 \times 0.1736} \approx 0.960 \end{aligned}$
 
-試験で使える電卓は四則と開平だけなので、sin 10° のような値は自分で計算できない。問題文に与えられた値を使う。 $k_p = \sin\left(\dfrac{5}{6} \times 90^\circ\right) = \sin 75^\circ \approx 0.966 \quad\Rightarrow\quad k_w = 0.960 \times 0.966 \approx 0.927$
+試験で使える電卓は四則と開平だけなので、sin 10° のような値は自分で計算できない。問題文に与えられた値を使う。 $\begin{aligned} k_p &= \sin\left(\dfrac{5}{6} \times 90^\circ\right) = \sin 75^\circ \approx 0.966 \cr &\Rightarrow \quad k_w = 0.960 \times 0.966 \approx 0.927 \end{aligned}$
 
-(b) 基本式  $E = 4.44 f N \Phi$ （セクション1 の折りたたみ）に巻線係数を掛ける。 $E_{ph} = 4.44\,k_w f N \Phi = 4.44 \times 0.927 \times 60 \times 100 \times 0.05 \approx 1235\;[\mathrm{V}]$
+(b) 基本式  $E = 4.44 f N \Phi$ （セクション1 の折りたたみ）に巻線係数を掛ける。 $\begin{aligned} E_{ph} &= 4.44\,k_w f N \Phi \cr &= 4.44 \times 0.927 \times 60 \times 100 \times 0.05 \cr &\approx 1235\;[\mathrm{V}] \end{aligned}$
 
 (c) Y 結線なので線間電圧は相電圧の  $\sqrt{3}$  倍。 $E_\ell = \sqrt{3} \times 1235 \approx 2139\;[\mathrm{V}] \fallingdotseq 2.14\;[\mathrm{kV}]$
 
@@ -982,7 +982,7 @@ x_s[p.u.] ≈ 1/K_s、Z_base = V_n²/S_n。掛けて x_s[Ω]
 
 解答を開く自分で解いてから
 
-状態: 電動機なので  $\dot E = \dot V - \mathrm{j}x_s\dot I$ （公式04）。遅れ力率なので  $\sin\varphi = 0.6$ （遅れを正）。 $V = \frac{200}{\sqrt3} \fallingdotseq 115.5\;[\mathrm{V}], \qquad x_s I = 2 \times 30 = 60\;[\mathrm{V}]$  $\text{実部} = V - x_s I\sin\varphi = 115.5 - 60 \times 0.6 = 79.5, \qquad \text{虚部} = -x_s I\cos\varphi = -60 \times 0.8 = -48$  $|E| = \sqrt{79.5^2 + 48^2} \fallingdotseq 92.8\;[\mathrm{V}]$
+状態: 電動機なので  $\dot E = \dot V - \mathrm{j}x_s\dot I$ （公式04）。遅れ力率なので  $\sin\varphi = 0.6$ （遅れを正）。 $\begin{aligned} V &= \frac{200}{\sqrt3} \fallingdotseq 115.5\;[\mathrm{V}], \cr x_s I &= 2 \times 30 = 60\;[\mathrm{V}] \end{aligned}$  $\begin{aligned} \text{実部} &= V - x_s I\sin\varphi = 115.5 - 60 \times 0.6 \cr &= 79.5, \cr \text{虚部} &= -x_s I\cos\varphi = -60 \times 0.8 = -48 \end{aligned}$  $|E| = \sqrt{79.5^2 + 48^2} \fallingdotseq 92.8\;[\mathrm{V}]$
 
 答: 約 92.8 V。 $|E| \lt V$  で遅れ電流をとっているので不足励磁（V カーブの左側）。
 

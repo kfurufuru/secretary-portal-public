@@ -178,7 +178,7 @@ c: 比熱, m: 質量, ΔT: 温度差
 
 桁の感覚 — 潜熱は顕熱の約7倍
 
-水 1 kg を 20 ℃ から 100 ℃ まで温めるのに要る熱と、100 ℃ の水 1 kg を蒸発させるのに要る熱を比べる。 $\text{顕熱} = 4.19 \times 1 \times 80 \approx 335\;[\mathrm{kJ}] \qquad \text{潜熱} = 1 \times 2.26\times10^{3} = 2260\;[\mathrm{kJ}]$
+水 1 kg を 20 ℃ から 100 ℃ まで温めるのに要る熱と、100 ℃ の水 1 kg を蒸発させるのに要る熱を比べる。 $\begin{aligned} \text{顕熱} &= 4.19 \times 1 \times 80 \approx 335\;[\mathrm{kJ}] \cr \text{潜熱} &= 1 \times 2.26\times10^{3} = 2260\;[\mathrm{kJ}] \end{aligned}$
 
 蒸発のほうが約 7 倍。だから乾燥の計算では潜熱の項が支配的になる。 逆に言えば、潜熱を落とすと答えが1桁小さくなるので、検算のとき「潜熱が全体の大半を占めているか」を見れば抜けに気付ける。
 
@@ -220,11 +220,11 @@ c: 比熱, m: 質量, ΔT: 温度差
 
 解答を開く自分で解いてから
 
-(a) ① まず質量を3つに仕分ける $\text{乾物} = 80 - 40 = 40\;[\mathrm{kg}],\quad \text{水（全量）} = 40\;[\mathrm{kg}],\quad \text{蒸発する水} = 40 - 4 = 36\;[\mathrm{kg}]$
+(a) ① まず質量を3つに仕分ける $\begin{aligned} \text{乾物} &= 80 - 40 = 40\;[\mathrm{kg}], \cr \text{水（全量）} &= 40\;[\mathrm{kg}], \cr \text{蒸発する水} &= 40 - 4 = 36\;[\mathrm{kg}] \end{aligned}$
 
 ② 温度差 $\Delta T = 100 - 25 = 75\;[\mathrm{K}]$
 
-③ 3項を計算して足す $Q_1 = 1.25 \times 40 \times 75 = 3750\;[\mathrm{kJ}]$  $Q_2 = 4.19 \times 40 \times 75 = 12{,}570\;[\mathrm{kJ}]$  $Q_3 = 36 \times 2.26\times10^{3} = 81{,}360\;[\mathrm{kJ}]$  $Q = 3750 + 12{,}570 + 81{,}360 = 97{,}680 \approx 97.7\times10^{3}\;[\mathrm{kJ}]$
+③ 3項を計算して足す $Q_1 = 1.25 \times 40 \times 75 = 3750\;[\mathrm{kJ}]$  $Q_2 = 4.19 \times 40 \times 75 = 12{,}570\;[\mathrm{kJ}]$  $Q_3 = 36 \times 2.26\times10^{3} = 81{,}360\;[\mathrm{kJ}]$  $\begin{aligned} Q &= 3750 + 12{,}570 + 81{,}360 = 97{,}680 \cr &\approx 97.7\times10^{3}\;[\mathrm{kJ}] \end{aligned}$
 
 潜熱  $Q_3$  が全体の 83 % を占めている。この比率が出ていれば計算の骨格は合っている。
 
@@ -301,11 +301,11 @@ c: 比熱, m: 質量, ΔT: 温度差
 
 解答を開く自分で解いてから
 
-(a) 公式07 をそれぞれに当てる。面積で割るのを忘れない。 $R_1 = \dfrac{0.20}{1.2 \times 5.0} = 0.0333\;,\qquad R_2 = \dfrac{0.10}{0.30 \times 5.0} = 0.0667\;[\mathrm{K/W}]$  $R = R_1 + R_2 = 0.100\;[\mathrm{K/W}]\qquad(\text{多層壁は直列})$
+(a) 公式07 をそれぞれに当てる。面積で割るのを忘れない。 $\begin{aligned} R_1 &= \dfrac{0.20}{1.2 \times 5.0} = 0.0333\;, \cr R_2 &= \dfrac{0.10}{0.30 \times 5.0} = 0.0667\;[\mathrm{K/W}] \end{aligned}$  $\begin{aligned} R &= R_1 + R_2 = 0.100\;[\mathrm{K/W}] \cr &(\text{多層壁は直列}) \end{aligned}$
 
-(b) 公式08 を熱流について解く。 $\Phi = \dfrac{\Delta T}{R} = \dfrac{1000 - 100}{0.100} = 9000\;[\mathrm{W}] = 9.0\;[\mathrm{kW}]$  $q = \dfrac{\Phi}{A} = \dfrac{9000}{5.0} = 1800\;[\mathrm{W/m^2}]$
+(b) 公式08 を熱流について解く。 $\begin{aligned} \Phi &= \dfrac{\Delta T}{R} = \dfrac{1000 - 100}{0.100} = 9000\;[\mathrm{W}] \cr &= 9.0\;[\mathrm{kW}] \end{aligned}$  $q = \dfrac{\Phi}{A} = \dfrac{9000}{5.0} = 1800\;[\mathrm{W/m^2}]$
 
-(c) 同じ熱流が両層を通るので、温度差は熱抵抗に比例して分配される（直列抵抗の電圧分配と同じ）。 $\Delta T_1 = \Phi R_1 = 9000 \times 0.0333 = 300\;[\mathrm{K}] \quad\Rightarrow\quad T = 1000 - 300 = 700\;[^\circ\mathrm{C}]$
+(c) 同じ熱流が両層を通るので、温度差は熱抵抗に比例して分配される（直列抵抗の電圧分配と同じ）。 $\begin{aligned} \Delta T_1 &= \Phi R_1 = 9000 \times 0.0333 = 300\;[\mathrm{K}] \cr &\Rightarrow \quad T = 1000 - 300 = 700\;[^\circ\mathrm{C}] \end{aligned}$
 
 熱抵抗が2倍の断熱れんが側に、温度差も2倍（600 K）かかっている。「薄いのに温度差を多く負担している層」が断熱材で、熱抵抗を見れば触らずに分かる。
 
@@ -349,7 +349,7 @@ c: 比熱, m: 質量, ΔT: 温度差
 
 ① 絶対温度に直す:  $T_1 = 527 + 273 = 800\;\mathrm{K}$ 、 $T_2 = 27 + 273 = 300\;\mathrm{K}$ 。
 
-② 4乗してから引く:  $800^4 - 300^4 = 4.096\times10^{11} - 0.081\times10^{11} \approx 4.015\times10^{11}$ 。 $\Phi = \varepsilon\,\sigma\,A\,(T_1^{4} - T_2^{4})$  $= 0.8 \times 5.67\times10^{-8} \times 2.0 \times 4.015\times10^{11} \approx 36.4\;[\mathrm{kW}]$
+② 4乗してから引く:  $800^4 - 300^4 = 4.096\times10^{11} - 0.081\times10^{11} \approx 4.015\times10^{11}$ 。 $\Phi = \varepsilon\,\sigma\,A\,(T_1^{4} - T_2^{4})$  $\begin{aligned} &= 0.8 \times 5.67\times10^{-8} \times 2.0 \times 4.015\times10^{11} \cr &\approx 36.4\;[\mathrm{kW}] \end{aligned}$
 
 大きな囲いの中の小さな面なので、相手を見る割合（形態係数）は 1 で、式には現れない。相手が囲いでなく別の面なら、問題文が与える形態係数を掛ける（公式09 の注）。
 
@@ -427,9 +427,9 @@ Q: 得られる熱量, W: 入力電力量。外気から熱を汲み上げるた
 
 解答を開く自分で解いてから
 
-(a) 質量は  $200\;\mathrm{L} \times 1\;\mathrm{kg/L} = 200\;\mathrm{kg}$ 。顕熱だけなので $Q = c\,m\,\Delta T = 4.2 \times 200 \times (65-15) = 42\,000\;[\mathrm{kJ}]$
+(a) 質量は  $200\;\mathrm{L} \times 1\;\mathrm{kg/L} = 200\;\mathrm{kg}$ 。顕熱だけなので $\begin{aligned} Q &= c\,m\,\Delta T = 4.2 \times 200 \times (65-15) \cr &= 42\,000\;[\mathrm{kJ}] \end{aligned}$
 
-(b) ヒートポンプが使う電力量は  $W = Q/\mathrm{COP}$ 。最後に 3600 で割って kWh にする。 $W = \dfrac{42\,000}{4.0} = 10\,500\;[\mathrm{kJ}] = \dfrac{10\,500}{3600} \approx 2.9\;[\mathrm{kWh}]$
+(b) ヒートポンプが使う電力量は  $W = Q/\mathrm{COP}$ 。最後に 3600 で割って kWh にする。 $\begin{aligned} W &= \dfrac{42\,000}{4.0} = 10\,500\;[\mathrm{kJ}] = \dfrac{10\,500}{3600} \cr &\approx 2.9\;[\mathrm{kWh}] \end{aligned}$
 
 ⚠️ 落とし穴が3つある。①この設問では COP で割る —— 求めるのが電力量だから  $W = Q/\mathrm{COP}$ （掛けると 168 000 kJ になり、電気で熱を4倍作る話になってしまう）。逆に「電力量が与えられて、得られる熱量を求めよ」なら掛ける  $Q = \mathrm{COP} \times W$ 。割る／掛けるは何を求めるかで決まるので、公式10  $\mathrm{COP}=Q/W$  に戻って毎回向きを決めること。②(b) は [kWh] で答えるので 3600 で割る（忘れると 10 500 と答えて 3600 倍ずれる。(a) のように [kJ] で答える設問では割らない）。③ここは顕熱だけで、水は沸騰させていないので潜熱は要らない。検算：同じ湯を抵抗加熱で作ると  $42\,000/3600 \approx 11.7$  kWh。 COP 4.0 のヒートポンプはその  $1/4$  で、2.9 kWh は妥当な桁である。
 

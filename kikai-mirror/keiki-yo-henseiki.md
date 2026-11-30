@@ -406,7 +406,7 @@ VTの変圧比
 
 (a) 定格変成比をそのまま掛ける。 $I_1 = \dfrac{50}{5}\times 4.0 = 10 \times 4.0 = 40\;[\mathrm{A}]$  $V_1 = \dfrac{6600}{110}\times 105 = 60 \times 105 = 6300\;[\mathrm{V}]$
 
-(b) 三相なので  $\sqrt3$  が要る。 $P = \sqrt3\,V_1 I_1 \cos\theta = 1.732 \times 6300 \times 40 \times 0.85 \approx 371\;[\mathrm{kW}]$
+(b) 三相なので  $\sqrt3$  が要る。 $\begin{aligned} P &= \sqrt3\,V_1 I_1 \cos\theta \cr &= 1.732 \times 6300 \times 40 \times 0.85 \cr &\approx 371\;[\mathrm{kW}] \end{aligned}$
 
 ここが失点源
 
@@ -418,9 +418,9 @@ VTの変圧比
 
 解答を開く自分で解いてから
 
-(a) 通した回数が一次巻数になるので、変流比は 1 回通しの  $1/2$ 。 $\dfrac{1000}{2} = 500 \quad\Longrightarrow\quad 500/5\;\mathrm{A}\ \text{の CT として働く}$
+(a) 通した回数が一次巻数になるので、変流比は 1 回通しの  $1/2$ 。 $\begin{aligned} \dfrac{1000}{2} &= 500 \cr &\Longrightarrow \quad 500/5\;\mathrm{A}\ \text{の CT として働く} \end{aligned}$
 
-(b) 定格変流比  $K_n = 1000/5 = 200$  で二次の読みを換算し、真値と比べる。 $\varepsilon = \dfrac{K_n I_2 - I_1}{I_1}\times 100 = \dfrac{200 \times 4.90 - 1000}{1000}\times 100 = \dfrac{980 - 1000}{1000}\times 100 = -2.0\;[\%]$
+(b) 定格変流比  $K_n = 1000/5 = 200$  で二次の読みを換算し、真値と比べる。 $\begin{aligned} \varepsilon &= \dfrac{K_n I_2 - I_1}{I_1}\times 100 \cr &= \dfrac{200 \times 4.90 - 1000}{1000}\times 100 \cr &= \dfrac{980 - 1000}{1000}\times 100 = -2.0\;[\%] \end{aligned}$
 
 換算値が真値より小さいので比誤差は負になる。 励磁電流のぶんだけ二次電流が不足するため、CT の比誤差はふつう負の側に出る。
 

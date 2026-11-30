@@ -189,7 +189,7 @@ F:ランプ1灯の光束, N:灯数, U:照明率, M:保守率, A:被照面積
 
 (a) 直下：距離は  $r = h = 2\;\mathrm{m}$  で光は床に垂直入射。逆二乗の法則そのまま。 $E = \dfrac{I}{h^2} = \dfrac{1000}{2^2} = 250\;[\mathrm{lx}]$
 
-(b) 斜め点 P：まず点光源から P までの斜め距離  $r = \sqrt{h^2 + x^2} = \sqrt{2^2 + 1.5^2} = 2.5\;\mathrm{m}$ 。入射角  $\theta$ （鉛直＝床の法線から測る）は  $\cos\theta = \dfrac{h}{r} = \dfrac{2}{2.5} = 0.8$ 。水平面照度は余弦の法則で、 $E_h = \dfrac{I}{r^2}\cos\theta = \dfrac{1000}{2.5^2}\times 0.8 = 160 \times 0.8 = 128\;[\mathrm{lx}]$
+(b) 斜め点 P：まず点光源から P までの斜め距離  $r = \sqrt{h^2 + x^2} = \sqrt{2^2 + 1.5^2} = 2.5\;\mathrm{m}$ 。入射角  $\theta$ （鉛直＝床の法線から測る）は  $\cos\theta = \dfrac{h}{r} = \dfrac{2}{2.5} = 0.8$ 。水平面照度は余弦の法則で、 $\begin{aligned} E_h &= \dfrac{I}{r^2}\cos\theta = \dfrac{1000}{2.5^2}\times 0.8 = 160 \times 0.8 \cr &= 128\;[\mathrm{lx}] \end{aligned}$
 
 ⚠️ 最頻出の取り違え：分母は斜め距離  $r$ （点光源→点P）の2乗であって、高さ  $h$  の2乗ではない。 $r = \sqrt{h^2 + x^2}$  を先に出し、 $\cos\theta = h/r$  を掛ける。1本にまとめると  $E_h = \dfrac{I h}{r^3} = \dfrac{I h}{(h^2 + x^2)^{3/2}}$ 。
 
@@ -225,7 +225,7 @@ H21〜R8上 の台帳には、光源の高さを変えて照度を問う小問�
 
 ② 水平距離は正方形の対角線の半分。 $x = \dfrac{\sqrt{2}}{2} \times 10 \approx 7.07\;[\mathrm{m}]$
 
-③ 斜め距離の2乗（ $r$  自体は出さなくてよい）。 $r^2 = h^2 + x^2 = 4^2 + 7.07^2 \approx 16 + 50 = 66\;[\mathrm{m^2}] \quad(r \approx 8.12\;\mathrm{m})$
+③ 斜め距離の2乗（ $r$  自体は出さなくてよい）。 $\begin{aligned} r^2 &= h^2 + x^2 = 4^2 + 7.07^2 \approx 16 + 50 \cr &= 66\;[\mathrm{m^2}] \quad(r \approx 8.12\;\mathrm{m}) \end{aligned}$
 
 ④ 1灯ぶんの水平面照度（余弦の法則、 $\cos\theta = h/r = 4/8.12 \approx 0.4924$ ）。 $E_1 = \dfrac{I}{r^2}\cos\theta = \dfrac{1000}{66} \times 0.4924 \approx 7.46\;[\mathrm{lx}]$
 
@@ -241,7 +241,7 @@ H21〜R8上 の台帳には、光源の高さを変えて照度を問う小問�
 
 解答を開く自分で解いてから
 
-(a) A は真上なので余弦は 1。B は斜めなので  $\cos\theta$  が要る。 $E_A = \dfrac{I_A}{h^2} = \dfrac{1000}{4.0^2} = 62.5\;[\mathrm{lx}]$  $r = \sqrt{4.0^2 + 3.0^2} = 5.0\;[\mathrm{m}],\qquad \cos\theta = \dfrac{h}{r} = \dfrac{4.0}{5.0} = 0.80$  $E_B = \dfrac{I_B \cos\theta}{r^2} = \dfrac{1500 \times 0.80}{5.0^2} = 48\;[\mathrm{lx}]$  $E = E_A + E_B = 62.5 + 48 = 110.5\;[\mathrm{lx}]$
+(a) A は真上なので余弦は 1。B は斜めなので  $\cos\theta$  が要る。 $E_A = \dfrac{I_A}{h^2} = \dfrac{1000}{4.0^2} = 62.5\;[\mathrm{lx}]$  $\begin{aligned} r &= \sqrt{4.0^2 + 3.0^2} = 5.0\;[\mathrm{m}], \cr \cos\theta &= \dfrac{h}{r} = \dfrac{4.0}{5.0} = 0.80 \end{aligned}$  $E_B = \dfrac{I_B \cos\theta}{r^2} = \dfrac{1500 \times 0.80}{5.0^2} = 48\;[\mathrm{lx}]$  $E = E_A + E_B = 62.5 + 48 = 110.5\;[\mathrm{lx}]$
 
 照度はスカラーなのでそのまま足せる（同じ向きの面＝床だから）。 光度が違っても位置が違っても、1灯ずつ出して足すという手順は変わらない。
 
@@ -293,7 +293,7 @@ H21〜R8上 の台帳には、光源の高さを変えて照度を問う小問�
 
 (a) 均等放射なので全立体角  $4\pi$  [sr] で割る。 $I = \dfrac{F}{4\pi} = \dfrac{12\,000}{4\pi} \approx 955\;[\mathrm{cd}]$
 
-(b) 球を横から見ると円に見えるので、投影面積は  $\pi D^2/4$ 。 $A' = \dfrac{\pi \times 0.3^2}{4} \approx 0.0707\;[\mathrm{m^2}] \quad\Rightarrow\quad L = \dfrac{955}{0.0707} \approx 1.35\times10^{4}\;[\mathrm{cd/m^2}]$
+(b) 球を横から見ると円に見えるので、投影面積は  $\pi D^2/4$ 。 $\begin{aligned} A' &= \dfrac{\pi \times 0.3^2}{4} \approx 0.0707\;[\mathrm{m^2}] \cr &\Rightarrow \quad L = \dfrac{955}{0.0707} \approx 1.35\times10^{4}\;[\mathrm{cd/m^2}] \end{aligned}$
 
 (c) 直下は垂直入射なので逆二乗の法則そのまま。 $E = \dfrac{I}{h^2} = \dfrac{955}{2.5^2} \approx 153\;[\mathrm{lx}]$
 
@@ -313,7 +313,7 @@ H21〜R8上 の台帳には、光源の高さを変えて照度を問う小問�
 
 円筒光源の3ステップ
 
-全光束  $F$  の完全拡散性の円筒光源について、軸に直角な向き（真下）を見る。 $M = \dfrac{F}{\pi d l} \;\longrightarrow\; L = \dfrac{M}{\pi} = \dfrac{F}{\pi^2 d l} \;\longrightarrow\; I_{\perp} = L \times (d\,l) = \dfrac{F}{\pi^{2}}$
+全光束  $F$  の完全拡散性の円筒光源について、軸に直角な向き（真下）を見る。 $\begin{aligned} M &= \dfrac{F}{\pi d l} \cr &\longrightarrow \; L = \dfrac{M}{\pi} = \dfrac{F}{\pi^2 d l} \cr &\longrightarrow \; I_{\perp} = L \times (d\,l) = \dfrac{F}{\pi^{2}} \end{aligned}$
 
 光源の長さが距離に比べて十分短ければ、点光源とみなして  $E = I_{\perp}/h^2$ （直下）、傾けば  $\cos\theta$  を掛ける。 長さが距離に比べて無視できないときは逆二乗にならない（下の例題の寸法では、長さ方向に積分した厳密値より約6%大きく出る）。試験では問題文の指示（「点光源とみなす」など）に従う。球で同じ手順を踏むと  $I = L\pi (D/2)^2 = F/(4\pi)$  に戻るので、手順そのものは公式00 と同じものである。
 
@@ -323,7 +323,7 @@ H21〜R8上 の台帳には、光源の高さを変えて照度を問う小問�
 
 解答を開く自分で解いてから
 
- $M = \dfrac{3000}{\pi \times 0.03 \times 1.2} \approx 2.65\times10^{4}\;[\mathrm{lm/m^2}]$  $L = \dfrac{M}{\pi} \approx 8.44\times10^{3}\;[\mathrm{cd/m^2}] \quad,\quad I_{\perp} = L \times (0.03\times1.2) \approx 304\;[\mathrm{cd}]$  $E = \dfrac{I_{\perp}}{h^2} = \dfrac{304}{2.0^2} \approx 76\;[\mathrm{lx}]$
+ $\begin{aligned} M &= \dfrac{3000}{\pi \times 0.03 \times 1.2} \cr &\approx 2.65\times10^{4}\;[\mathrm{lm/m^2}] \end{aligned}$  $\begin{aligned} L &= \dfrac{M}{\pi} \approx 8.44\times10^{3}\;[\mathrm{cd/m^2}] \quad, \cr I_{\perp} &= L \times (0.03\times1.2) \approx 304\;[\mathrm{cd}] \end{aligned}$  $E = \dfrac{I_{\perp}}{h^2} = \dfrac{304}{2.0^2} \approx 76\;[\mathrm{lx}]$
 
 検算： $I_{\perp} = F/\pi^2 = 3000/9.87 \approx 304$  cd。 $d$  と  $l$  が約分で消えるので、真下の光度は寸法によらず全光束だけで決まる（完全拡散の円筒に限る）。 桁が合わなければ、投影面積に  $\pi$  を付けてしまっている可能性が高い。
 
@@ -337,7 +337,7 @@ M・L は光源表面の量で、床の量ではない。床の光束発散度�
 
 導出を開く長さ方向の積分
 
-光源の微小部分  $dx$  から真下の点へ向かう向きが、軸に直角な面から角  $\varphi$  だけ傾くとする。 その向きから見た投影面積は  $\cos\varphi$  倍になるので、光度は  $I'_{\perp}\cos\varphi\,dx$ 。 距離は  $r = h/\cos\varphi$ 、床への入射角も  $\varphi$  で、 $x = h\tan\varphi$  から  $dx = h\,d\varphi/\cos^2\varphi$ 。 $dE_h = \dfrac{I'_{\perp}\cos\varphi\,dx}{r^2}\cos\varphi = \dfrac{I'_{\perp}}{h}\cos^2\varphi\,d\varphi \;\Longrightarrow\; E_h = \dfrac{I'_{\perp}}{h}\int_{-\pi/2}^{\pi/2}\cos^2\varphi\,d\varphi = \dfrac{\pi I'_{\perp}}{2h}$
+光源の微小部分  $dx$  から真下の点へ向かう向きが、軸に直角な面から角  $\varphi$  だけ傾くとする。 その向きから見た投影面積は  $\cos\varphi$  倍になるので、光度は  $I'_{\perp}\cos\varphi\,dx$ 。 距離は  $r = h/\cos\varphi$ 、床への入射角も  $\varphi$  で、 $x = h\tan\varphi$  から  $dx = h\,d\varphi/\cos^2\varphi$ 。 $\begin{aligned} dE_h &= \dfrac{I'_{\perp}\cos\varphi\,dx}{r^2}\cos\varphi = \dfrac{I'_{\perp}}{h}\cos^2\varphi\,d\varphi \cr &\Longrightarrow \; E_h = \dfrac{I'_{\perp}}{h}\int_{-\pi/2}^{\pi/2}\cos^2\varphi\,d\varphi = \dfrac{\pi I'_{\perp}}{2h} \end{aligned}$
 
 本試験 R7下 問17（無限長直線光源の光束発散度と直下照度）
 
@@ -345,7 +345,7 @@ M・L は光源表面の量で、床の量ではない。床の光束発散度�
 
 解答を開く自分で解いてから
 
- $M = \dfrac{F'}{\pi d} = \dfrac{3000}{\pi \times 0.036} \approx 26.5\times10^{3}\;[\mathrm{lm/m^2}]$  $E_h = \dfrac{F'}{2\pi h} = \dfrac{3000}{2\pi \times 3} \approx 159\;[\mathrm{lx}]$
+ $\begin{aligned} M &= \dfrac{F'}{\pi d} = \dfrac{3000}{\pi \times 0.036} \cr &\approx 26.5\times10^{3}\;[\mathrm{lm/m^2}] \end{aligned}$  $E_h = \dfrac{F'}{2\pi h} = \dfrac{3000}{2\pi \times 3} \approx 159\;[\mathrm{lx}]$
 
 (a)・(b) とも正答は (4)。(b) の選択肢には、係数だけが違う 318（ $F'/(\pi h)$ ）と 80（ $F'/(4\pi h)$ ）も並んだ。 管径 36 mm は (a) にだけ使い、(b) の答えには効かない。
 
@@ -357,7 +357,7 @@ M・L は光源表面の量で、床の量ではない。床の光束発散度�
 
 解答を開く自分で解いてから
 
- $M = \rho E = 0.6 \times 200 = 120\;[\mathrm{lm/m^2}] \qquad L = \dfrac{M}{\pi} = \dfrac{120}{\pi} \approx 38.2\;[\mathrm{cd/m^2}]$
+ $\begin{aligned} M &= \rho E = 0.6 \times 200 = 120\;[\mathrm{lm/m^2}] \cr L &= \dfrac{M}{\pi} = \dfrac{120}{\pi} \approx 38.2\;[\mathrm{cd/m^2}] \end{aligned}$
 
 入射 200 lx に対して出ていくのは 120 lm/m²。それを π で割った 38.2 が「どのくらい明るく見えるか」である。
 
