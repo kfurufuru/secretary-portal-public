@@ -168,7 +168,8 @@ aside h3::after{content:"";flex:1;height:1px;background:var(--line-2)}
 .flow li::before{content:counter(f);position:absolute;left:-13px;top:9px;width:24px;height:24px;border-radius:50%;background:var(--panel);border:2px solid var(--steel);color:var(--steel);font-family:var(--font-mono);font-size:11px;display:grid;place-items:center;font-weight:600}
 .flow li.here{border-left-color:var(--accent)}
 .flow li.here::before{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
-.flow b{display:block;font-weight:500}
+.flow li>b{display:block;font-weight:500}
+.flow span b{font-weight:600;color:var(--ink)}
 .flow span{color:var(--ink-2);font-size:12.5px}
 .flow a{text-decoration:none}
 .note{background:var(--steel-soft);border-radius:4px;padding:10px 12px;font-size:12.5px;color:var(--ink-2);margin-top:14px}
@@ -182,6 +183,16 @@ canvas.mini{width:100%;height:150px;display:block;border:1px solid var(--line-2)
 .overview-grid .t{font-weight:500}
 .overview-grid .c{font-family:var(--font-mono);font-size:11.5px;color:var(--ink-3)}
 .overview-grid .s{grid-column:2/-1;font-size:12px;color:var(--ink-2)}
+.overview-grid .p{grid-column:2/-1;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-3);margin-top:2px}
+.overview-grid .p b,.recsum b{color:var(--ink);font-weight:600}
+.recsum{font-size:12px;color:var(--ink-3);margin:0 0 8px}.recsum a{color:var(--accent-ink)}
+/* 1列の画面（幅 900 以下）だけに出す「↑ 3Dの動きを見る」。答えの解説とツアーの中に置く
+   （画面の下に浮かせると、次の問いの選択肢やリンクのタップを奪う。2026-12-03 監査） */
+.see3d{display:none;border:0;border-radius:999px;background:var(--ink);color:var(--panel);font-size:12.5px;font-weight:600;padding:7px 14px;white-space:nowrap}
+.qfb .see3d{margin:8px 10px 0 0}
+.seebar.hidden{display:none}
+/* 3D を見ている間の「戻る」は、3D と操作帯の間に置く帯。画面の上端に貼り付く（読み値の上に浮かせない） */
+.seebar{position:sticky;top:0;z-index:6;display:block;width:100%;border:0;border-top:1px solid rgba(255,255,255,.16);border-bottom:1px solid rgba(255,255,255,.16);background:var(--accent);color:var(--on-accent);font-size:13px;font-weight:600;padding:9px 14px;text-align:center}
 @media (max-width:900px){
   .app{grid-template-columns:1fr;grid-template-rows:auto auto 1fr}
   .view{flex:none;height:46vh;min-height:260px}
@@ -200,6 +211,12 @@ canvas.mini{width:100%;height:150px;display:block;border:1px solid var(--line-2)
      幅 390 で引き出し線の先が隠れる歩が 1→3 に増えたので、透明な ::after で範囲だけを広げる（隣のボタンとは重ならない） */
   .lgcap button{position:relative}
   .lgcap button::after{content:"";position:absolute;inset:-8px -4px}
+  /* 過去問の行の「3D」（27×18 px）と「3Dで見る →」（83×24 px）は、ボタンそのものを大きくする。
+     透明な ::after で範囲だけ広げると、隣の行の Wiki リンクのタップを奪う（幅 390 の配電で 14 行。2026-12-03 監査） */
+  .see3d{display:inline-block}
+  .tour .nav{flex-wrap:wrap;row-gap:8px}
+  .kak .k3d{padding:3px 10px;font-size:11px;line-height:1.6}
+  .secgroup button{padding:4px 10px}
   .ctrlbar{gap:8px 16px}
   aside{border-left:0;border-top:1px solid var(--line)}
   /* スマホ: 高さを画面に固定すると、3D と操作帯で埋まってパネルが潰れ（390×844 で 61px）、操作帯の読み値が上に重なる。
@@ -5548,8 +5565,9 @@ function renderPanel(){
         <li><b>Wikiで詳細を確認</b><span><a href="${WIKI}" target="_blank" rel="noopener">電力Wiki ↗</a> の該当節を読む。数値・式・過去問解説はWikiだけが持つ</span></li>
         <li class="here"><b>ここでイメージを固める</b><span>設備を選ぶと <b>予想クイズ</b> が出る。答えを選ぶと3Dと数値が実際にその状態へ動くので、式の変数が「どこの動き」なのかを目で確かめられる</span></li>
       </ol>
-      <h3>設備を選ぶ</h3>
-      <div class="overview-grid">${ORDER.map(k=>`<button data-id="${k}"><span class="num">${MACHINES[k].num}</span><span class="t">${MACHINES[k].title}</span><span class="c">過去問 ${cnt[k]}問${k==='karyoku' ? '・専用の3Dあり' : ''}</span><span class="s">${esc(MACHINES[k].kicker)}</span></button>`).join('')}</div>
+      <h3 id="pick">設備を選ぶ</h3>
+      <p class="recsum">${recOverviewLine()}</p>
+      <div class="overview-grid">${ORDER.map(k=>`<button data-id="${k}"><span class="num">${MACHINES[k].num}</span><span class="t">${MACHINES[k].title}</span><span class="c">過去問 ${cnt[k]}問${k==='karyoku' ? '・専用の3Dあり' : ''}</span><span class="s">${esc(MACHINES[k].kicker)}</span><span class="p">${recStatsLine(recStats(k))}</span></button>`).join('')}</div>
       <div class="note"><b>使い方は3つだけ。</b>ドラッグで回す、ホイールで寄る、凡例の行に触れると部品を指す。<br>
       <b>過去問の答えはここに書かない。</b>この3Dは形と動きと式の向きを担当し、過去問の解答・解説は電力Wiki側だけが正本として持つ。予想クイズの数値は自作の練習用の算数で、過去問の解答ではない。過去問台帳（H18〜R08上の${KAKOMON.length}問）は電力Wikiの「分野別一覧」から7つの設備に当たる分を抜き出したもの。題名は出典（電験王）の題名の写しで、問題冊子との一次照合はしていない。誘導障害・直流送電など3Dに無い論点は、行のリンク先が別ページになる。</div>`;
     panel.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>select(b.dataset.id));
@@ -5591,6 +5609,7 @@ function renderPanel(){
 
     <h3>予想してから動かす</h3>
     <p class="qnote">答えはこの端末に記録する。間違えた問題は <a href="denken-hoki-wiki.html#chokuzen-machigai" target="_blank" rel="noopener">間違いノート</a> に入り、後で弱点だけ復習できる。</p>
+    <p class="recsum" id="recsum"></p>
     <ol class="quiz" id="quiz">${st.predict.map((p,i)=>`
       <li data-q="${i}">
         <div class="qq"><span class="qn">Q${i+1}</span><span>${esc(p.q)}</span></div>
@@ -5635,13 +5654,17 @@ function renderPanel(){
   bindQuiz(st);
   bindCheck(st);
   bindCards();
+  recSumRefresh();
   panel.querySelectorAll('[data-fig]').forEach(b=>b.onclick=()=>{
     const d = panel.querySelector(`details[data-card="${b.dataset.fig}"]`); if (!d) return;
     d.open = true; d.scrollIntoView({behavior: reduced?'auto':'smooth', block:'start'});
   });
   panel.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{
     tourStep = +b.dataset.step; renderTour();
-    document.getElementById('tour').scrollIntoView({behavior: reduced?'auto':'smooth', block:'center'});
+    const tourEl = document.getElementById('tour');
+    /* 1列の画面では 3D が画面の外にある。「3Dで見る」は 3D へ連れて行き、押した行へ戻る帯を出す */
+    if (narrowMq.matches) seeJump(b);
+    else tourEl.scrollIntoView({behavior: reduced?'auto':'smooth', block:'center'});
   });
   tourStep = 0; renderTour(false);
   drawMini(); updateRealPhoto();
@@ -5703,6 +5726,64 @@ function recLine(rec){
   return `前回 ${REC_MARK[rec.status] || ''}${isNaN(d) ? '' : `（${d.getMonth()+1}/${d.getDate()}）`}`;
 }
 
+/* ---------- 記録の集計（全景のカードと、設備のパネルに出す） ----------
+   予想クイズと即答チェックの記録を設備ごとに数える。どの設備が未着手で、どこに × と △ が残っているかを、
+   設備を開かずに見えるようにする（解く → 間違える → 戻る、の「戻る先」を全景で示す）。
+   火力（汽力）の問いは専用の3D（denken3-karyoku-3d.html）にあるので、問いの総数はここでは分からない。
+   同じ接頭辞の記録を数え、件数だけを出す。 */
+function recStats(id){
+  const s = { total: null, done: 0, wrong: 0, vague: 0 };
+  const add = r => { if (!r) return; s.done++; if (r.status === 'wrong') s.wrong++; else if (r.status === 'vague' || r.status === 'review') s.vague++; };
+  if (id === 'karyoku'){
+    const pre = `denken_check::${REC_SUBJ}_3d-${id}::`;
+    try { for (let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if (k && k.startsWith(pre)) add(recRead(k)); } } catch (e) {}
+    return s;
+  }
+  const st = STUDY[id];
+  const keys = [...st.predict.map(p => recKey(id, p)), ...st.check.map(([q]) => recCheckKey(id, q))];
+  s.total = keys.length;
+  for (const k of keys) add(recRead(k));
+  return s;
+}
+function recStatsLine(s){
+  if (!s.done) return s.total == null ? 'クイズの記録 なし' : `クイズ ${s.total}問・まだ解いていない`;
+  const head = s.total == null ? `クイズの記録 ${s.done}件` : `クイズ 済 ${s.done}/${s.total}`;
+  const weak = (s.wrong ? `・<b>× ${s.wrong}</b>` : '') + (s.vague ? `・<b>△ ${s.vague}</b>` : '');
+  return head + (weak || (s.total != null && s.done === s.total ? '・全問 ◎' : '・× △ なし'));
+}
+function recOverviewLine(){
+  let done = 0, total = 0, weak = 0, kar = 0, karWeak = 0;
+  for (const k of ORDER){ const s = recStats(k);   // 火力は総数が分からないので、「済 n/N」と「× と △」のどちらにも入れず、括弧の中に分けて書く
+    if (s.total == null){ kar = s.done; karWeak = s.wrong + s.vague; } else { done += s.done; total += s.total; weak += s.wrong + s.vague; } }
+  if (!done && !kar) return '設備を選んでクイズに答えると、ここに進み具合が出る（記録はこの端末だけに残る）。';
+  return `この工場のクイズ 済 ${done}/${total}問${kar ? `（ほかに、火力の専用3Dの記録 ${kar}件${karWeak ? `・うち × △ ${karWeak}件` : ''}）` : ''}。` + (weak
+    ? `<b>× と △ が ${weak}問</b> 残っている。下のカードで × △ のある設備から解き直す（一覧は <a href="denken-hoki-wiki.html#chokuzen-machigai" target="_blank" rel="noopener">間違いノート</a>）。`
+    : karWeak ? '× と △ は、火力の専用3Dにだけ残っている。'
+    : done === total ? '全問に答えた。いまは × と △ も無い。' : 'いまは × と △ が無い。まだ解いていない設備へ進む。');
+}
+/* 7: 別のタブ（もう1枚の3D工場・間違いノート・汽力3D）で記録が変わったら、開いたままの画面の集計を合わせる */
+function recRefreshAll(){
+  if (state.current){
+    recSumRefresh();
+    const id = state.current, st = STUDY[id];
+    panel.querySelectorAll('#quiz li[data-q]:not(.done)').forEach(li=>{ const el = li.querySelector('.qprev'); if (el) el.textContent = recLine(recRead(recKey(id, st.predict[+li.dataset.q]))); });
+    return;
+  }
+  const line = panel.querySelector('.recsum'); if (line) line.innerHTML = recOverviewLine();
+  panel.querySelectorAll('.overview-grid button[data-id]').forEach(b=>{ const el = b.querySelector('.p'); if (el) el.innerHTML = recStatsLine(recStats(b.dataset.id)); });
+}
+addEventListener('storage', e=>{ if (!e.key || e.key.startsWith('denken_check::')) recRefreshAll(); });
+addEventListener('pageshow', e=>{ if (e.persisted) recRefreshAll(); });
+document.addEventListener('visibilitychange', ()=>{ if (!document.hidden) recRefreshAll(); });
+function recSumRefresh(){
+  const el = document.getElementById('recsum'); if (!el || !state.current) return;
+  const id = state.current, st = STUDY[id];
+  const n = keys => keys.filter(k => recRead(k)).length;
+  const s = recStats(id);
+  el.innerHTML = `この設備の記録: 予想クイズ ${n(st.predict.map(p => recKey(id, p)))}/${st.predict.length}・即答チェック ${n(st.check.map(([q]) => recCheckKey(id, q)))}/${st.check.length}`
+    + (s.wrong ? `・<b>× ${s.wrong}</b>` : '') + (s.vague ? `・<b>△ ${s.vague}</b>` : '');
+}
+
 /* 即答チェックの自己評価（記録は recCheck） */
 function bindCheck(st){
   const box = document.getElementById('check'); if (!box) return;
@@ -5715,6 +5796,7 @@ function bindCheck(st){
       const rec = recCheck(state.current, q, a, b.dataset.s);
       li.querySelectorAll('.ckbtn button').forEach(x=>x.classList.toggle('on', x === b));
       if (rec) prevEl.textContent = '　今回 ' + REC_MARK[rec.status].split(' ')[0] + ' を記録した';
+      recSumRefresh();
     });
   });
 }
@@ -5739,14 +5821,24 @@ function bindQuiz(st){
       li.classList.add('done');
       const rec = recWrite(state.current, item, ok);
       if (rec) prevEl.textContent = '今回 ' + REC_MARK[rec.status].split(' ')[0] + ' を記録した（間違いノートに反映）';
+      recSumRefresh();
       fb.hidden = false;
       fb.innerHTML = '<span class="verdict '+(ok?'ok':'ng')+'">'+(ok?'正解':'惜しい')+'</span>'+esc(item.why)
-        + '<br><button class="again">もう一度やる</button>';
+        + '<br><button type="button" class="see3d">↑ 3Dの動きを見る</button><button class="again">もう一度やる</button>';
+      fb.querySelector('.see3d').onclick = ()=>{ show(); seeJump(li); };   // 後の問いが 3D を動かした後でも、この問いの状態を出し直す
       fb.querySelector('.again').onclick = ()=>{
         btns.forEach(b=>{ b.disabled=false; b.classList.remove('ok','ng','dim'); });
         li.classList.remove('done'); fb.hidden = true; fb.innerHTML='';
       };
-      if (item.set){ Object.assign(state, item.set); onSetApplied(item.set, true); }   // クイズは初期状態からの変化として書いてあるので、初期状態を基準にする
+      show();
+    };
+    /* この問いの状態を 3D と操作帯に出す。この設備のほかの問いが動かした値は起動時の値へ戻してから当てる
+       （戻さないと、Q3 の後に Q1 を見たとき、Q3 の水車と落差のまま Q1 の解説を読むことになる。2026-12-03 監査） */
+    const show = ()=>{
+      if (item.set){
+        for (const p of st.predict) for (const k of Object.keys(p.set || {})) if (k in STATE0) state[k] = STATE0[k];
+        Object.assign(state, item.set); onSetApplied(item.set, true);   // クイズは初期状態からの変化として書いてあるので、初期状態を基準にする
+      }
       refreshCtrl(); openMoreFor(item.set, item.q);
       litReadout(item.hi);
     };
@@ -5766,10 +5858,11 @@ function renderTour(apply=true){
       <div><dt>だから</dt><dd>${esc(stp.so)}</dd></div>
     </dl>
     ${qs.length ? `<div class="tq"><span class="cap">ここが問われた過去問</span>${qs.map(q=>`<a href="${secUrl(q.p,q.sec)}" target="_blank" rel="noopener"><span class="id">${q.s} 問${q.c}${q.v===0 ? '・未照合' : ''}</span><span>${esc(q.t)}</span></a>`).join('')}</div>` : ''}
-    <div class="nav"><button id="tPrev" ${i===0?'disabled':''}>← 前</button><button id="tNext" ${i===steps.length-1?'disabled':''}>次 →</button><button id="tApply">この状態にする</button><div class="dots">${steps.map((_,k)=>`<i class="${k===i?'on':''}"></i>`).join('')}</div></div>`;
+    <div class="nav"><button id="tPrev" ${i===0?'disabled':''}>← 前</button><button id="tNext" ${i===steps.length-1?'disabled':''}>次 →</button><button id="tApply">この状態にする</button><button type="button" id="tSee" class="see3d">↑ 3Dを見る</button><div class="dots">${steps.map((_,k)=>`<i class="${k===i?'on':''}"></i>`).join('')}</div></div>`;
   box.querySelector('#tPrev').onclick=()=>{ tourStep=Math.max(0,tourStep-1); renderTour(); };
   box.querySelector('#tNext').onclick=()=>{ tourStep=Math.min(steps.length-1,tourStep+1); renderTour(); };
   box.querySelector('#tApply').onclick=()=>applyStep(stp);
+  box.querySelector('#tSee').onclick=()=>{ applyStep(stp); seeJump(box); };
   if (apply) applyStep(stp);
 }
 function applyStep(stp){
@@ -5785,7 +5878,54 @@ function applyStep(stp){
 /* ---------- ミニ図（右パネルの曲線。形だけの模式図） ---------- */
 const backBtn = document.getElementById('backbtn');
 backBtn.onclick = ()=>select(null);
-function select(id){
+/* ---------- 1列の画面（幅 900 以下）で 3D を画面に戻す ----------
+   1列ではページごと縦にスクロールするので、クイズ・ツアーを操作している間、3D と操作帯は画面の外にある
+   （390×844 で、予想クイズ Q1 を選んだ時の 3D の下端は -1826 px。2026-12-02 監査）。
+   「答えを選ぶと 3D がその状態へ動く」を見られるよう、3D を動かす操作のそばにボタンを置く。
+   答えの解説・ツアーの中の「↑ 3Dの動きを見る」で 3D へ行き、3D と操作帯の間の帯「↓ 読んでいた所へ戻る」で戻る */
+const narrowMq = matchMedia('(max-width:900px)');
+const stageBox = document.getElementById('stage');
+const seeBar = document.createElement('button');       // 「↓ 読んでいた所へ戻る」。3D と操作帯の間の帯
+seeBar.type = 'button'; seeBar.id = 'seebar'; seeBar.className = 'seebar hidden'; seeBar.textContent = '↓ 読んでいた所へ戻る';
+stageBox.insertBefore(seeBar, document.getElementById('ctrlbar'));
+/* 戻り先は座標ではなく「押した物」と、その時の画面内の高さで覚える。3D の状態を変えると操作帯の高さが変わり、
+   画面を回すと行の折り返しが変わるので、座標で覚えるとずれる */
+let seeAnchor = null, seeArrived = false;
+const seeMark = el => ({ el: el || null, top: el ? el.getBoundingClientRect().top : 0, y: scrollY });
+function seeHide(){ seeBar.classList.add('hidden'); seeAnchor = null; seeArrived = false; }
+function seeJump(el){
+  seeAnchor = seeMark(el); seeArrived = false;
+  seeBar.classList.remove('hidden');
+  stage.scrollIntoView({behavior: reduced?'auto':'smooth', block:'start'});
+  seeBar.focus({preventScroll:true});
+}
+seeBar.onclick = ()=>{
+  const a = seeAnchor; seeHide(); if (!a) return;
+  const beh = reduced ? 'auto' : 'smooth';
+  if (a.el && a.el.isConnected){
+    /* 押した時の画面内の高さへ戻す。画面を回して低くなった後でも見えるよう、高さは画面の上 1/3 までに収める */
+    const want = Math.max(60, Math.min(a.top, innerHeight * .35));
+    scrollBy({top: a.el.getBoundingClientRect().top - want, behavior: beh});
+    if (!a.el.hasAttribute('tabindex')) a.el.setAttribute('tabindex', '-1');
+    a.el.focus({preventScroll:true});                    // キーボードの続きが、読んでいた所から始まる
+  } else scrollTo({top: a.y, behavior: beh});
+};
+addEventListener('scroll', ()=>{
+  if (seeBar.classList.contains('hidden')) return;
+  const r = stageBox.getBoundingClientRect(), on = r.bottom > 0 && r.top < innerHeight;  // 3D か操作帯が画面にある
+  if (on) seeArrived = true;
+  else if (seeArrived) seeHide();                        // 操作帯まで読み終えて、自分で読む所へ下りた
+}, {passive:true});
+narrowMq.addEventListener('change', seeHide);
+/* 履歴: 全景から設備へ入るときだけ履歴を1つ積む（ブラウザの「戻る」＝全景へ戻る。スマホの戻る操作で 3D工場から出てしまわない）。
+   設備から設備への切り替えは積まずに書き換える（戻るを何度も押させない）。
+   nav: 'init'＝読み込み時（URL を整えるだけ）／'history'＝戻る・進む・ハッシュの変化から来た（履歴に触らない）／省略＝画面の操作 */
+function select(id, nav){
+  const from = state.current;
+  if (!nav && !id && from && history.state && history.state.d3dOver){   // 積んだ履歴を戻る（描き直しは popstate で）
+    if (!backPending){ backPending = true; history.back(); }           // 戻るのは非同期。着く前の2度押しで 3D工場の外まで戻らない
+    return;
+  }
   state.current = id; causalReset();
   backBtn.classList.toggle('hidden', !id);
   if (reduced){ const v = VIEWS[id||'overview']; cam.target.set(...v.target); cam.dist=v.dist; cam.theta=v.theta; cam.phi=v.phi; cam.want=null; camShot = null; }
@@ -5794,8 +5934,40 @@ function select(id){
   _lastSig = id ? ctrlSig() : null;
   renderChips(); buildCtrl(); renderPanel(); rebuildLabels();
   panel.scrollTop = 0;
-  try { history.replaceState(null, '', id ? '#'+id : location.pathname); } catch (e) {}
+  /* 1列の画面ではページごとスクロールしている。設備を替えたら 3D と操作帯の見える先頭へ戻す
+     （全景のカードを押すと、前のスクロール位置のまま新しいパネルの途中に着いていた。390×844 で題名の top=-196。
+     先頭では題名は 3D と操作帯の下にあり、まず 3D が見える） */
+  seeHide();
+  if (nav !== 'init' && narrowMq.matches){
+    const place = ()=>{
+      const pick = (!id && from) ? document.getElementById('pick') : null;   // 設備から全景へ戻ったら、設備の一覧と進み具合が見える位置へ
+      if (pick) pick.scrollIntoView({block:'start'});
+      else if (id === 'karyoku') panel.scrollIntoView({block:'start'});   // 火力はここでは案内だけ。「汽力発電所3D を開く」が見える位置へ
+      else scrollTo(0, 0);
+    };
+    place();
+    /* 戻る・進むでは、ブラウザが描き直しの後で前の位置を復元する。その後にもう一度決める
+       （復元そのものは切らない。切ると、再読み込みで読んでいた位置を失う） */
+    if (nav === 'history'){ const cur = id; setTimeout(()=>{ if (state.current === cur) place(); }, 60); }
+  }
+  if (nav === 'history') return;
+  try {
+    const url = id ? '#'+id : location.pathname + location.search;
+    if (!nav && id && !from) history.pushState({ d3dOver: 1 }, '', url);
+    else history.replaceState(id ? history.state : null, '', url);
+  } catch (e) {}
 }
+/* URL の # から単元を引く。MACHINES[h] で引くと #constructor・#toString が Object.prototype に当たって真になり、起動時に落ちる（2026-12-03 実測: pageerror 1 件） */
+function hashId(){ const h = location.hash.replace('#',''); return Object.prototype.hasOwnProperty.call(MACHINES, h) ? h : null; }
+let backPending = false;
+function selectFromUrl(){
+  backPending = false;
+  const dlg = document.querySelector('dialog[open]'); if (dlg) dlg.close();   // 拡大図を開いたまま戻ると、図だけが残って背後の設備が替わる
+  const id = hashId();
+  if (id !== state.current) select(id, 'history');
+}
+addEventListener('popstate', selectFromUrl);
+addEventListener('hashchange', selectFromUrl);
 
 /* ---------- ループ ---------- */
 /* 描画する画素数に上限を置く。高DPIの大画面では w*h*dpr² が1千万画素を超え、
@@ -5831,7 +6003,7 @@ function loop(now){
   renderer.render(scene, camera); updateLabels();
   requestAnimationFrame(loop);
 }
-const initial = location.hash.replace('#','');
-select(MACHINES[initial] ? initial : null);
+
+select(hashId(), 'init');
 requestAnimationFrame(loop);
 </script>
