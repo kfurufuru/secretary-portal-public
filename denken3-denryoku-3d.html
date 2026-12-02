@@ -5550,7 +5550,21 @@ function renderChips(){
   chips.innerHTML='';
   const all=[['','工場全景'],...ORDER.map(id=>[id, MACHINES[id].title, MACHINES[id].num])];
   for (const [id,t,n] of all){ const b=document.createElement('button'); b.className='chip'; b.innerHTML=(n?'<span class="n">'+n+'</span>':'')+t; b.setAttribute('aria-pressed', String((state.current||'')===id)); b.onclick=()=>select(id||null); chips.appendChild(b); }
+  /* 狭い画面では単元の帯が横スクロールになる。選んだ単元の行が画面の外に残ると、いまどこを見ているかが分からない
+     （幅 375 で 4.1 配電線路を選んで scrollLeft=0 だった。2026-12-02 実測）。帯の中だけを動かす
+     （scrollIntoView はページごと動かすので使わない） */
+  showChip();
 }
+function showChip(){
+  const on = chips.querySelector('[aria-pressed="true"]');
+  if (on && chips.scrollWidth > chips.clientWidth + 1){
+    const c = chips.getBoundingClientRect(), r = on.getBoundingClientRect();
+    chips.scrollLeft += (r.left + r.width/2) - (c.left + c.width/2);
+  }
+}
+/* 文字の幅は Web フォントが届いてから変わる（#haiden で開いた直後は、選択中の行が 12 px はみ出した）。画面の幅が変わったときも合わせ直す */
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(showChip);
+addEventListener('resize', showChip);
 const esc = s => s.replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function renderPanel(){
   const id = state.current;
