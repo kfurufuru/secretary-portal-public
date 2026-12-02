@@ -163,7 +163,8 @@ aside h3::after{content:"";flex:1;height:1px;background:var(--line-2)}
 .flow li::before{content:counter(f);position:absolute;left:-13px;top:9px;width:24px;height:24px;border-radius:50%;background:var(--panel);border:2px solid var(--steel);color:var(--steel);font-family:var(--font-mono);font-size:11px;display:grid;place-items:center;font-weight:600}
 .flow li.here{border-left-color:var(--accent)}
 .flow li.here::before{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
-.flow b{display:block;font-weight:500}
+.flow li>b{display:block;font-weight:500}
+.flow span b{font-weight:500;color:var(--ink)}
 .flow span{color:var(--ink-2);font-size:12.5px}
 .flow a{text-decoration:none}
 .note{background:var(--steel-soft);border-radius:4px;padding:10px 12px;font-size:12.5px;color:var(--ink-2);margin-top:14px}
@@ -5165,6 +5166,11 @@ function renderChips(){
   chips.innerHTML='';
   const all=[['','工場全景'],...ORDER.map(id=>[id, MACHINES[id].short, MACHINES[id].num])];   // 9台あるのでチップは短い名前
   for (const [id,t,n] of all){ const b=document.createElement('button'); b.className='chip'; b.innerHTML=(n?'<span class="n">'+n+'</span>':'')+t; b.setAttribute('aria-pressed', String((state.current||'')===id)); b.onclick=()=>select(id||null); chips.appendChild(b); }
+  /* 幅の狭い画面ではチップが横に流れる。作り直すと先頭へ戻り、4台目より後ろは選んだチップが枠の外に出る
+     （2026-12-02 実測: 幅 390 で #meter を開くと、選択中のチップが見えない）。チップの列の中だけを動かす
+     （scrollIntoView はページごと動かすので使わない） */
+  const on = chips.querySelector('[aria-pressed="true"]');
+  if (on && chips.scrollWidth > chips.clientWidth + 1) chips.scrollLeft = Math.max(0, on.offsetLeft - chips.offsetLeft - (chips.clientWidth - on.offsetWidth)/2);
 }
 const esc = s => s.replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function renderPanel(){
@@ -5455,6 +5461,19 @@ function loop(now){
   requestAnimationFrame(loop);
 }
 const initial = location.hash.replace('#','');
-select(MACHINES[initial] ? initial : null);
+/* 単元名かどうかは「自分で持つキーか」で決める。MACHINES[h] だと #constructor・#__proto__ などが真になる */
+const isUnit = h => Object.prototype.hasOwnProperty.call(MACHINES, h);
+select(isUnit(initial) ? initial : null);
+/* 開いたままのタブで URL の単元だけが変わったとき（Wiki の直リンク・戻る／進む・手で書き換え）も追う。
+   select() は replaceState で URL を書くので hashchange は出ず、ここへ戻ってこない。
+   知らない名前は無視する（いまの単元を勝手に閉じない）。空は全景 */
+addEventListener('hashchange', ()=>{
+  const h = location.hash.replace('#','');
+  if (h === (state.current || '')) return;
+  if (h && !isUnit(h)) return;
+  document.querySelectorAll('dialog[open]').forEach(d=>d.close());   // 前の単元の拡大図を残さない
+  select(h || null);
+  scrollTo(0, 0);   // 幅の狭い画面はページごと流れる。新しい単元の先頭から見せる
+});
 requestAnimationFrame(loop);
 </script>
