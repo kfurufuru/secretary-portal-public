@@ -1127,6 +1127,23 @@ table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--b
 }
 .mobile-review-btn .icon { font-size: 17px; line-height: 1; }
 .mobile-review-btn .lbl { font-size: 10px; line-height: 1; font-weight: 600; }
+/* 「今日やる」の件数（0件では出さない）。ボタン（position: fixed）の右上に重ねる。色はトークンだけで書く */
+.mobile-review-btn .review-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--danger);
+  color: var(--bg);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  box-sizing: border-box;
+}
 @media (max-width: 760px) {
   .mobile-review-btn { display: flex; }
   .mobile-menu-btn { display: grid; place-items: center; }
@@ -60984,6 +61001,26 @@ const App = () => {
   // 着地させたいセクションid。ページ描画（KaTeX含む）完了後に scrollIntoView する。
   const [anchor, setAnchor] = useState(() => parseHash().anchor);
   const [mobileOpen, setMobileOpen] = useState(false);
+  // スマホ幅の「📓 復習」ボタンに出す件数。ホームの「今日やる」と同じ kikaiWikiDue で数え、数え方を二重に持たない。
+  // 更新の合図もホームと同じ（記録の変更 section-check-changed・別タブの storage）。
+  // 件数は state に持たず、ホーム（WikiReviewToday）と同じく描画のたびに数え直す。state に持つと、
+  // 日付が変わった後の再描画でホームだけが新しくなり、バッジとずれる（壊す側の検証で再現した）。
+  const [, bumpReviewDue] = useState(0);
+  useEffect(() => {
+    const on = () => bumpReviewDue(n => n + 1);
+    window.addEventListener('section-check-changed', on);
+    window.addEventListener('storage', on);
+    return () => {
+      window.removeEventListener('section-check-changed', on);
+      window.removeEventListener('storage', on);
+    };
+  }, []);
+  let reviewDueN = 0;
+  try {
+    reviewDueN = window.kikaiWikiDue ? window.kikaiWikiDue().length : 0;
+  } catch (e) {
+    reviewDueN = 0;
+  }
   const [searchQuery, setSearchQuery] = useState('');
   // 検索結果から用語集の特定語へ着地させるための対象。tick を持たせることで
   // 同じ語を続けて選択しても effect が再発火する（hash 経由だと再発火しない）。
@@ -61139,7 +61176,7 @@ const App = () => {
   })), /*#__PURE__*/React.createElement("button", {
     className: "mobile-review-btn",
     "data-note-target": "",
-    "aria-label": "復習（今日やる）",
+    "aria-label": reviewDueN > 0 ? `復習（今日やる ${reviewDueN} 件）` : '復習（今日やる）',
     onClick: () => {
       setMobileOpen(false);
       // ホーム表示中は page も anchor も変わらず着地処理が走らないので、直接スクロールする
@@ -61154,7 +61191,10 @@ const App = () => {
     "aria-hidden": "true"
   }, "📓"), /*#__PURE__*/React.createElement("span", {
     className: "lbl"
-  }, "復習")), /*#__PURE__*/React.createElement("button", {
+  }, "復習"), reviewDueN > 0 && /*#__PURE__*/React.createElement("span", {
+    className: "review-badge",
+    "aria-hidden": "true"
+  }, reviewDueN > 99 ? '99+' : reviewDueN)), /*#__PURE__*/React.createElement("button", {
     className: "mobile-menu-btn",
     onClick: () => setMobileOpen(o => !o),
     "aria-label": "メニュー"
