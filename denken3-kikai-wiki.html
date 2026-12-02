@@ -732,6 +732,51 @@ table.data-table th {
 table.data-table td.num, table.data-table th.num { font-family: var(--font-mono); text-align: right; }
 table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--bg-sunken) 50%, transparent); }
 
+/* スマホ幅（600px 以下）: 式を含む幅広の表を、行ごとのカードに縦積みにする（機械 6表）。
+   幅 390px では 600〜660px の表が横スクロールの外に隠れ、右の列の式が見えなかった。
+   対象は class="stack-m" を付けた表だけ。列名は各表の class（stk-*）ごとに ::before で出す。
+   ★ 列名は JSX の <thead> と同じ語。thead の列を足す・直すときは、ここの nth-child も直す。
+   1列目は行の見出し（カードの題）にして、列名は付けない。 */
+@media (max-width: 600px) {
+  table.stack-m { min-width: 0 !important; width: 100%; display: block; }
+  table.stack-m caption { display: block; text-align: left; }
+  table.stack-m thead { display: none; }
+  table.stack-m tbody, table.stack-m tr, table.stack-m td { display: block; width: 100%; box-sizing: border-box; }
+  table.stack-m tr { margin-bottom: 12px; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+  table.stack-m tr:nth-child(n) td { background: transparent; border: 0; border-bottom: 1px solid var(--rule-soft); white-space: normal !important; overflow-wrap: anywhere; }
+  table.stack-m tr td:last-child { border-bottom: 0; }
+  table.stack-m tr td:first-child { background: var(--bg-sunken); font-weight: 600; }
+  table.stack-m td:not(:first-child)::before {
+    display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.02em;
+    color: var(--ink-mute); margin-bottom: 2px; font-family: var(--font-sans);
+  }
+  .stk-dc-state td:nth-child(2)::before { content: "回転速度 N"; }
+  .stk-dc-state td:nth-child(3)::before { content: "逆起電力 E＝KφN"; }
+  .stk-dc-state td:nth-child(4)::before { content: "電機子電流 Iₐ"; }
+  .stk-dc-state td:nth-child(5)::before { content: "電磁トルク T＝K′φIₐ"; }
+  .stk-dc-state td:nth-child(6)::before { content: "判定の鍵"; }
+  .stk-dc-cond td:nth-child(2)::before { content: "使える条件"; }
+  .stk-dc-cond td:nth-child(3)::before { content: "そのままでは使えない"; }
+  .stk-dc-cond td:nth-child(4)::before { content: "典型的な誤用"; }
+  .stk-im-state td:nth-child(2)::before { content: "滑り s"; }
+  .stk-im-state td:nth-child(3)::before { content: "回転速度"; }
+  .stk-im-state td:nth-child(4)::before { content: "電流"; }
+  .stk-im-state td:nth-child(5)::before { content: "トルク"; }
+  .stk-im-state td:nth-child(6)::before { content: "判定の鍵"; }
+  .stk-im-solver td:nth-child(2)::before { content: "固定するもの"; }
+  .stk-im-solver td:nth-child(3)::before { content: "一定になる量"; }
+  .stk-im-solver td:nth-child(4)::before { content: "使う式"; }
+  .stk-im-solver td:nth-child(5)::before { content: "厳密／近似"; }
+  .stk-im-solver td:nth-child(6)::before { content: "例題・参照"; }
+  .stk-sy-state td:nth-child(2)::before { content: "回転速度"; }
+  .stk-sy-state td:nth-child(3)::before { content: "内部相差角 δ"; }
+  .stk-sy-state td:nth-child(4)::before { content: "電機子電流"; }
+  .stk-sy-state td:nth-child(5)::before { content: "判定の鍵"; }
+  .stk-sy-solver td:nth-child(2)::before { content: "一定になる量"; }
+  .stk-sy-solver td:nth-child(3)::before { content: "使う式"; }
+  .stk-sy-solver td:nth-child(4)::before { content: "例題・参照"; }
+}
+
 /* スマホ幅（600px 以下）: class="cards-m" の表を、1行＝1枚のカードに縦積みする（.trap-table と同じ境界）。
    4機種の横断比較表（5列）は、幅360px で表が 380px になり、右の列の式（E = 4.44k_w fNΦ など）が
    横スクロールの外に隠れていた。1列目（問い）をカードの題にし、残りのセルの上に列名を出す。
@@ -16970,13 +17015,13 @@ const InductionMachinePage = ({
     fontSize: "12.5px",
     color: "var(--ink-soft)"
   }
-}, "狭い画面では表を横にスクロールできる。"), /*#__PURE__*/React.createElement("div", {
+}, "狭い画面（幅600px以下）では、表は行ごとのカードに縦積みになる。"), /*#__PURE__*/React.createElement("div", {
   className: "table-wrap",
   style: {
     position: "relative"
   }
 }, /*#__PURE__*/React.createElement("table", {
-  className: "data",
+  className: "data stack-m stk-im-state",
   style: {
     minWidth: "640px"
   }
@@ -17102,7 +17147,7 @@ const InductionMachinePage = ({
     position: "relative"
   }
 }, /*#__PURE__*/React.createElement("table", {
-  className: "data",
+  className: "data stack-m stk-im-solver",
   style: {
     minWidth: "640px"
   }
@@ -17213,7 +17258,7 @@ const InductionMachinePage = ({
     fontSize: "12.5px",
     color: "var(--ink-soft)"
   }
-}, "狭い画面では表を横にスクロールできる。「近似（低滑り）」の行は、定格付近（滑り数 %）でだけ使える（セクション3）。V/f 一定の行だけは射程が違い、滑りの大小ではなく、低周波で一次抵抗 ", /*#__PURE__*/React.createElement(Eq, {
+}, "狭い画面（幅600px以下）では、表は行ごとのカードに縦積みになる。「近似（低滑り）」の行は、定格付近（滑り数 %）でだけ使える（セクション3）。V/f 一定の行だけは射程が違い、滑りの大小ではなく、低周波で一次抵抗 ", /*#__PURE__*/React.createElement(Eq, {
   tex: "r_1"
 }), " が効くかどうかで崩れる（トルクブーストの枠）。"), /*#__PURE__*/React.createElement(Box, {
   kind: "example",
@@ -19671,13 +19716,13 @@ const DCMachinePage = ({
     fontSize: "12.5px",
     color: "var(--ink-soft)"
   }
-}, "表1.1.0b の前提: 電動機。他励・分巻の形（直巻は φ も Iₐ とともに動く）。電機子回路のインダクタンスは無視する（試験の前提）。狭い画面では表を横にスクロールできる。"), /*#__PURE__*/React.createElement("div", {
+}, "表1.1.0b の前提: 電動機。他励・分巻の形（直巻は φ も Iₐ とともに動く）。電機子回路のインダクタンスは無視する（試験の前提）。狭い画面（幅600px以下）では、表は行ごとのカードに縦積みになる。"), /*#__PURE__*/React.createElement("div", {
   className: "table-wrap",
   style: {
     position: "relative"
   }
 }, /*#__PURE__*/React.createElement("table", {
-  className: "data",
+  className: "data stack-m stk-dc-state",
   style: {
     minWidth: "660px"
   }
@@ -19800,7 +19845,7 @@ const DCMachinePage = ({
     position: "relative"
   }
 }, /*#__PURE__*/React.createElement("table", {
-  className: "data-table",
+  className: "data-table stack-m stk-dc-cond",
   style: {
     minWidth: "600px"
   }
@@ -26857,13 +26902,13 @@ const SynchronousPage = ({
     fontSize: "12.5px",
     color: "var(--ink-soft)"
   }
-}, "表1.3.4b の前提: 円筒形・電機子抵抗を無視。狭い画面では表を横にスクロールできる。"), /*#__PURE__*/React.createElement("div", {
+}, "表1.3.4b の前提: 円筒形・電機子抵抗を無視。狭い画面（幅600px以下）では、表は行ごとのカードに縦積みになる。"), /*#__PURE__*/React.createElement("div", {
   className: "table-wrap",
   style: {
     position: "relative"
   }
 }, /*#__PURE__*/React.createElement("table", {
-  className: "data",
+  className: "data stack-m stk-sy-state",
   style: {
     minWidth: "640px"
   }
@@ -26970,7 +27015,7 @@ const SynchronousPage = ({
     position: "relative"
   }
 }, /*#__PURE__*/React.createElement("table", {
-  className: "data",
+  className: "data stack-m stk-sy-solver",
   style: {
     minWidth: "640px"
   }
@@ -27027,7 +27072,7 @@ const SynchronousPage = ({
     fontSize: "12.5px",
     color: "var(--ink-soft)"
   }
-}, "狭い画面では表を横にスクロールできる。"), /*#__PURE__*/React.createElement(Box, {
+}, "狭い画面（幅600px以下）では、表は行ごとのカードに縦積みになる。"), /*#__PURE__*/React.createElement(Box, {
   kind: "example",
   label: "例題 1.3.4（短絡比と短絡電流）"
 }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "問:"), " 定格容量 5000 kVA、定格電圧 6.6 kV の三相同期発電機の", /*#__PURE__*/React.createElement(Term, null, "短絡比"), "が 1.25 のとき、", /*#__PURE__*/React.createElement(Term, null, "同期リアクタンス"), " ", /*#__PURE__*/React.createElement(Eq, {
