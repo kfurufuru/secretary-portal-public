@@ -6,7 +6,7 @@
   <title>IT用語Wiki</title>
   <link rel="preload" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;700&display=swap" as="style" onload="this.onload=null;this.rel='stylesheet'">
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;700&display=swap"></noscript>
-  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://unpkg.com/lucide@1.86.0/dist/umd/lucide.min.js" integrity="sha384-slUpiX/wD0xiwBx3fzdk41qoxkTy/z0WQjvASv8Sg2DgYXXS3U35sKv1mRND3zfp" crossorigin="anonymous"></script>
   <style>
     /* =====================================================
        CSS VARIABLES — Midnight Mint × portal-v2 ベース
@@ -505,7 +505,8 @@
       background: none;
       border: none;
       cursor: pointer;
-      padding: 4px;
+      padding: 10px;
+      margin: -6px;
       color: var(--text3);
       border-radius: var(--radius-sm);
       transition: var(--transition);
@@ -572,10 +573,13 @@
     .card-detail {
       max-height: 0;
       overflow: hidden;
-      transition: max-height 0.35s cubic-bezier(0.4,0,0.2,1);
+      visibility: hidden; /* 閉じている間は中のボタンへ Tab で入らせない */
+      transition: max-height 0.35s cubic-bezier(0.4,0,0.2,1), visibility 0s 0.35s;
     }
     .term-card.expanded .card-detail {
       max-height: 1000px;
+      visibility: visible;
+      transition: max-height 0.35s cubic-bezier(0.4,0,0.2,1), visibility 0s;
     }
 
     .card-detail-inner {
@@ -671,6 +675,7 @@
     }
 
     .related-chip {
+      font-family: var(--font-base);
       font-size: var(--fs-sm);
       padding: 4px 12px;
       border-radius: 50px;
@@ -1029,6 +1034,21 @@
     .zukai-index a { display: block; padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text); text-decoration: none; font-size: 0.88rem; }
     .zukai-index a:hover { border-color: var(--border-h); color: var(--accent); }
     #viewZukai .concept-section { scroll-margin-top: 72px; }
+
+    /* ---- 用語カード: キーボード操作・深リンク ---- */
+    .card-toggle { background: none; border: none; padding: 0; margin: 0; font-family: var(--font-base); text-align: left; cursor: pointer; }
+    .card-toggle:focus-visible, .bookmark-btn:focus-visible, .related-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
+    .term-card { scroll-margin-top: 80px; }
+    /* 閉じたカードのチップは、親の visibility 切替に遅れずに隠す（自分の transition で 0.2 秒残さない） */
+    .term-card:not(.expanded) .related-chip { transition: none; }
+    .term-card.flash { animation: termFlash 1.6s ease-out; }
+    @keyframes termFlash { 0%, 40% { outline: 2px solid var(--accent); outline-offset: 2px; } 100% { outline: 2px solid transparent; outline-offset: 2px; } }
+    @media (prefers-reduced-motion: reduce) {
+      .term-card, .term-card.visible { opacity: 1; transform: none; transition: none; }
+      .term-card:hover { transform: none; }
+      .card-detail, .term-card.expanded .card-detail { transition: none; }
+      .term-card.flash { animation-duration: 0.01s; }
+    }
     .zukai-index small { display: block; color: var(--text3); font-size: 0.74rem; margin-top: 2px; }
   </style>
 <style>/* a11y: danger accent contrast on dark (WCAG AA) */
@@ -1699,19 +1719,6 @@
   },
   // ========== Web（6語） ==========
   {
-    id: "localhost",
-    term: "localhost",
-    reading: "ローカルホスト",
-    category: "web",
-    level: 1,
-    short: "自分のPC内サーバー",
-    analogy: "工場内の試験用仮設電源。社内ネットワークにも外部にも公開せず、自分のPC上だけで動作確認できる閉じた環境。「http://localhost:8080」のように番号を付けてアクセスする。",
-    scene: "Webアプリやツールを開発中に、本番公開する前に自分のPCで動作確認するときに使う。Claude Codeでもよく出てくる。",
-    related: ["port", "http-https"],
-    ai_comment: { name: "テスラ", emoji: "⚡", text: "localhostは実際にはIPアドレス127.0.0.1の別名。自分自身のマシンを指す特殊なアドレスで、外部には絶対に届かない安全な試験環境だ。" },
-    is_new: false
-  },
-  {
     id: "port",
     term: "port（ポート番号）",
     reading: "ポート",
@@ -1841,19 +1848,6 @@
     scene: "Claude Codeにファイル操作・ブラウザ・データベース・Notionなどの外部機能を持たせたいときにMCPサーバーを設定する。",
     related: ["api", "claude-hook"],
     ai_comment: { name: "落合陽一", emoji: "🔮", text: "MCPはAIとツールを繋ぐ標準規格。規格が統一されることで、接続可能なツールが爆発的に増える。インターネットのHTTPと同じ役割をAIエコシステムで果たしている。" },
-    is_new: false
-  },
-  {
-    id: "claude-hook",
-    term: "hook",
-    reading: "フック",
-    category: "claudecode",
-    level: 3,
-    short: "特定動作へのトリガー設定",
-    analogy: "工場のシーケンサーで「条件Aが成立したら処理Bを自動実行」する設定と同じ。Claude Codeでは「ファイル保存後に自動でフォーマット」「commit前にチェック実行」などを設定できる。",
-    scene: "Claude Codeの設定ファイルに記述することで、特定のタイミング（ファイル変更後・コマンド実行前後など）に自動処理を挟み込める。",
-    related: ["mcp", "cli"],
-    ai_comment: { name: "テスラ", emoji: "⚡", text: "hookはイベント駆動制御の実装。「いつ・何を・自動で実行するか」を宣言的に定義することで、人間の手動介入ポイントを構造的に削減できる。" },
     is_new: false
   },
   {
@@ -2431,7 +2425,7 @@
     analogy: "設備のインターロック回路と同じ発想。「ファイル保存後に自動フォーマット」「コマンド実行前にバックアップ」など、特定のトリガーに連動して事前/事後処理を自動実行するClaude Code固有の設定機能。",
     usecase: "コード変更後の自動lint・保存前のバリデーション・完了後のログ記録など、Claude Codeの動作に連動した自動化処理をsettings.jsonで設定する。",
     aiComment: { avatar: "⚡", name: "テスラ", comment: "Hookはイベント駆動の自動化機構。PreToolUse・PostToolUseなどのタイミングにスクリプトを挿入できる。繰り返し手作業の撲滅に直結する設計だ。" },
-    related: ["claude-memory", "agent", "slash-command"],
+    related: ["claude-memory", "agent", "slash-command", "mcp", "cli"],
     isNew: true,
     addedAt: "2026-04-14"
   },
@@ -2728,7 +2722,7 @@
     analogy: "工場内の内線番号「0番」。外線（インターネット）からは絶対に呼び出せない社内専用番号。ChatGPTがいるのは「外の世界」なので、この番号には絶対につながらない。",
     usecase: "開発中のWebアプリをPC上でテスト実行するとき。ブラウザで http://localhost:3000 のようにアクセスする。外部公開には ngrok 等が必要。",
     aiComment: { avatar: "⚡", name: "テスラ", comment: "localhostはIANAが予約したループバックアドレス127.0.0.1のエイリアス。パケットがNICに到達する前にOSが折り返す。物理的にネットワークへ出ないため、外部から到達する経路は存在しない。" },
-    related: ["http-https", "ngrok", "cloudflare-tunnel"],
+    related: ["port", "http-https", "ngrok", "cloudflare-tunnel"],
     isNew: true,
     addedAt: "2026-04-28"
   },
@@ -2859,7 +2853,7 @@
 
         related:    string[],     // 関連用語IDの配列
 
-        // NEWバッジ（旧: is_new / 新: isNew — どちらも有効）
+        // 旧 NEW フラグ（is_new / isNew）。表示には使わない。NEW は addedAt が最新の語に付く
         is_new?:    boolean,
         isNew?:     boolean,
 
@@ -2886,11 +2880,17 @@
     let currentCategory   = 'all';
     let currentQuery      = '';
     let currentDifficulty = 'all';
-    let bookmarks         = new Set(JSON.parse(localStorage.getItem('it-wiki-bookmarks') || '[]'));
+    let bookmarks         = (() => {
+      try { return new Set(JSON.parse(localStorage.getItem('it-wiki-bookmarks') || '[]')); }
+      catch (e) { return new Set(); }
+    })();
 
     /* =====================================================
        FIELD NORMALIZER — 旧/新フィールド名を統一
     ===================================================== */
+    // NEW は手書きのフラグではなく追加日から決める（addedAt が最新の語だけ）
+    const LATEST_ADDED = TERMS_DATA.reduce((m, t) => (t.addedAt && t.addedAt > m ? t.addedAt : m), '');
+
     function normalizeTerm(term) {
       return {
         ...term,
@@ -2901,7 +2901,7 @@
         // 使用場面
         _scene:   term.usecase ?? term.scene ?? '',
         // NEWバッジ
-        _isNew:   term.isNew ?? term.is_new ?? false,
+        _isNew:   !!term.addedAt && term.addedAt === LATEST_ADDED,
         // AIコメント（統一形式）
         _aiComment: (() => {
           if (term.aiComment) {
@@ -2922,7 +2922,25 @@
        UTILS
     ===================================================== */
     function saveBookmarks() {
-      localStorage.setItem('it-wiki-bookmarks', JSON.stringify([...bookmarks]));
+      try { localStorage.setItem('it-wiki-bookmarks', JSON.stringify([...bookmarks])); } catch (e) { /* 保存できなくても表示は続ける */ }
+    }
+
+    // アイコンの CDN が読めなくても用語の表示は止めない
+    function refreshIcons() {
+      if (window.lucide && typeof window.lucide.createIcons === 'function') window.lucide.createIcons();
+    }
+
+    function esc(str) {
+      return String(str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    const CAT_LABELS = {
+      git: 'Git', github: 'GitHub', web: 'Web',
+      terminal: 'ターミナル', claudecode: 'Claude Code',
+      python: 'Python', ai: 'AI/ML'
+    };
+    function getCategoryLabel(cat) {
+      return CAT_LABELS[cat] || cat;
     }
 
     function getDifficultyStars(n) {
@@ -2942,6 +2960,37 @@
     /* =====================================================
        CARD BUILDER
     ===================================================== */
+    let cardSeq = 0;
+
+    function setExpanded(card, on) {
+      const catColor = getCategoryColor(card.dataset.category);
+      const toggle = card.querySelector('.card-toggle');
+      // 閉じる詳細の中にフォーカスがあると見えない要素に残って消えるので、見出しへ戻す
+      if (!on && (card._detailHadFocus || card.querySelector('.card-detail').contains(document.activeElement))) toggle.focus({ preventScroll: true });
+      card._detailHadFocus = false;
+      card.classList.toggle('expanded', on);
+      toggle.setAttribute('aria-expanded', on ? 'true' : 'false');
+      card.style.borderColor = on ? catColor + '60' : '';
+      card.style.boxShadow = on ? `0 0 32px ${catColor}1e, 0 8px 24px var(--shadow)` : '';
+    }
+
+    function setTermHash(id) {
+      history.replaceState(null, '', location.pathname + location.search + (id ? '#term-' + encodeURIComponent(id) : ''));
+    }
+
+    /* URL の #term-<id> を、いま開いているカードに合わせる。
+       preferId のカードが開いていればそれ、無ければ開いている先頭のカード、何も開いていなければ消す。
+       用語以外のハッシュ（#zukai など）には触らない。初回の applyHash が済むまでは動かさない */
+    let termHashReady = false;
+    function syncTermHash(preferId) {
+      if (!termHashReady) return;
+      if (location.hash && !location.hash.startsWith('#term-')) return;
+      const open = [...document.querySelectorAll('.term-card.expanded')].map(c => c.dataset.id);
+      const id = open.includes(preferId) ? preferId : (open[0] || '');
+      const want = id ? '#term-' + encodeURIComponent(id) : '';
+      if (location.hash !== want) setTermHash(id);
+    }
+
     function buildCard(term) {
       const isBookmarked = bookmarks.has(term.id);
       const catColor     = getCategoryColor(term.category);
@@ -2951,9 +3000,10 @@
       const relatedChips = (term.related || []).map(relId => {
         const rel = getTermById(relId);
         const label = rel ? rel.term : relId;
-        return `<span class="related-chip" data-search="${label}">${label}</span>`;
+        return `<button type="button" class="related-chip" data-term-id="${esc(relId)}" data-search="${esc(label)}">${esc(label)}</button>`;
       }).join('');
 
+      const detailId = `detail-${++cardSeq}`;
       const card = document.createElement('article');
       card.className = 'term-card';
       card.dataset.id = term.id;
@@ -2967,7 +3017,7 @@
         <div class="card-header">
           <div class="card-top">
             <div class="card-title-group">
-              <div class="card-term">${term.term}</div>
+              <button type="button" class="card-term card-toggle" aria-expanded="false" aria-controls="${detailId}">${term.term}</button>
               <div class="card-reading">${term.reading}</div>
             </div>
             <div class="card-actions">
@@ -2994,13 +3044,13 @@
                 border: 1px solid ${catColor}40;
                 color: ${catColor};
               "
-            >${term.category}</span>
+            >${getCategoryLabel(term.category)}</span>
           </div>
         </div>
 
         <p class="card-summary">${term._summary}</p>
 
-        <div class="card-detail">
+        <div class="card-detail" id="${detailId}">
           <div class="card-detail-inner">
 
             <div class="detail-block">
@@ -3049,18 +3099,18 @@
         }
       });
 
+      /* マウスで押した瞬間にフォーカスは body へ移るので、詳細の中にあったことを先に覚えておく */
+      card.addEventListener('mousedown', () => {
+        card._detailHadFocus = card.querySelector('.card-detail').contains(document.activeElement);
+      });
+
       /* ---- カード展開トグル ---- */
       card.addEventListener('click', (e) => {
         if (e.target.closest('.bookmark-btn') || e.target.closest('.related-chip')) return;
         const expanding = !card.classList.contains('expanded');
-        card.classList.toggle('expanded');
-        if (expanding) {
-          card.style.borderColor = catColor + '60';
-          card.style.boxShadow = `0 0 32px ${catColor}1e, 0 8px 24px var(--shadow)`;
-        } else {
-          card.style.borderColor = '';
-          card.style.boxShadow = '';
-        }
+        setExpanded(card, expanding);
+        // 開いた語を URL に残す（共有・再訪用）。閉じたら、まだ開いている別のカードに合わせ直す
+        syncTermHash(term.id);
       });
 
       /* ---- ブックマークボタン ---- */
@@ -3074,8 +3124,8 @@
       card.querySelectorAll('.related-chip').forEach(chip => {
         chip.addEventListener('click', (e) => {
           e.stopPropagation();
-          const query = chip.dataset.search;
-          setSearch(query);
+          // 関連語のカードへ直接移動する。語が辞書に無いときだけ検索に落とす
+          if (!openTerm(chip.dataset.termId)) setSearch(chip.dataset.search);
         });
       });
 
@@ -3096,7 +3146,7 @@
             <p>該当する用語が見つかりませんでした</p>
           </div>
         `;
-        lucide.createIcons();
+        refreshIcons();
         updateResultsInfo(0);
         return;
       }
@@ -3107,7 +3157,7 @@
       });
       grid.appendChild(fragment);
 
-      lucide.createIcons();
+      refreshIcons();
       observeCards();
       updateResultsInfo(terms.length);
     }
@@ -3145,17 +3195,54 @@
       return result;
     }
 
+    function isFiltering() {
+      return !!currentQuery || currentCategory !== 'all' || currentDifficulty !== 'all';
+    }
+
     function applyFilter() {
       const filtered = getFilteredTerms();
       renderCards(filtered);
+      // 検索・絞り込み中は結果を先頭に出す（「最近追加」を間に挟まない）
+      const hasNew = TERMS.some(t => t._isNew);
+      document.getElementById('newSection').style.display = (hasNew && !isFiltering()) ? 'block' : 'none';
+      syncTermHash(); // 描き直しで閉じたカードを URL に残さない
+    }
+
+    function resetFilters() {
+      currentCategory = 'all';
+      currentDifficulty = 'all';
+      currentQuery = '';
+      document.getElementById('searchInput').value = '';
+      toggleClearBtn();
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.cat === 'all'));
+      document.querySelectorAll('.diff-btn').forEach(b => b.classList.toggle('active', b.dataset.diff === 'all'));
+      applyFilter();
+    }
+
+    /* 用語 id のカードを一覧の中で開いて見せる。見つからなければ false */
+    function openTerm(id, opts = {}) {
+      if (!id || !getTermById(id)) return false;
+      setView('dict', { updateHash: false });
+      const sel = `#cardsGrid .term-card[data-id="${CSS.escape(id)}"]`;
+      let card = document.querySelector(sel);
+      if (!card) { resetFilters(); card = document.querySelector(sel); }
+      if (!card) return false;
+      card.classList.add('visible');
+      setExpanded(card, true);
+      if (opts.updateHash !== false) { termHashReady = true; setTermHash(id); }
+      const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      card.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+      card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash');
+      card.querySelector('.card-toggle').focus({ preventScroll: true });
+      return true;
     }
 
     function updateResultsInfo(count) {
       const el = document.getElementById('resultsText');
       if (currentQuery) {
-        el.innerHTML = `「<strong>${currentQuery}</strong>」の検索結果: <strong>${count}</strong> 件`;
+        el.innerHTML = `「<strong>${esc(currentQuery)}</strong>」の検索結果: <strong>${count}</strong> 件`;
       } else if (currentCategory !== 'all') {
-        el.innerHTML = `カテゴリ「<strong>${currentCategory}</strong>」: <strong>${count}</strong> 件`;
+        el.innerHTML = `カテゴリ「<strong>${esc(getCategoryLabel(currentCategory))}</strong>」: <strong>${count}</strong> 件`;
       } else {
         el.innerHTML = `全 <strong>${count}</strong> 用語`;
       }
@@ -3187,11 +3274,7 @@
       if (!bar) return;
 
       const cats = ['git', 'github', 'web', 'terminal', 'claudecode', 'python', 'ai'];
-      const catLabels = {
-        git: 'Git', github: 'GitHub', web: 'Web',
-        terminal: 'ターミナル', claudecode: 'Claude Code',
-        python: 'Python', ai: 'AI/ML'
-      };
+      const catLabels = CAT_LABELS;
 
       const parts = cats
         .map(cat => {
@@ -3217,10 +3300,9 @@
         section.style.display = 'none';
         return;
       }
-      section.style.display = 'block';
       grid.innerHTML = '';
       newTerms.forEach(t => grid.appendChild(buildCard(t)));
-      lucide.createIcons();
+      refreshIcons();
       observeCards();
     }
 
@@ -3236,13 +3318,15 @@
       saveBookmarks();
       renderPinned();
 
-      // カードのボタン状態を更新
-      const btn = cardEl.querySelector('.bookmark-btn');
+      // 同じ語のカードは複数の枠（最近追加・ブックマーク済み・一覧）に出るので、全部のボタンをそろえる
       const isNow = bookmarks.has(id);
-      btn.classList.toggle('bookmarked', isNow);
-      btn.title = isNow ? 'ブックマーク解除' : 'ブックマーク追加';
-      btn.innerHTML = `<i data-lucide="${isNow ? 'bookmark-check' : 'bookmark'}" width="16" height="16"></i>`;
-      lucide.createIcons();
+      document.querySelectorAll(`.term-card[data-id="${CSS.escape(id)}"] .bookmark-btn`).forEach(btn => {
+        btn.classList.toggle('bookmarked', isNow);
+        btn.title = isNow ? 'ブックマーク解除' : 'ブックマーク追加';
+        btn.setAttribute('aria-label', btn.title);
+        btn.innerHTML = `<i data-lucide="${isNow ? 'bookmark-check' : 'bookmark'}" width="16" height="16"></i>`;
+      });
+      refreshIcons();
     }
 
     function renderPinned() {
@@ -3252,13 +3336,16 @@
       const pinned = TERMS.filter(t => bookmarks.has(t.id));
       if (!pinned.length) {
         section.classList.remove('visible');
+        grid.innerHTML = '';
+        syncTermHash();
         return;
       }
       section.classList.add('visible');
       grid.innerHTML = '';
       pinned.forEach(t => grid.appendChild(buildCard(t)));
-      lucide.createIcons();
+      refreshIcons();
       observeCards();
+      syncTermHash();
     }
 
     /* =====================================================
@@ -3319,9 +3406,11 @@
     }
 
     function viewFromHash() {
-      const h = decodeURIComponent(location.hash.slice(1));
+      let h;
+      try { h = decodeURIComponent(location.hash.slice(1)); } catch (e) { return null; }
       if (!h) return null;
       if (h === 'zukai') return { view: 'zukai' };
+      if (h.startsWith('term-')) return { view: 'dict', termId: h.slice(5) };
       const el = document.getElementById(h);
       if (el && el.closest('#viewZukai')) return { view: 'zukai', target: el };
       return null;
@@ -3331,6 +3420,7 @@
       const r = viewFromHash();
       if (!r) return;
       setView(r.view, { updateHash: false });
+      if (r.termId) { openTerm(r.termId, { updateHash: false }); return; }
       if (r.target) r.target.scrollIntoView();
     }
 
@@ -3361,13 +3451,14 @@
       });
       window.addEventListener('hashchange', applyHash);
       applyHash();
+      termHashReady = true;
     }
 
     /* =====================================================
        INIT
     ===================================================== */
     function init() {
-      lucide.createIcons();
+      refreshIcons();
 
       // タブカウント更新
       updateTabCounts();
@@ -3421,11 +3512,12 @@
 
       /* ---- キーボードショートカット ---- */
       document.addEventListener('keydown', (e) => {
-        if (e.key === '/' && document.activeElement.tagName !== 'INPUT') {
+        if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && !e.ctrlKey && !e.metaKey && !e.altKey) {
           e.preventDefault();
           document.getElementById('searchInput').focus();
         }
-        if (e.key === 'Escape') {
+        // Esc は検索中だけ効かせる（無関係な場面で一覧を描き直して開いたカードを閉じない）
+        if (e.key === 'Escape' && (currentQuery || document.activeElement === document.getElementById('searchInput'))) {
           setSearch('');
           document.getElementById('searchInput').blur();
         }
