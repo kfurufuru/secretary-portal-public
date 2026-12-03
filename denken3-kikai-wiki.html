@@ -1105,6 +1105,27 @@ table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--b
 .glossary-term { font-weight: 600; color: var(--ink); }
 .glossary-reading { font-size: 11px; color: var(--ink-mute); font-family: var(--font-mono); margin-top: 2px; }
 .glossary-def { color: var(--ink-soft); }
+/* 用語の図と「ひとことで」。図は用語の下、ひとことは定義文の上に出す */
+.term-pic { display: block; width: 168px; max-width: 100%; margin-top: 8px; }
+.term-pic svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--rule-soft);
+  border-radius: 8px;
+  background: var(--bg-sunken);
+}
+.term-pic-cap { display: block; margin-top: 3px; font-size: 11px; line-height: 1.5; color: var(--ink-mute); }
+.glossary-gist {
+  margin-bottom: 4px;
+  padding: 4px 8px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 4px 4px 0;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-weight: 600;
+}
+.glossary-gist-label { display: inline-block; margin-right: 8px; font-size: 11px; font-weight: 700; color: var(--accent-ink); }
 @media (max-width: 720px) {
   .glossary-entry { grid-template-columns: 1fr; gap: 4px; }
 }
@@ -1460,7 +1481,11 @@ table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--b
   font-weight: 700;
   color: var(--accent-ink);
 }
+.term-pop .term-pic { float: right; width: 96px; margin: 0 0 4px 10px; }
+.term-pop-gist { display: block; margin-bottom: 4px; font-weight: 700; }
+.term-pop-cap { display: block; clear: both; margin-top: 6px; font-size: 11px; line-height: 1.5; color: var(--ink-mute); }
 .term-pop-more {
+  clear: both;
   display: block;
   margin-top: 6px;
   font-size: 12px;
@@ -2594,10 +2619,13 @@ window.WIKI_DATA = {
     { term: "二次電流",        reading: "NIJI DENRYUU",      letter: "な",
       def: "電源につながっていない側の巻線（誘導機では内側の回転子、変圧器では負荷側）に、電磁誘導で流れる電流 I₂。" },
     { term: "空隙",            reading: "KUUGEKI",           letter: "か",
+      gist: "固定子と回転子の間の、わずかなすき間。磁束がここを渡る。", pic: "dc-gap",
       def: "回転機の固定子と回転子の間のわずかなすき間（エアギャップ）。磁束はここを渡って固定子と回転子の間を行き来する。" },
     { term: "固定子",          reading: "KOTEISHI",          letter: "か",
+      gist: "回転機の外側の、動かない部分。", pic: "dc-stator",
       def: "回転機の外側の、回転しない部分。誘導機・同期機では三相巻線を巻いて三相電流を流し、回転磁界をつくる（直流機では界磁の磁極を置く）。" },
     { term: "回転子",          reading: "KAITENSHI",         letter: "か",
+      gist: "回転機の内側の、軸と一緒に回る部分。", pic: "dc-rotor",
       def: "回転機の内側で、軸とともに回る部分。誘導機では回転磁界による誘導電流でトルクを受ける。" },
     { term: "同期速度",        reading: "DOUKI SOKUDO",      letter: "た",
       def: "回転磁界が回る速度。Ns = 120f / p（p:極数, f:周波数[Hz]）。誘導機の回転速度は滑り分の速度を差し引いた N = (1−s)Ns となる。" },
@@ -2644,6 +2672,7 @@ window.WIKI_DATA = {
     { term: "一次遅れ要素",    reading: "ICHIJI OKURE",      letter: "あ",
       def: "伝達関数 G(s) = K / (1 + Ts) で表される基本要素。Tは時定数で、ステップ応答は t = T で最終値の約63.2%に達する（100%ではない）。RC回路や温度系が代表例。" },
     { term: "かご形回転子",    reading: "KAGOGATA",          letter: "か",
+      gist: "導体の棒の両端を環でつないだ、かごの形の回転子。", pic: "cage",
       def: "導体棒の両端を端絡環で短絡した誘導電動機の回転子。ブラシ・スリップリングが不要で堅牢だが、巻線形と違い外部から二次抵抗を加減できないため、外部抵抗による比例推移の始動改善は使えない（二重かご形・深溝形で始動時だけ実効の二次抵抗を大きくする）。" },
     { term: "界磁制御",        reading: "KAIJI SEIGYO",      letter: "か",
       def: "直流電動機の速度制御法の一つ。界磁電流を減らす（弱め界磁）と磁束φが減り N = (V − IaRa) / Kφ の分母が小さくなって速度は上昇する。定出力制御となる。電機子側の抵抗制御（損失大）・電圧制御（ワードレオナード方式など）との区別が頻出。" },
@@ -2672,6 +2701,7 @@ window.WIKI_DATA = {
     { term: "水平面照度",      reading: "SUIHEIMEN SHOUDO",  letter: "さ",
       def: "水平な受照面上の照度。点光源から距離r・入射角θのとき Eh = (I / r²)·cosθ（入射角余弦の法則）。法線照度 I/r² に cosθ を掛け忘れるのが定番ミス。" },
     { term: "整流子",          reading: "SEIRYUSHI",         letter: "さ",
+      gist: "回転に合わせて電機子の電流の向きを切り替える、銅の片（整流子片）を並べた環。", pic: "commutator",
       def: "直流機（と交流整流子電動機）でブラシと組み、電機子巻線の電流の向きを回転に合わせて切り替える機械的整流装置（発電機では交流起電力を直流として取り出し、電動機では一定方向のトルクを得る）。ブラシとの間の火花を防ぐ整流改善には、補極の設置（電圧整流）と接触抵抗の大きい炭素ブラシの使用（抵抗整流）がある。" },
     { term: "制動巻線",        reading: "SEIDOU MAKISEN",    letter: "さ",
       def: "同期機の磁極面に設けたかご形の導体。負荷急変時に回転子が同期速度のまわりで振動する乱調を制動して抑え、同期電動機では自己始動用のトルクも与える（自己始動法。始動中は界磁巻線を抵抗を通して短絡しておく）。" },
@@ -2758,10 +2788,13 @@ window.WIKI_DATA = {
     { term: "ステッピングモータ", reading: "STEPPING MOTOR",  letter: "さ",
       def: "入力パルス1個につき一定角度（ステップ角）だけ回るモータ。回転角＝ステップ角×パルス数、回転速度はパルス周波数で決まる。原則として開ループで位置決めする（サーボモータは閉ループ）。" },
     { term: "界磁", reading: "KAIJI", letter: "か",
+      gist: "磁束をつくる側。電機子の相手になる磁極と巻線。", pic: "dc-field",
       def: "磁束をつくる巻線とその磁極。直流機では固定子側、同期機では回転子側にあり、直流で励磁する。" },
     { term: "電機子", reading: "DENKISHI", letter: "た",
+      gist: "負荷電流が流れる側。電動機では力を、発電機では電気を生む巻線と鉄心。", pic: "dc-armature",
       def: "起電力が誘導され、負荷電流が流れる巻線（電機子巻線）とその鉄心（電機子鉄心）。直流機では回転子側、同期機では固定子側にある。直流機の電機子鉄心は回転で磁束が交番するので、うず電流損を減らすためけい素鋼板を積層する。" },
     { term: "励磁", reading: "REIJI", letter: "ら",
+      gist: "巻線に電流を流して、磁束をつくること（鉄心が磁石になる）。", pic: "excite",
       def: "巻線に電流を流して、磁束（磁極）をつくること。" },
     { term: "分巻", reading: "BUNMAKI", letter: "は",
       def: "界磁巻線を電機子と並列につなぐ直流機の励磁方式。界磁電流は負荷によらずほぼ一定。" },
@@ -2770,6 +2803,7 @@ window.WIKI_DATA = {
     { term: "複巻", reading: "FUKUMAKI", letter: "は",
       def: "界磁巻線として、電機子と並列の巻線と直列の巻線の両方を持つ直流機の励磁方式。" },
     { term: "ブラシ", reading: "BURASHI", letter: "は",
+      gist: "回る側にこすれて触れ、電気の通り道をつなぐ、動かない接点。", pic: "brush",
       def: "固定側に置いた炭素などの接触子。回転する整流子やスリップリングとこすれて接触し、回転側の巻線を外部回路につなぐ。直流機では、ブラシと整流子の接触電圧降下×電流の損失（ブラシの電気損）が出る。" },
     { term: "整流（直流機）", reading: "SEIRYUU (CHOKURYUUKI)", letter: "さ",
       def: "直流機で、ブラシに短絡されている間に電機子コイルの電流の向きが反転すること。交流を直流に変える整流回路の「整流」とは意味が違う。" },
@@ -2806,6 +2840,7 @@ window.WIKI_DATA = {
     { term: "クローリング", reading: "KUROORINGU", letter: "か",
       def: "誘導電動機が、空隙磁束の高調波がつくるトルクのために、定格よりずっと低い速度で加速が止まってしまう異常現象。斜めスロットやスロット数の組合せの選定で防ぐ。" },
     { term: "スリップリング", reading: "SURIPPU RINGU", letter: "さ",
+      gist: "軸に付けた切れ目のない金属の環。ブラシと組んで、回る巻線を外の回路につなぐ。", pic: "slip-ring",
       def: "回転子の軸に付けた金属の環。固定側のブラシとこすれて接触し、回転子巻線を外部の回路につなぐ。" },
     { term: "スロット", reading: "SUROTTO", letter: "さ",
       def: "固定子・回転子の鉄心の表面に設けた、巻線や導体棒を収める溝。" },
@@ -2816,8 +2851,10 @@ window.WIKI_DATA = {
     { term: "逆変換装置", reading: "GYAKUHENKAN SOUCHI", letter: "か",
       def: "直流を交流にする装置。インバータとも呼ぶ。交流を直流にする整流装置（順変換装置）と対になる。パワーコンディショナは、逆変換装置と系統連系用保護装置が一体になった装置（R7上 問8）。" },
     { term: "回生", reading: "KAISEI", letter: "か",
+      gist: "電動機を発電機として働かせ、電力を電源へ返すこと。", pic: "flow-regen",
       def: "電動機を発電機として働かせ、運動エネルギーなどを電力に変えて電源側へ返すこと。" },
     { term: "力行", reading: "RIKKOU", letter: "ら",
+      gist: "電力を受けて動力を出す、電動機としての運転。", pic: "flow-power",
       def: "電動機が電力を受けて動力を出し、負荷を動かす運転。" },
     { term: "内部相差角", reading: "NAIBU SOUSAKAKU", letter: "な",
       def: "同期機の誘導起電力 E と端子電圧 V の位相差 δ（負荷角ともいう）。負荷が大きいほど大きくなる。" },
@@ -7271,6 +7308,7 @@ Object.assign(window, {
 </script>
   <script>
 /* built from kikai-components.jsx — 直接編集しない。正(SoT)は kikai-components.jsx。編集後に build-kikai-wiki.py を実行する */
+function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
 /* pages-core.jsx */
 /* ============================================================
    Page components — Home, units, glossary, etc.
@@ -7438,6 +7476,465 @@ const BoxLegend = () => {
   }, on.length ? `「${on.map(labelOf).join('・')}」の枠だけを見出しつきで残している。本文は隠れているだけで消えていない` : 'チップを押すと、その役割の枠だけに絞って読める（複数可・直前確認向け）'));
 };
 
+/* ============================================================
+   用語の図（用語集と、本文中の用語の吹き出しで使う）
+   漢字の名前から物が浮かばない語に、「どこの・どんな形の物か」を1枚で見せる。
+   - 図の中に文字は置かない（説明は cap に書く）。向きを言う図（力行・回生）だけ矢印と語を置く。
+   - 色は配色トークンだけを使う（dark でもそのまま通る）。銅＝--warn、注目する所＝--accent。
+     アクセントを rust にすると2色が近づくので、cap は色の名前でなく形と位置で言う。
+   - 図は直流機で描く。電機子と界磁は同期機で内外が逆になるので、cap にそれを書き、吹き出しでも cap を出す。
+   - 同じ機械の断面を使い回し、語ごとに「色の付く所」だけを変える（電機子と界磁、固定子と回転子の区別のため）。
+   どの語にどの図を出すかは WIKI_DATA.glossary の pic に書く。pic が TERM_PICS に無ければ何も出さない。
+   ============================================================ */
+const PIC_IRON = {
+  fill: 'var(--bg)',
+  stroke: 'var(--ink-soft)',
+  strokeWidth: 1.2
+};
+const PIC_LIT = {
+  fill: 'var(--accent-soft)',
+  stroke: 'var(--accent)',
+  strokeWidth: 1.6
+};
+const picDim = on => on ? 1 : 0.3;
+
+/* 直流機の断面。hl: stator / rotor / armature / field / gap */
+const MachinePic = ({
+  hl
+}) => {
+  const yokeOn = hl === 'stator';
+  const poleOn = hl === 'stator' || hl === 'field';
+  const rotorOn = hl === 'rotor' || hl === 'armature';
+  const gap = hl === 'gap';
+  const base = gap ? 0.55 : null;
+  const pole = /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("rect", _extends({
+    x: "28.5",
+    y: "34",
+    width: "10",
+    height: "12"
+  }, poleOn ? PIC_LIT : PIC_IRON)), /*#__PURE__*/React.createElement("path", _extends({
+    d: "M43.15 25.86 A22 22 0 0 0 43.15 54.14 L46.21 51.57 A18 18 0 0 1 46.21 28.43 Z"
+  }, poleOn ? PIC_LIT : PIC_IRON)), /*#__PURE__*/React.createElement("rect", {
+    x: "30.5",
+    y: "29",
+    width: "6.5",
+    height: "5",
+    rx: "1",
+    fill: "var(--warn)"
+  }), /*#__PURE__*/React.createElement("rect", {
+    x: "30.5",
+    y: "46",
+    width: "6.5",
+    height: "5",
+    rx: "1",
+    fill: "var(--warn)"
+  }));
+  const dots = [0, 45, 90, 135, 180, 225, 270, 315].map(a => {
+    const r = a * Math.PI / 180;
+    return /*#__PURE__*/React.createElement("circle", {
+      key: a,
+      cx: 60 + 11 * Math.cos(r),
+      cy: 40 + 11 * Math.sin(r),
+      r: "2.1",
+      fill: "var(--warn)"
+    });
+  });
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("circle", {
+    cx: "60",
+    cy: "40",
+    r: "34",
+    fill: "none",
+    stroke: yokeOn ? 'var(--accent)' : 'var(--ink-soft)',
+    strokeWidth: "5",
+    opacity: base || picDim(yokeOn)
+  }), /*#__PURE__*/React.createElement("g", {
+    opacity: base || picDim(poleOn)
+  }, pole), /*#__PURE__*/React.createElement("g", {
+    opacity: base || picDim(poleOn),
+    transform: "translate(120 0) scale(-1 1)"
+  }, pole), /*#__PURE__*/React.createElement("g", {
+    opacity: base || picDim(rotorOn)
+  }, /*#__PURE__*/React.createElement("circle", _extends({
+    cx: "60",
+    cy: "40",
+    r: "15"
+  }, rotorOn ? PIC_LIT : PIC_IRON)), dots, /*#__PURE__*/React.createElement("circle", {
+    cx: "60",
+    cy: "40",
+    r: "3.5",
+    fill: "var(--ink-soft)"
+  })), gap && /*#__PURE__*/React.createElement("g", {
+    fill: "none",
+    stroke: "var(--danger)",
+    strokeWidth: "2.6",
+    strokeLinecap: "round"
+  }, /*#__PURE__*/React.createElement("path", {
+    d: "M47.36 29.39 A16.5 16.5 0 0 0 47.36 50.61"
+  }), /*#__PURE__*/React.createElement("path", {
+    d: "M72.64 29.39 A16.5 16.5 0 0 1 72.64 50.61"
+  })));
+};
+
+/* 整流子とブラシを軸の方向から見た図。hl: comm / brush */
+const CommPic = ({
+  hl
+}) => {
+  const cuts = [15, 45, 75, 105, 135, 165, 195, 225, 255, 285, 315, 345].map(a => {
+    const r = a * Math.PI / 180;
+    return /*#__PURE__*/React.createElement("line", {
+      key: a,
+      x1: 60 + 10.5 * Math.cos(r),
+      y1: 40 + 10.5 * Math.sin(r),
+      x2: 60 + 20.5 * Math.cos(r),
+      y2: 40 + 20.5 * Math.sin(r),
+      stroke: "var(--bg-sunken)",
+      strokeWidth: "1.6"
+    });
+  });
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("g", {
+    opacity: picDim(hl === 'comm')
+  }, /*#__PURE__*/React.createElement("circle", {
+    cx: "60",
+    cy: "40",
+    r: "15.5",
+    fill: "none",
+    stroke: "var(--warn)",
+    strokeWidth: "9"
+  }), cuts, /*#__PURE__*/React.createElement("circle", {
+    cx: "60",
+    cy: "40",
+    r: "5",
+    fill: "var(--ink-soft)"
+  })), /*#__PURE__*/React.createElement("g", {
+    opacity: picDim(hl === 'brush')
+  }, /*#__PURE__*/React.createElement("line", {
+    x1: "8",
+    y1: "40",
+    x2: "27",
+    y2: "40",
+    stroke: "var(--ink-soft)",
+    strokeWidth: "1.6"
+  }), /*#__PURE__*/React.createElement("line", {
+    x1: "93",
+    y1: "40",
+    x2: "112",
+    y2: "40",
+    stroke: "var(--ink-soft)",
+    strokeWidth: "1.6"
+  }), /*#__PURE__*/React.createElement("rect", {
+    x: "27",
+    y: "34",
+    width: "13",
+    height: "12",
+    rx: "1.5",
+    fill: hl === 'brush' ? 'var(--accent)' : 'var(--ink-soft)'
+  }), /*#__PURE__*/React.createElement("rect", {
+    x: "80",
+    y: "34",
+    width: "13",
+    height: "12",
+    rx: "1.5",
+    fill: hl === 'brush' ? 'var(--accent)' : 'var(--ink-soft)'
+  })));
+};
+
+/* スリップリングを軸の横から見た図（切れ目のない環が2つ。整流子との違いを見せる） */
+const SlipRingPic = () => /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("rect", {
+  x: "6",
+  y: "36",
+  width: "108",
+  height: "8",
+  fill: "var(--ink-soft)",
+  opacity: "0.35"
+}), /*#__PURE__*/React.createElement("rect", _extends({
+  x: "8",
+  y: "18",
+  width: "30",
+  height: "44",
+  rx: "3"
+}, PIC_IRON, {
+  opacity: "0.45"
+})), /*#__PURE__*/React.createElement("rect", {
+  x: "56",
+  y: "24",
+  width: "9",
+  height: "32",
+  rx: "2",
+  fill: "var(--warn)"
+}), /*#__PURE__*/React.createElement("rect", {
+  x: "82",
+  y: "24",
+  width: "9",
+  height: "32",
+  rx: "2",
+  fill: "var(--warn)"
+}), /*#__PURE__*/React.createElement("g", {
+  opacity: "0.55"
+}, /*#__PURE__*/React.createElement("line", {
+  x1: "60.5",
+  y1: "3",
+  x2: "60.5",
+  y2: "10",
+  stroke: "var(--ink-soft)",
+  strokeWidth: "1.6"
+}), /*#__PURE__*/React.createElement("line", {
+  x1: "86.5",
+  y1: "3",
+  x2: "86.5",
+  y2: "10",
+  stroke: "var(--ink-soft)",
+  strokeWidth: "1.6"
+}), /*#__PURE__*/React.createElement("rect", {
+  x: "55.5",
+  y: "10",
+  width: "10",
+  height: "13.5",
+  rx: "1.5",
+  fill: "var(--ink-soft)"
+}), /*#__PURE__*/React.createElement("rect", {
+  x: "81.5",
+  y: "10",
+  width: "10",
+  height: "13.5",
+  rx: "1.5",
+  fill: "var(--ink-soft)"
+})));
+
+/* かご形回転子（導体の棒と、両端の環） */
+const CagePic = () => {
+  const bars = [-90, -60, -30, 0, 30, 60, 90].map(a => {
+    const r = a * Math.PI / 180;
+    const dx = 9 * Math.cos(r),
+      y = 40 + 26 * Math.sin(r);
+    return /*#__PURE__*/React.createElement("line", {
+      key: a,
+      x1: 30 + dx,
+      y1: y,
+      x2: 90 + dx,
+      y2: y,
+      stroke: "var(--warn)",
+      strokeWidth: "2.6",
+      strokeLinecap: "round"
+    });
+  });
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("line", {
+    x1: "6",
+    y1: "40",
+    x2: "114",
+    y2: "40",
+    stroke: "var(--ink-soft)",
+    strokeWidth: "5",
+    opacity: "0.3"
+  }), /*#__PURE__*/React.createElement("ellipse", {
+    cx: "30",
+    cy: "40",
+    rx: "9",
+    ry: "26",
+    fill: "none",
+    stroke: "var(--accent)",
+    strokeWidth: "3.6"
+  }), bars, /*#__PURE__*/React.createElement("ellipse", {
+    cx: "90",
+    cy: "40",
+    rx: "9",
+    ry: "26",
+    fill: "none",
+    stroke: "var(--accent)",
+    strokeWidth: "3.6"
+  }));
+};
+
+/* 励磁（鉄心に巻いた巻線に電流を流すと、磁束ができる）。電流と磁束の向きは描かない。
+   電源は極性の無い丸で描く（励磁は直流に限らない。変圧器・誘導機の励磁は交流） */
+const ExcitePic = () => /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("g", {
+  fill: "none",
+  stroke: "var(--accent)",
+  strokeWidth: "1.6",
+  strokeDasharray: "4 3"
+}, /*#__PURE__*/React.createElement("path", {
+  d: "M86 34 C104 8, 16 8, 34 34"
+}), /*#__PURE__*/React.createElement("path", {
+  d: "M88 38 C118 -6, 2 -6, 32 38"
+})), /*#__PURE__*/React.createElement("rect", _extends({
+  x: "34",
+  y: "30",
+  width: "52",
+  height: "20",
+  rx: "2"
+}, PIC_IRON)), [44, 50.4, 56.8, 63.2, 69.6, 76].map(x => /*#__PURE__*/React.createElement("line", {
+  key: x,
+  x1: x,
+  y1: "27",
+  x2: x,
+  y2: "53",
+  stroke: "var(--warn)",
+  strokeWidth: "3.2",
+  strokeLinecap: "round"
+})), /*#__PURE__*/React.createElement("g", {
+  fill: "none",
+  stroke: "var(--ink-soft)",
+  strokeWidth: "1.6"
+}, /*#__PURE__*/React.createElement("path", {
+  d: "M44 53 V68 H54"
+}), /*#__PURE__*/React.createElement("path", {
+  d: "M76 53 V68 H66"
+}), /*#__PURE__*/React.createElement("circle", {
+  cx: "60",
+  cy: "68",
+  r: "6",
+  fill: "var(--bg)"
+})));
+
+/* 力行と回生。同じ並び（電源・機械・負荷）で、矢印の向きだけが逆になる。dir: power / regen */
+const FlowPic = ({
+  dir
+}) => {
+  const fwd = dir === 'power';
+  const arrow = (x1, x2) => {
+    const tip = fwd ? x2 : x1,
+      tail = fwd ? x1 : x2,
+      s = fwd ? -1 : 1;
+    return /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("line", {
+      x1: tail,
+      y1: "42",
+      x2: tip + s * 4,
+      y2: "42",
+      stroke: "var(--accent)",
+      strokeWidth: "2.4"
+    }), /*#__PURE__*/React.createElement("polygon", {
+      points: `${tip},42 ${tip + s * 6},38 ${tip + s * 6},46`,
+      fill: "var(--accent)"
+    }));
+  };
+  const t = {
+    fontSize: 12,
+    textAnchor: 'middle',
+    fill: 'var(--ink)',
+    fontFamily: 'var(--font-sans)'
+  };
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("rect", _extends({
+    x: "3",
+    y: "30",
+    width: "28",
+    height: "24",
+    rx: "3"
+  }, PIC_IRON)), /*#__PURE__*/React.createElement("text", _extends({
+    x: "17",
+    y: "46.5"
+  }, t), "電源"), arrow(33, 46), /*#__PURE__*/React.createElement("text", _extends({
+    x: "39.5",
+    y: "24"
+  }, t), "電力"), /*#__PURE__*/React.createElement("circle", _extends({
+    cx: "60",
+    cy: "42",
+    r: "12"
+  }, PIC_LIT)), /*#__PURE__*/React.createElement("text", _extends({
+    x: "60",
+    y: "46.5"
+  }, t, {
+    fontWeight: "700"
+  }), fwd ? 'M' : 'G'), arrow(74, 87), /*#__PURE__*/React.createElement("text", _extends({
+    x: "80.5",
+    y: "24"
+  }, t), "動力"), /*#__PURE__*/React.createElement("rect", _extends({
+    x: "89",
+    y: "30",
+    width: "28",
+    height: "24",
+    rx: "3"
+  }, PIC_IRON)), /*#__PURE__*/React.createElement("text", _extends({
+    x: "103",
+    y: "46.5"
+  }, t), "負荷"));
+};
+const TERM_PICS = {
+  'dc-stator': {
+    cap: '直流機の断面。色の付いた外側が固定子（誘導機・同期機では、ここに三相巻線を納める）',
+    el: () => /*#__PURE__*/React.createElement(MachinePic, {
+      hl: "stator"
+    })
+  },
+  'dc-rotor': {
+    cap: '直流機の断面。色の付いた内側が回転子',
+    el: () => /*#__PURE__*/React.createElement(MachinePic, {
+      hl: "rotor"
+    })
+  },
+  'dc-armature': {
+    cap: '直流機の断面。色の付いた内側が電機子（丸い粒は巻線の断面）。同期機では逆で、外側が電機子',
+    el: () => /*#__PURE__*/React.createElement(MachinePic, {
+      hl: "armature"
+    })
+  },
+  'dc-field': {
+    cap: '直流機の断面。色の付いた磁極と巻線が界磁。同期機では逆で、内側が界磁',
+    el: () => /*#__PURE__*/React.createElement(MachinePic, {
+      hl: "field"
+    })
+  },
+  'dc-gap': {
+    cap: '直流機の断面。磁極と回転子の間の太い線の所が空隙',
+    el: () => /*#__PURE__*/React.createElement(MachinePic, {
+      hl: "gap"
+    })
+  },
+  'commutator': {
+    cap: '軸の方向から見た図。切れ目で分かれた環が整流子（1片ずつが整流子片）',
+    el: () => /*#__PURE__*/React.createElement(CommPic, {
+      hl: "comm"
+    })
+  },
+  'brush': {
+    cap: '軸の方向から見た図。左右の四角がブラシ',
+    el: () => /*#__PURE__*/React.createElement(CommPic, {
+      hl: "brush"
+    })
+  },
+  'slip-ring': {
+    cap: '軸の横から見た図。軸にはまった切れ目のない環がスリップリング（図は2個の例。巻線形誘導電動機は3個）',
+    el: () => /*#__PURE__*/React.createElement(SlipRingPic, null)
+  },
+  'cage': {
+    cap: '横に並ぶ棒が導体、両端の環が端絡環',
+    el: () => /*#__PURE__*/React.createElement(CagePic, null)
+  },
+  'excite': {
+    cap: '鉄心に巻いた巻線に電流を流す（下の丸は電源）。点線が磁束',
+    el: () => /*#__PURE__*/React.createElement(ExcitePic, null)
+  },
+  'flow-power': {
+    cap: '電力を受けて動力を出す（M は電動機）',
+    el: () => /*#__PURE__*/React.createElement(FlowPic, {
+      dir: "power"
+    })
+  },
+  'flow-regen': {
+    cap: '動力を受けて電力を電源へ返す（G は発電機としての働き）',
+    el: () => /*#__PURE__*/React.createElement(FlowPic, {
+      dir: "regen"
+    })
+  }
+};
+
+/* 図が実際にあるか。'constructor' のような Object の既定の名前を拾わないよう、自前のキーだけを見る */
+const hasTermPic = name => typeof name === 'string' && Object.prototype.hasOwnProperty.call(TERM_PICS, name);
+const TermPic = ({
+  name,
+  cap = true
+}) => {
+  if (!hasTermPic(name)) return null;
+  const p = TERM_PICS[name];
+  return /*#__PURE__*/React.createElement("span", {
+    className: "term-pic"
+  }, /*#__PURE__*/React.createElement("svg", {
+    viewBox: "0 0 120 80",
+    role: "img",
+    "aria-label": p.cap
+  }, p.el()), cap && /*#__PURE__*/React.createElement("span", {
+    className: "term-pic-cap"
+  }, "図: ", p.cap));
+};
+
 /* 本文中の用語。マウスを載せる（スマホはタップ）と、用語集の定義を吹き出しで出す。
    定義の正本は WIKI_DATA.glossary の1か所だけで、ページ側には定義を書かない。
    用語集に無い k を渡したときは、ただの文字として出す（表示を壊さない）。 */
@@ -7458,12 +7955,18 @@ const Term = ({
     const r = ref.current.getBoundingClientRect();
     const w = Math.min(300, window.innerWidth - 24);
     const left = Math.max(12, Math.min(r.left, window.innerWidth - w - 12));
-    const below = r.bottom + 8 + 160 < window.innerHeight;
+    /* 図・ひとことの付く語は吹き出しが高い（実測で最大 300px 前後）。下に 340px 空いていれば下、
+       なければ広い側に出し、その側の空きを高さの上限にして中をスクロールさせる（画面の外へ切れない） */
+    const rich = !!(g && (g.gist || hasTermPic(g.pic)));
+    const roomBelow = window.innerHeight - r.bottom - 14,
+      roomAbove = r.top - 14;
+    const below = rich ? roomBelow >= 340 || roomBelow >= roomAbove : r.bottom + 8 + 160 < window.innerHeight;
     setPos({
       left,
       width: w,
       top: below ? r.bottom + 6 : null,
-      bottom: below ? null : window.innerHeight - r.top + 6
+      bottom: below ? null : window.innerHeight - r.top + 6,
+      maxHeight: rich ? Math.max(120, below ? roomBelow : roomAbove) : null
     });
   };
   const hide = () => {
@@ -7541,11 +8044,22 @@ const Term = ({
       left: pos.left,
       width: pos.width,
       top: pos.top == null ? 'auto' : pos.top,
-      bottom: pos.bottom == null ? 'auto' : pos.bottom
+      bottom: pos.bottom == null ? 'auto' : pos.bottom,
+      ...(pos.maxHeight ? {
+        maxHeight: pos.maxHeight,
+        overflowY: 'auto'
+      } : {})
     }
   }, /*#__PURE__*/React.createElement("span", {
     className: "term-pop-head"
-  }, g.term), short, short !== g.def && /*#__PURE__*/React.createElement("a", {
+  }, g.term), hasTermPic(g.pic) && /*#__PURE__*/React.createElement(TermPic, {
+    name: g.pic,
+    cap: false
+  }), g.gist && /*#__PURE__*/React.createElement("span", {
+    className: "term-pop-gist"
+  }, g.gist), short, hasTermPic(g.pic) && /*#__PURE__*/React.createElement("span", {
+    className: "term-pop-cap"
+  }, "図: ", TERM_PICS[g.pic].cap), short !== g.def && /*#__PURE__*/React.createElement("a", {
     className: "term-pop-more",
     href: '#glossary/' + encodeURIComponent('gl-' + g.term)
   }, "続きを用語集で読む →")));
@@ -9051,6 +9565,9 @@ Object.assign(window, {
   LayerCountNote
 });
 Object.assign(window, {
+  TermPic,
+  TERM_PICS,
+  hasTermPic,
   Eq,
   PageHeader,
   Crumbs,
@@ -58212,7 +58729,7 @@ const GlossaryPage = ({
 }) => {
   const [filter, setFilter] = useState("all");
   const [highlight, setHighlight] = useState(null);
-  const letters = ["all", "あ", "か", "さ", "た", "な", "は", "ま", "や", "ら", "わ"];
+  const letters = ["all", "あ", "か", "さ", "た", "な", "は", "ま", "や", "ら", "わ", "pic"];
   // 検索結果から選択された用語（focus）へ着地して一時ハイライトする。
   // 行フィルタで対象が非表示のことがあるため、まず ALL に戻す。
   // 描画完了を待つため要素が現れるまで短間隔でリトライ（最大2秒・fail-open）。
@@ -58240,7 +58757,7 @@ const GlossaryPage = ({
     };
   }, [focus]);
   const groups = useMemo(() => {
-    const filtered = filter === "all" ? data.glossary : data.glossary.filter(g => g.letter === filter);
+    const filtered = filter === "all" ? data.glossary : filter === "pic" ? data.glossary.filter(g => hasTermPic(g.pic)) : data.glossary.filter(g => g.letter === filter);
     const byLetter = {};
     filtered.forEach(g => {
       (byLetter[g.letter] = byLetter[g.letter] || []).push(g);
@@ -58260,7 +58777,7 @@ const GlossaryPage = ({
   }), /*#__PURE__*/React.createElement(PageHeader, {
     eyebrow: "APPENDIX B  GLOSSARY & INDEX",
     title: "用語集・索引",
-    deck: "本Wikiに登場する重要用語を五十音順に掲載。"
+    deck: "本Wikiに登場する重要用語を五十音順に掲載。形のある部品と運転の語には、図と「ひとことで」を付けている。"
   }), /*#__PURE__*/React.createElement("div", {
     className: "content"
   }, /*#__PURE__*/React.createElement("div", {
@@ -58269,7 +58786,7 @@ const GlossaryPage = ({
     key: l,
     className: filter === l ? "active" : "",
     onClick: () => setFilter(l)
-  }, l === "all" ? "ALL" : l))), Object.keys(groups).sort().map(letter => /*#__PURE__*/React.createElement("div", {
+  }, l === "all" ? "ALL" : l === "pic" ? "図あり" : l))), Object.keys(groups).sort().map(letter => /*#__PURE__*/React.createElement("div", {
     key: letter,
     className: "glossary-section"
   }, /*#__PURE__*/React.createElement("h3", null, letter), groups[letter].map((g, i) => /*#__PURE__*/React.createElement("div", {
@@ -58283,9 +58800,15 @@ const GlossaryPage = ({
     className: "glossary-term"
   }, g.term), /*#__PURE__*/React.createElement("div", {
     className: "glossary-reading"
-  }, g.reading)), /*#__PURE__*/React.createElement("div", {
+  }, g.reading), hasTermPic(g.pic) && /*#__PURE__*/React.createElement(TermPic, {
+    name: g.pic
+  })), /*#__PURE__*/React.createElement("div", {
     className: "glossary-def"
-  }, g.def))))), Object.keys(groups).length === 0 && /*#__PURE__*/React.createElement("p", {
+  }, g.gist && /*#__PURE__*/React.createElement("div", {
+    className: "glossary-gist"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "glossary-gist-label"
+  }, "ひとことで："), g.gist), g.def))))), Object.keys(groups).length === 0 && /*#__PURE__*/React.createElement("p", {
     style: {
       color: 'var(--ink-mute)',
       textAlign: 'center',
@@ -60991,7 +61514,7 @@ function buildSearchIndex(data) {
       id: "glossary",
       anchor: "gl-" + g.term,
       context: g.def.slice(0, 40) + "…",
-      terms: `${g.term} ${g.reading} ${g.def}`
+      terms: `${g.term} ${g.reading} ${g.gist || ''} ${g.def}`
     });
   });
   return items;
