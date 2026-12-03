@@ -62,6 +62,37 @@ a:focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:2p
 
 /* ヒーロー＝盤面 */
 .panel{background:var(--panel);border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+/* 日替わりの背景: 4種（雲・粒・波・点の格子）を日付で切り替える。飾りで、情報は運ばない。
+   色は --plate と --page だけを使う。どちらも文字を載せている地の色なので、盤面より読みにくくはならない。 */
+.panel{position:relative;overflow:hidden;isolation:isolate}
+.daybg{position:absolute;inset:0;z-index:-1;pointer-events:none;--bgtone:var(--plate)}
+:root[data-theme="dark"] .daybg{--bgtone:var(--page)}
+.daybg i{position:absolute;display:none}
+@keyframes daybg-drift{from{transform:translate(0,0) scale(1)}to{transform:translate(var(--dx),var(--dy)) scale(1.2)}}
+@keyframes daybg-rise{from{transform:translateY(105%)}to{transform:translateY(-105%)}}
+@keyframes daybg-slide{to{transform:translateX(-50%)}}
+@keyframes daybg-ripple{to{--daybg-r:115%}}
+@property --daybg-r{syntax:"<percentage>";inherits:false;initial-value:0%}
+/* 0: 雲（流体グラデーション） */
+[data-daybg="0"] .daybg i:nth-child(-n+3){display:block;width:min(56%,620px);aspect-ratio:1;border-radius:50%;background:var(--bgtone);filter:blur(48px);animation:daybg-drift 19s ease-in-out infinite alternate}
+[data-daybg="0"] .daybg i:nth-child(1){left:-12%;top:-18%;--dx:38%;--dy:22%}
+[data-daybg="0"] .daybg i:nth-child(2){left:52%;top:8%;--dx:-34%;--dy:-16%;animation-duration:24s}
+[data-daybg="0"] .daybg i:nth-child(3){left:18%;top:48%;--dx:26%;--dy:-30%;animation-duration:28s}
+/* 1: 粒（パーティクル）。縦いっぱいの列を上へ送り、粒は列の中の --p の高さに置く */
+[data-daybg="1"] .daybg i{display:block;top:0;bottom:0;left:var(--l);width:var(--z);animation:daybg-rise var(--d) linear var(--t) infinite}
+[data-daybg="1"] .daybg i::before{content:"";position:absolute;top:var(--p);left:0;width:var(--z);height:var(--z);border-radius:50%;background:var(--bgtone)}
+/* 2: 波。盤面の上端から下がる。色は地（--page）なので、ヘッダーの下の縁が波打って見える */
+[data-daybg="2"] .daybg i:nth-child(-n+3){display:block;left:0;top:0;width:200%;background:var(--page);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 40' preserveAspectRatio='none'%3E%3Cpath d='M0 20Q50 40 100 20T200 20V0H0Z'/%3E%3C/svg%3E") repeat-x 0 0/50% 100%;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 40' preserveAspectRatio='none'%3E%3Cpath d='M0 20Q50 40 100 20T200 20V0H0Z'/%3E%3C/svg%3E") repeat-x 0 0/50% 100%;animation:daybg-slide 26s linear infinite}
+[data-daybg="2"] .daybg i:nth-child(1){height:130px;opacity:.4}
+[data-daybg="2"] .daybg i:nth-child(2){height:90px;opacity:.6;animation-duration:18s}
+[data-daybg="2"] .daybg i:nth-child(3){height:52px;animation-duration:12s}
+/* 3: 点の格子。2枚目は大きい点で、中心から広がる輪の中だけ見せる */
+[data-daybg="3"] .daybg i:nth-child(-n+2){display:block;inset:0;background-size:20px 20px;background-position:center top}
+[data-daybg="3"] .daybg i:nth-child(1){background-image:radial-gradient(var(--bgtone) 1.6px,transparent 2.1px)}
+[data-daybg="3"] .daybg i:nth-child(2){background-image:radial-gradient(var(--bgtone) 3px,transparent 3.5px);
+  -webkit-mask-image:radial-gradient(circle at 50% 40%,transparent calc(var(--daybg-r) - 14%),#000 var(--daybg-r),transparent calc(var(--daybg-r) + 3%));
+  mask-image:radial-gradient(circle at 50% 40%,transparent calc(var(--daybg-r) - 14%),#000 var(--daybg-r),transparent calc(var(--daybg-r) + 3%));
+  animation:daybg-ripple 5s ease-out infinite}
 .hero{padding-top:56px;padding-bottom:40px}
 .hero h1{
   margin:0;font-weight:700;letter-spacing:-.02em;line-height:1.25;
@@ -184,6 +215,7 @@ a:focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:2p
 @media (prefers-reduced-motion:reduce){
   .btn{transition:none}
   .sld::after{animation:none}
+  .daybg i{animation:none !important}
 }
 </style>
 <script>
@@ -194,6 +226,9 @@ a:focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:2p
     t=(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches)?"midnight":"paper";
   }
   document.documentElement.setAttribute("data-theme",t==="midnight"?"dark":"light");
+  /* 背景の種類は、端末の日付で 0〜3 を順に回す */
+  var d=new Date();
+  document.documentElement.setAttribute("data-daybg",String(Math.floor((d.getTime()-d.getTimezoneOffset()*60000)/86400000)%4));
 })();
 </script>
 </head>
@@ -206,6 +241,7 @@ a:focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:2p
 
 <main>
 <section class="panel" aria-labelledby="hero-title">
+  <div class="daybg" aria-hidden="true"><i style="--l:5%;--z:7px;--d:14s;--t:-0s;--p:9%"></i><i style="--l:66%;--z:12px;--d:21s;--t:-11s;--p:46%"></i><i style="--l:30%;--z:9px;--d:17s;--t:-2s;--p:83%"></i><i style="--l:91%;--z:14px;--d:24s;--t:-13s;--p:28%"></i><i style="--l:55%;--z:11px;--d:20s;--t:-4s;--p:65%"></i><i style="--l:19%;--z:8px;--d:16s;--t:-15s;--p:10%"></i><i style="--l:80%;--z:13px;--d:23s;--t:-6s;--p:47%"></i><i style="--l:44%;--z:10px;--d:19s;--t:-17s;--p:84%"></i><i style="--l:8%;--z:7px;--d:15s;--t:-8s;--p:29%"></i><i style="--l:69%;--z:12px;--d:22s;--t:-19s;--p:66%"></i><i style="--l:33%;--z:9px;--d:18s;--t:-10s;--p:11%"></i><i style="--l:94%;--z:14px;--d:14s;--t:-1s;--p:48%"></i><i style="--l:58%;--z:11px;--d:21s;--t:-12s;--p:85%"></i><i style="--l:22%;--z:8px;--d:17s;--t:-3s;--p:30%"></i><i style="--l:83%;--z:13px;--d:24s;--t:-14s;--p:67%"></i><i style="--l:47%;--z:10px;--d:20s;--t:-5s;--p:12%"></i><i style="--l:11%;--z:7px;--d:16s;--t:-16s;--p:49%"></i><i style="--l:72%;--z:12px;--d:23s;--t:-7s;--p:86%"></i></div>
   <div class="wrap hero">
     <h1 id="hero-title">暗記ではなく、<wbr>因果で解く<wbr>電験三種。</h1>
     <p class="hero__lead">第三種電気主任技術者試験のための学習Wikiです。試験科目は理論・電力・機械・法規の4つです。このWikiは2026年度下期に、理論・電力・機械の3科目に重点を置いています。下の図は、発電所から需要家までの電気の通り道と、各設備を主に学ぶ科目です。</p>
