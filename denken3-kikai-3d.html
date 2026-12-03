@@ -4965,7 +4965,11 @@ function loop(now){
   }
   requestAnimationFrame(loop);
 }
-const initial = location.hash.replace('#','');
-select(MACHINES[initial] ? initial : null);
+/* URL の # から単元を引く。MACHINES[h] で引くと #constructor・#toString が Object.prototype に当たって真になり、起動時に落ちる（2026-12-03 実測: pageerror 1 件） */
+function hashId(){ const h = location.hash.replace('#',''); return Object.prototype.hasOwnProperty.call(MACHINES, h) ? h : null; }
+/* 開いたまま # だけが変わったとき（Wiki からの直リンク・URL の手入力・戻る／進む）も、その単元へ切り替える。
+   同じ単元なら描き直さない（操作帯で動かした値を消さない） */
+addEventListener('hashchange', ()=>{ const id = hashId(); if (id !== state.current) select(id); });
+select(hashId());
 requestAnimationFrame(loop);
 </script>
