@@ -3725,6 +3725,10 @@ const Callout = ({
     }
   };
   const c = config[variant] || config.info;
+  // 見出しの先頭にも記号があると「⚠⏱️ 本番で…」「📝📘 … とは」のように記号が2つ並ぶ。
+  // そのときは見出し側の記号（書き手が選んだ ⏱️・📘・🧐 など）を残し、種類の記号（上の icon）は出さない。
+  // 丸数字（①〜）は本文の番号なので記号に数えない。
+  const titleHasIcon = typeof title === "string" && /^(?:[\u2300-\u23FF\u25B6\u2600-\u27BF\u2B00-\u2BFF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|\uD83E[\uDC00-\uDFFF])/.test(title);
   return /*#__PURE__*/React.createElement("aside", {
     style: {
       background: c.bg,
@@ -3743,7 +3747,7 @@ const Callout = ({
       alignItems: "center",
       gap: "6px"
     }
-  }, /*#__PURE__*/React.createElement("span", null, c.icon), /*#__PURE__*/React.createElement("span", null, renderSubSup(title))), !title && /*#__PURE__*/React.createElement("span", {
+  }, !titleHasIcon && /*#__PURE__*/React.createElement("span", null, c.icon), /*#__PURE__*/React.createElement("span", null, renderSubSup(title))), !title && /*#__PURE__*/React.createElement("span", {
     style: {
       fontSize: "15px",
       marginRight: "6px"
@@ -5121,7 +5125,7 @@ const TrapBlock = ({
     alignItems: "center",
     gap: "5px"
   }
-}, /*#__PURE__*/React.createElement("span", null, "✅"), /*#__PURE__*/React.createElement("span", null, "正解の原則")), /*#__PURE__*/React.createElement("div", {
+}, /*#__PURE__*/React.createElement("span", null, "正解の原則")), /*#__PURE__*/React.createElement("div", {
   style: {
     color: "var(--ink)",
     lineHeight: "1.7",
@@ -5143,7 +5147,7 @@ const TrapBlock = ({
     alignItems: "center",
     gap: "5px"
   }
-}, /*#__PURE__*/React.createElement("span", null, "⚠"), /*#__PURE__*/React.createElement("span", null, "よくある誤解")), /*#__PURE__*/React.createElement("div", {
+}, /*#__PURE__*/React.createElement("span", null, "よくある誤解")), /*#__PURE__*/React.createElement("div", {
   style: {
     color: "var(--ink)",
     lineHeight: "1.6",
@@ -5166,7 +5170,7 @@ const TrapBlock = ({
     alignItems: "center",
     gap: "5px"
   }
-}, /*#__PURE__*/React.createElement("span", null, "🔍"), /*#__PURE__*/React.createElement("span", null, "判別ステップ")), /*#__PURE__*/React.createElement("ol", {
+}, /*#__PURE__*/React.createElement("span", null, "判別ステップ")), /*#__PURE__*/React.createElement("ol", {
   style: {
     margin: 0,
     paddingLeft: "1.4em",
@@ -42336,7 +42340,6 @@ const MagneticCircuitExplainTab = ({
 }), /*#__PURE__*/React.createElement(TrapBlock, {
   correct: "磁束 Φ は断面全体を貫く総量、磁束密度 B は単位面積あたり。Φ = B·A の関係で、断面積 A が変わると同じ Φ でも B が変わる。",
   trap: "Φ と B を混同し、断面積 A を掛け忘れる（Φ をそのまま B として扱う）。",
-  cite: "（よくある勘違いTOP3 より）",
   steps: ["設問が Φ（総量）と B（密度）どちらを求めているか確認する", "Φ から B なら B=Φ/A、B から Φ なら Φ=B·A", "断面積 A の単位（cm²→m²）を換算したか確認する"]
 }), /*#__PURE__*/React.createElement("h2", {
   id: "practical"
@@ -53950,7 +53953,7 @@ const SectionCheck = ({
       fontWeight: 600,
       color: 'var(--ink-soft)'
     }
-  }, "📊 このセクションの理解度:"), buttons.map(b => /*#__PURE__*/React.createElement("button", {
+  }, "このセクションの理解度:"), buttons.map(b => /*#__PURE__*/React.createElement("button", {
     key: b.mark,
     onClick: e => {
       if (b.mark !== status && (b.mark === '△' || b.mark === '×')) noteFlyOff(e.currentTarget);
@@ -55006,7 +55009,7 @@ const ExamAnswer = ({
         fontWeight: 700,
         fontFamily: 'inherit'
       }
-    }, "📝 まず自分で解答 → 👁 正解・解説を見る"), /*#__PURE__*/React.createElement("button", {
+    }, "まず自分で解答 → 正解・解説を見る"), /*#__PURE__*/React.createElement("button", {
       type: "button",
       onClick: () => {
         _setRironExamRevealOpen(true);
@@ -72044,7 +72047,6 @@ const BridgeCircuitExplainTab = ({
 }), /*#__PURE__*/React.createElement(TrapBlock, {
   correct: "平衡で電流がゼロになるのは検流計（橋絡辺）だけ。4辺には電流が流れており、電源から電流が供給されている。",
   trap: "「平衡＝回路全体の電流がゼロ」と誤解し、各辺の電流まで0として計算する。",
-  cite: "bridge.md よくある勘違いTOP3-②（出典: 旧wiki監修）",
   steps: ["検流計（橋絡辺）と4辺の役割を区別する", "平衡時は橋絡辺の両端が同電位 → 橋絡辺の電流のみ0", "4辺は単純な直並列として電流が流れていることを確認する"]
 }), /*#__PURE__*/React.createElement(TrapBlock, {
   correct: "不平衡（R₁R₄≠R₂R₃）では平衡条件は使えない。検流計電流はテブナンの定理で Ig=Vth/(Rth+Rg)。",
