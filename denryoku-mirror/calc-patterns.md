@@ -6,8 +6,6 @@
 
 ホーム›頻出計算パターン集
 
-✓ 移行済
-
 R1 · FREQUENT CALC PATTERNS
 
 # 頻出計算パターン集

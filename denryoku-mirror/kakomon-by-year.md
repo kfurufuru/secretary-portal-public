@@ -6,8 +6,6 @@
 
 ホーム›年度別一覧
 
-✓ 移行済
-
 K1 · PAST EXAMS BY YEAR
 
 # 年度別一覧

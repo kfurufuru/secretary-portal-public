@@ -6,8 +6,6 @@
 
 ホーム›分野別一覧
 
-✓ 移行済
-
 K2 · PAST EXAMS BY FIELD
 
 # 分野別一覧
