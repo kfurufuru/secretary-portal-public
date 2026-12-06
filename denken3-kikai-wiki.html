@@ -1783,7 +1783,23 @@ table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--b
       });
     })();
   </script>
-  <div id="root"></div>
+  <div id="root"><div class="boot-msg" role="status" style="max-width:640px;margin:48px auto;padding:0 20px">読み込み中…</div></div>
+<script>
+  /* 本体（React）を CDN から読めないと、何も出ない白い画面になる。
+     load の時点で React が無い、または 8 秒たっても描画されないときは、理由と再読み込みのボタンを出す。 */
+  window.addEventListener('load', function () {
+    function fail(what) {
+      var r = document.getElementById('root');
+      if (!r || !r.querySelector('.boot-msg')) return;
+      r.innerHTML = '<div role="alert" style="max-width:640px;margin:48px auto;padding:0 20px;line-height:1.8">'
+        + '<p><strong>本文を表示できませんでした。</strong>' + what + '</p>'
+        + '<p>通信状態を確かめてから、再読み込みしてください。</p>'
+        + '<button type="button" onclick="location.reload()" style="min-height:44px;padding:0 18px;font-size:15px">再読み込み</button></div>';
+    }
+    if (!window.React || !window.ReactDOM) { fail('表示の部品（React）をインターネットから読み込めませんでした。'); return; }
+    setTimeout(function () { fail('ページの組み立てが終わりませんでした。'); }, 8000);
+  });
+</script>
   <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z" crossorigin="anonymous"></script>
   <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1" crossorigin="anonymous"></script>
   <script>
@@ -7379,8 +7395,28 @@ const Eq = ({
       return true;
     };
     if (draw()) return undefined;
-    const timer = setInterval(() => {
-      if (draw()) clearInterval(timer);
+    // 3 秒待っても KaTeX が来ない（CDN に届かない）ときは、空欄のままにせず TeX の原文を出す。
+    // 以後は 1 秒おきに待ち、来たら描き直す（50ms おきのまま数百個が回り続けると重い）。
+    // 経過は時計で測る（数百個のタイマーが同時に回ると 50ms 刻みが遅れ、回数で数えると 3 秒を過ぎる）。
+    const start = Date.now();
+    let timer = setInterval(() => {
+      if (draw()) {
+        clearInterval(timer);
+        return;
+      }
+      if (Date.now() - start < 3000 || !ref.current) return;
+      clearInterval(timer);
+      ref.current.textContent = tex;
+      ref.current.style.fontFamily = 'ui-monospace, Consolas, monospace';
+      ref.current.title = '数式の表示部品（KaTeX）を読み込めなかったので、式を TeX の原文で出している';
+      timer = setInterval(() => {
+        if (!draw()) return;
+        clearInterval(timer);
+        if (ref.current) {
+          ref.current.style.fontFamily = '';
+          ref.current.removeAttribute('title');
+        }
+      }, 1000);
     }, 50);
     return () => {
       cancelled = true;
@@ -15535,7 +15571,7 @@ const InductionMachineLayers = () => {
   }), "（負荷トルクが一定なら T は変わらず、s が約 ", /*#__PURE__*/React.createElement(Eq, {
     tex: "1/V^2",
     inline: true
-  }), " 倍に動く）", /*#__PURE__*/React.createElement("br", null), "比例推移：", /*#__PURE__*/React.createElement(Eq, {
+  }), " 倍に動く）", /*#__PURE__*/React.createElement("br", null), "比例推移（電源の電圧・周波数と r₂ 以外の定数が一定のとき）：", /*#__PURE__*/React.createElement(Eq, {
     tex: "r_2/s",
     inline: true
   }), " が同じなら同じトルク・同じ一次電流。最大トルクの大きさは変わらず、それを出す滑りが r₂ に比例して動く。二次銅損 ", /*#__PURE__*/React.createElement(Eq, {
@@ -17841,7 +17877,11 @@ const InductionMachinePage = ({
   className: "marker"
 }, "二次抵抗を k 倍にすると、同一トルクを生じる滑りも k 倍"), " になる。これを比例推移という。トルクが ", /*#__PURE__*/React.createElement(Eq, {
   tex: "r_2'/s"
-}), " の形でしか二次抵抗を含まないので、性質そのものはかご形でも同じである。ただし", /*#__PURE__*/React.createElement("strong", null, "外部抵抗をつないで二次抵抗を変えられるのは", /*#__PURE__*/React.createElement(Term, null, "巻線形"), "だけ"), "なので、比例推移を運転で利用するのは巻線形である。停動滑り ", /*#__PURE__*/React.createElement(Eq, {
+}), " の形でしか二次抵抗を含まないので、性質そのものはかご形でも同じである。", /*#__PURE__*/React.createElement("strong", null, "前提は、電源の電圧と周波数が同じで、二次抵抗以外の定数（", /*#__PURE__*/React.createElement(Eq, {
+  tex: "r_1, x_1, x_2'"
+}), "・励磁回路）が変わらないこと。"), "言えるのは同じトルク曲線の上の「対応する点」どうしの関係で、k 倍した滑りが 1 を超えれば、その点は電動機の運転範囲（", /*#__PURE__*/React.createElement(Eq, {
+  tex: "0 \\lt s \\le 1"
+}), "）の外になる（下の②）。ただし", /*#__PURE__*/React.createElement("strong", null, "外部抵抗をつないで二次抵抗を変えられるのは", /*#__PURE__*/React.createElement(Term, null, "巻線形"), "だけ"), "なので、比例推移を運転で利用するのは巻線形である。停動滑り ", /*#__PURE__*/React.createElement(Eq, {
   tex: "s_m"
 }), " も k 倍になるため、二次抵抗を増やせば ", /*#__PURE__*/React.createElement("span", {
   className: "marker"
@@ -19036,7 +19076,9 @@ const InductionMachinePage = ({
   tex: "r_2'"
 }), " を引き忘れると、合計抵抗を答えてしまう。"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "効率は比例推移しない。"), "同じトルクを 3.3 倍の滑りで出しているので、二次銅損 ", /*#__PURE__*/React.createElement(Eq, {
   tex: "P_{c2}=sP_2"
-}), " も 3.3 倍になり、機械出力の割合は 97.0 % から 90.0 % へ落ちる。", /*#__PURE__*/React.createElement("span", {
+}), " も 3.3 倍になり、機械的出力 ", /*#__PURE__*/React.createElement(Eq, {
+  tex: "P_m"
+}), " の割合は 97.0 % から 90.0 % へ落ちる。", /*#__PURE__*/React.createElement("span", {
   className: "marker"
 }, "速度を下げた分がそのまま抵抗の熱になる"), "方式であり、これが二次抵抗制御が効率で V/f 制御に劣る理由である（セクション5）。"))), /*#__PURE__*/React.createElement(Box, {
   kind: "example",
@@ -19395,7 +19437,9 @@ const InductionMachinePage = ({
   tex: "1/3"
 }), " を即答できれば 1 問確保"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement(Term, null, "等価回路"), "は「", /*#__PURE__*/React.createElement(Eq, {
   tex: "r_2'/s"
-}), " を分割して機械出力を可視化」の発想を持つ"))), /*#__PURE__*/React.createElement("h2", {
+}), " を分割して機械的出力 ", /*#__PURE__*/React.createElement(Eq, {
+  tex: "P_m"
+}), " を可視化」の発想を持つ"))), /*#__PURE__*/React.createElement("h2", {
   id: "related"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -19432,7 +19476,7 @@ const InductionMachinePage = ({
 }, /*#__PURE__*/React.createElement(QuickReview, {
   pageId: "induction-machine",
   pageTitle: "1.2 三相誘導電動機"
-}, /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "同期速度 N_s の式は？（4極・50Hz では？）"), "N", /*#__PURE__*/React.createElement("sub", null, "s"), " = 120f/p（120×50/4 = ", /*#__PURE__*/React.createElement("strong", null, "1500 min⁻¹"), "）"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "滑り s の定義は？"), "s = (N_s − N) / N_s（電動機域は 0 < s < 1）"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "回転子（二次）周波数 f₂ は？"), "f₂ = s · f₁（", /*#__PURE__*/React.createElement(Term, null, "滑り"), "×一次周波数）"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "二次入力 P₂ の電力配分比は？"), "P₂ : P", /*#__PURE__*/React.createElement("sub", null, "c2"), " : P", /*#__PURE__*/React.createElement("sub", null, "m"), " = ", /*#__PURE__*/React.createElement("strong", null, "1 : s : (1−s)"), "（二次", /*#__PURE__*/React.createElement(Term, null, "銅損"), "は s 倍、機械出力は (1−s) 倍）"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "Y-Δ 始動で始動電流・トルクは全電圧始動の何倍？"), /*#__PURE__*/React.createElement("strong", null, "1/3"), "（電源側の線電流・始動トルクともに 1/3。巻線の電流なら 1/√3）"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "「二次抵抗を k 倍にすると同一トルクの滑りも k 倍」と「トルクは滑りに比例」— 厳密なのはどちら？"), /*#__PURE__*/React.createElement("strong", null, "前者（", /*#__PURE__*/React.createElement(Term, null, "比例推移"), "）だけが厳密"), "。厳密式は ", /*#__PURE__*/React.createElement(Eq, {
+}, /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "同期速度 N_s の式は？（4極・50Hz では？）"), "N", /*#__PURE__*/React.createElement("sub", null, "s"), " = 120f/p（120×50/4 = ", /*#__PURE__*/React.createElement("strong", null, "1500 min⁻¹"), "）"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "滑り s の定義は？"), "s = (N_s − N) / N_s（電動機域は 0 < s < 1）"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "回転子（二次）周波数 f₂ は？"), "f₂ = s · f₁（", /*#__PURE__*/React.createElement(Term, null, "滑り"), "×一次周波数）"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "二次入力 P₂ の電力配分比は？"), "P₂ : P", /*#__PURE__*/React.createElement("sub", null, "c2"), " : P", /*#__PURE__*/React.createElement("sub", null, "m"), " = ", /*#__PURE__*/React.createElement("strong", null, "1 : s : (1−s)"), "（二次", /*#__PURE__*/React.createElement(Term, null, "銅損"), "は s 倍、機械的出力 P", /*#__PURE__*/React.createElement("sub", null, "m"), " は (1−s) 倍。軸出力は P", /*#__PURE__*/React.createElement("sub", null, "m"), " から機械損を引く）"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "Y-Δ 始動で始動電流・トルクは全電圧始動の何倍？"), /*#__PURE__*/React.createElement("strong", null, "1/3"), "（電源側の線電流・始動トルクともに 1/3。巻線の電流なら 1/√3）"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "「二次抵抗を k 倍にすると同一トルクの滑りも k 倍」と「トルクは滑りに比例」— 厳密なのはどちら？"), /*#__PURE__*/React.createElement("strong", null, "前者（", /*#__PURE__*/React.createElement(Term, null, "比例推移"), "）だけが厳密"), "。厳密式は ", /*#__PURE__*/React.createElement(Eq, {
   tex: "r_2'"
 }), " と ", /*#__PURE__*/React.createElement(Eq, {
   tex: "s"
@@ -28781,7 +28825,7 @@ const SynchronousPage = ({
   sub: "自分で解いてから"
 }, /*#__PURE__*/React.createElement(Eq, {
   display: true,
-  tex: "x_s = \\dfrac{1}{K_s} = \\dfrac{1}{1.25} = 0.8\\;[\\mathrm{p.u.}]"
+  tex: "x_s \\fallingdotseq Z_s = \\dfrac{1}{K_s} = \\dfrac{1}{1.25} = 0.8\\;[\\mathrm{p.u.}]\\quad(r_a\\ \\text{を無視})"
 }), /*#__PURE__*/React.createElement(Eq, {
   display: true,
   tex: "\\begin{aligned} I_n &= \\dfrac{5000{\\times}10^3}{\\sqrt{3}\\times 6600} \\approx 437\\;[\\mathrm{A}] \\cr \\Rightarrow\\; I_s &= K_s \\times I_n = 1.25 \\times 437 \\cr &\\approx 547\\;[\\mathrm{A}] \\end{aligned}"
@@ -28792,8 +28836,12 @@ const SynchronousPage = ({
 }, "💡 短絡比は「短絡電流が定格電流の何倍か」そのもの（", /*#__PURE__*/React.createElement(Eq, {
   tex: "I_s = K_s I_n"
 }), "）。", /*#__PURE__*/React.createElement(Eq, {
-  tex: "x_s = 1/K_s"
-}), " の逆数関係とセットで覚える。この値は", /*#__PURE__*/React.createElement(Term, null, "界磁"), "電流を無負荷定格電圧相当に保ったときの", /*#__PURE__*/React.createElement("strong", null, "定常（持続）短絡電流"), "で、突発短絡直後の電流はこれより大きい。"))), /*#__PURE__*/React.createElement(Box, {
+  tex: "Z_s\\,[\\mathrm{p.u.}] = 1/K_s"
+}), "（", /*#__PURE__*/React.createElement(Eq, {
+  tex: "r_a"
+}), " を無視すれば ", /*#__PURE__*/React.createElement(Eq, {
+  tex: "x_s\\,[\\mathrm{p.u.}] \\fallingdotseq 1/K_s"
+}), "）の逆数関係とセットで覚える。この値は", /*#__PURE__*/React.createElement(Term, null, "界磁"), "電流を無負荷定格電圧相当に保ったときの", /*#__PURE__*/React.createElement("strong", null, "定常（持続）短絡電流"), "で、突発短絡直後の電流はこれより大きい。"))), /*#__PURE__*/React.createElement(Box, {
   kind: "example",
   label: "例題 1.3.5（巻線係数を含む無負荷誘導起電力 — 線間値まで出す）"
 }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "問:"), " 三相同期発電機がある。毎極毎相の", /*#__PURE__*/React.createElement(Term, null, "スロット"), "数 ", /*#__PURE__*/React.createElement(Eq, {
@@ -61973,11 +62021,21 @@ const OutputMapPage = ({
     className: "om-link"
   }, "1.1 へ")), /*#__PURE__*/React.createElement("p", {
     className: "om-cap"
-  }, "発電機は損失の並びを下から上へ読む。ただし電流の向きが逆なので、分巻発電機は ", /*#__PURE__*/React.createElement(Eq, {
+  }, "発電機は損失の並びを下から上へ読む（軸入力 → 鉄損・機械損 → ", /*#__PURE__*/React.createElement(Eq, {
+    tex: "EI_a"
+  }), " → 電機子銅損 → ", /*#__PURE__*/React.createElement(Eq, {
+    tex: "VI_a"
+  }), " → 界磁損 → 出力 ", /*#__PURE__*/React.createElement(Eq, {
+    tex: "VI"
+  }), "）。ただし並びだけで、下の数値はそのまま使えない。電流の向きが逆なので、分巻電動機は ", /*#__PURE__*/React.createElement(Eq, {
+    tex: "I = I_a + I_f"
+  }), "・", /*#__PURE__*/React.createElement(Eq, {
+    tex: "E = V - I_aR_a"
+  }), "、分巻発電機は ", /*#__PURE__*/React.createElement(Eq, {
     tex: "I_a = I + I_f"
-  }), "（負荷電流 ", /*#__PURE__*/React.createElement(Eq, {
-    tex: "I = I_a - I_f"
-  }), "）。例: V = 200 V、", /*#__PURE__*/React.createElement(Eq, {
+  }), "・", /*#__PURE__*/React.createElement(Eq, {
+    tex: "E = V + I_aR_a"
+  }), "。他励では界磁電力を別電源から受けるので、効率の入力に界磁入力を含めるか（総合効率）、含めないか（電機子側だけの効率）を問題文で確かめる。例: V = 200 V、", /*#__PURE__*/React.createElement(Eq, {
     tex: "I_f"
   }), " = 2 A、", /*#__PURE__*/React.createElement(Eq, {
     tex: "I_a"
