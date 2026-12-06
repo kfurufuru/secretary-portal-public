@@ -6356,6 +6356,23 @@ const denryokuMissText = rows => ['電力の誤答（SR復習ログに記録し�
   const c = r.rec;
   return `- ${denryokuMissLabel(c)} ${c.mark || ''}` + (c.page ? ` | 単元: ${denryokuPageLabel(c.page) || c.page}` : '') + ` | 間違えた考え: ${c.wrong || ''} | 正しい考え: ${c.right || ''} | 記録日: ${isNaN(Date.parse(c.createdAt || '')) ? '不明' : denryokuLocalDate(new Date(c.createdAt))}`;
 })).join('\n');
+
+/* 学習記録を書き、読み戻して一致したときだけ true を返す（value が null なら消す）。
+   書込み拒否・容量不足・プライベートブラウズで例外が出る端末がある。失敗を握りつぶして
+   「記録した」と出すと、学習者は残っていない記録を残ったと思い込む（外部監査の P0 所見）。 */
+function denryokuStore(key, value) {
+  try {
+    if (value === null) localStorage.removeItem(key);else localStorage.setItem(key, value);
+  } catch (e) {
+    return false;
+  }
+  // 書込みは例外なく済んだ。読み戻しだけが例外なら保存済みとみなす（未保存と出すと画面と記録が食い違う）
+  try {
+    return localStorage.getItem(key) === value;
+  } catch (e) {
+    return true;
+  }
+}
 const DenryokuMissCard = ({
   row,
   onNav,
@@ -6364,24 +6381,42 @@ const DenryokuMissCard = ({
   const c = row.rec;
   const [armDel, setArmDel] = useState(false);
   const [done, setDone] = useState('');
+  const [failed, setFailed] = useState('');
+  const [copied, setCopied] = useState('');
   const grade = (mark, el) => {
-    if (mark === '△' || mark === '×') noteFlyOff(el);
-    try {
-      const now = new Date().toISOString();
-      const hist = Array.isArray(c.history) ? c.history : [];
-      const next = Object.assign({}, c, {
+    const now = new Date().toISOString();
+    const hist = Array.isArray(c.history) ? c.history : [];
+    const next = Object.assign({}, c, {
+      mark,
+      status: denryokuMarkStatus(mark),
+      updatedAt: now,
+      reviewCount: (c.reviewCount || 0) + 1,
+      history: hist.concat([{
         mark,
-        status: denryokuMarkStatus(mark),
-        updatedAt: now,
-        reviewCount: (c.reviewCount || 0) + 1,
-        history: hist.concat([{
-          mark,
-          at: now
-        }]).slice(-10)
-      });
-      localStorage.setItem(row.key, JSON.stringify(next));
-    } catch (e) {/* 保存できなくてもその場の表示は変える */}
+        at: now
+      }]).slice(-10)
+    });
+    if (!denryokuStore(row.key, JSON.stringify(next))) {
+      setFailed(mark);
+      setCopied('');
+      return;
+    }
+    if (mark === '△' || mark === '×') noteFlyOff(el);
+    setFailed('');
     setDone(mark);
+  };
+  const copyRecord = () => {
+    const text = denryokuMissText([{
+      rec: Object.assign({}, c, {
+        mark: failed || c.mark
+      })
+    }]);
+    const ng = () => setCopied('コピーできなかった。この枠の文を指で選んでコピーする');
+    try {
+      navigator.clipboard.writeText(text).then(() => setCopied('コピーした。チャットに貼って残す'), ng);
+    } catch (e) {
+      ng();
+    }
   };
   const remove = () => {
     try {
@@ -6511,7 +6546,43 @@ const DenryokuMissCard = ({
       fontSize: 11,
       fontWeight: 400
     }
-  }, l)))), /*#__PURE__*/React.createElement("p", {
+  }, l)))), failed && /*#__PURE__*/React.createElement("div", {
+    role: "alert",
+    style: {
+      margin: '8px 0 0',
+      fontSize: 13,
+      color: 'var(--danger)'
+    }
+  }, /*#__PURE__*/React.createElement("p", {
+    style: {
+      margin: 0
+    }
+  }, "未保存: 「", failed, "」はこの端末に保存できなかった（プライベートブラウズ・容量不足など）。次の復習日も変わっていない。もう一度押すか、内容をコピーしてチャットに残す。"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    style: Object.assign({}, btn, {
+      marginTop: 6,
+      fontSize: 12,
+      fontWeight: 400
+    }),
+    onClick: copyRecord
+  }, "内容をコピー"), copied && /*#__PURE__*/React.createElement("span", {
+    style: {
+      marginLeft: 6,
+      color: 'var(--ink-soft)'
+    }
+  }, copied), copied.startsWith('コピーできなかった') && /*#__PURE__*/React.createElement("pre", {
+    style: {
+      margin: '6px 0 0',
+      whiteSpace: 'pre-wrap',
+      fontSize: 12,
+      color: 'var(--ink)',
+      userSelect: 'all'
+    }
+  }, denryokuMissText([{
+    rec: Object.assign({}, c, {
+      mark: failed
+    })
+  }]))), /*#__PURE__*/React.createElement("p", {
     style: {
       margin: '8px 0 0',
       fontSize: 12
@@ -7140,11 +7211,17 @@ const SectionCheck = ({
       return '';
     }
   });
+  const [saveFailed, setSaveFailed] = useState(false);
+  // 保存できたときだけ表示を変える。失敗したら前の判定のまま「未保存」と出す（成功に見せない）
   const update = newStatus => {
     const next = newStatus === status ? '' : newStatus;
+    if (!denryokuStore(key, next || null)) {
+      setSaveFailed(true);
+      return false;
+    }
+    setSaveFailed(false);
     setStatus(next);
     try {
-      if (next) localStorage.setItem(key, next);else localStorage.removeItem(key);
       window.dispatchEvent(new CustomEvent('section-check-changed', {
         detail: {
           key,
@@ -7152,6 +7229,7 @@ const SectionCheck = ({
         }
       }));
     } catch (e) {/* noop */}
+    return true;
   };
   const buttons = [{
     mark: '◎',
@@ -7191,8 +7269,9 @@ const SectionCheck = ({
   }, "このセクションの理解度:"), buttons.map(b => /*#__PURE__*/React.createElement("button", {
     key: b.mark,
     onClick: e => {
-      if (b.mark !== status && (b.mark === '△' || b.mark === '×')) noteFlyOff(e.currentTarget);
-      update(b.mark);
+      const el = e.currentTarget;
+      const fly = b.mark !== status && (b.mark === '△' || b.mark === '×');
+      if (update(b.mark) && fly) noteFlyOff(el);
     },
     "aria-label": `理解度 ${b.label}`,
     style: {
@@ -7216,7 +7295,13 @@ const SectionCheck = ({
     style: {
       color: 'var(--ink)'
     }
-  }, status)));
+  }, status)), saveFailed && /*#__PURE__*/React.createElement("span", {
+    role: "alert",
+    style: {
+      fontSize: 12,
+      color: 'var(--danger)'
+    }
+  }, "未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。表示は前の判定のまま。"));
 };
 const SectionCheckSummary = ({
   pageId,
