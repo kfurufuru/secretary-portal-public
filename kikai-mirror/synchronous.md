@@ -934,9 +934,9 @@ x_s[p.u.] ≈ 1/K_s、Z_base = V_n²/S_n。掛けて x_s[Ω]
 
 解答を開く自分で解いてから
 
- $x_s = \dfrac{1}{K_s} = \dfrac{1}{1.25} = 0.8\;[\mathrm{p.u.}]$  $\begin{aligned} I_n &= \dfrac{5000{\times}10^3}{\sqrt{3}\times 6600} \approx 437\;[\mathrm{A}] \cr \Rightarrow\; I_s &= K_s \times I_n = 1.25 \times 437 \cr &\approx 547\;[\mathrm{A}] \end{aligned}$
+ $x_s \fallingdotseq Z_s = \dfrac{1}{K_s} = \dfrac{1}{1.25} = 0.8\;[\mathrm{p.u.}]\quad(r_a\ \text{を無視})$  $\begin{aligned} I_n &= \dfrac{5000{\times}10^3}{\sqrt{3}\times 6600} \approx 437\;[\mathrm{A}] \cr \Rightarrow\; I_s &= K_s \times I_n = 1.25 \times 437 \cr &\approx 547\;[\mathrm{A}] \end{aligned}$
 
-💡 短絡比は「短絡電流が定格電流の何倍か」そのもの（ $I_s = K_s I_n$ ）。 $x_s = 1/K_s$  の逆数関係とセットで覚える。この値は界磁電流を無負荷定格電圧相当に保ったときの定常（持続）短絡電流で、突発短絡直後の電流はこれより大きい。
+💡 短絡比は「短絡電流が定格電流の何倍か」そのもの（ $I_s = K_s I_n$ ）。 $Z_s\,[\mathrm{p.u.}] = 1/K_s$ （ $r_a$  を無視すれば  $x_s\,[\mathrm{p.u.}] \fallingdotseq 1/K_s$ ）の逆数関係とセットで覚える。この値は界磁電流を無負荷定格電圧相当に保ったときの定常（持続）短絡電流で、突発短絡直後の電流はこれより大きい。
 
 例題 1.3.5（巻線係数を含む無負荷誘導起電力 — 線間値まで出す）
 
