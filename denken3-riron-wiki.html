@@ -54828,6 +54828,32 @@ const ConceptQuizItem = ({
   const [missed, setMissed] = React.useState(false); // 同一セッションで一度でも不正解したか（即時再正解を克服扱いしない）
   const [recallNote, setRecallNote] = React.useState(''); // 不正解時「正しい考えを自分の言葉で1行」＝再生(retrieval)で丸暗記を矯正
   const [errorTag, setErrorTag] = React.useState(null); // 不正解の原因タグ（公式忘れ/条件読み違い/計算ミス/概念不理解）=弱点類型の可視化
+  // 書込みの成否は3つ別々に持つ。回答の成否だけで「間違いノートに記録しました」を決め、
+  // 正答メモ・原因の失敗は回答の記録を打ち消さない（回答は残っているのに「残っていない」と出さない）
+  const [answerSaved, setAnswerSaved] = React.useState(null); // null=未回答 / true / false
+  const [recallFailed, setRecallFailed] = React.useState(false);
+  const [tagFailed, setTagFailed] = React.useState(false);
+  // 記録を読み、patch(base) で作った新しい記録を書く。patch が null を返したら書かずに失敗とする。
+  // 読み戻しまで一致したときだけ集計の再計算を知らせる
+  const writeRecord = patch => {
+    let rec;
+    try {
+      const raw = localStorage.getItem(key);
+      rec = patch(raw ? JSON.parse(raw) || {} : {});
+    } catch (e) {
+      return false;
+    }
+    if (!rec || !rironStore(key, JSON.stringify(rec))) return false;
+    try {
+      window.dispatchEvent(new CustomEvent('section-check-changed', {
+        detail: {
+          key,
+          status: rec.status
+        }
+      }));
+    } catch (e) {/* noop */}
+    return true;
+  };
   React.useEffect(() => {
     try {
       const raw = localStorage.getItem(key);
@@ -54857,15 +54883,15 @@ const ConceptQuizItem = ({
     const status = isCorrect ? missed ? 'review' : 'understood' : 'wrong';
     const overconfident = confidence === 'sure' && !isCorrect; // 自信あり×不正解=過信
     const memoBase = (required ? '必須' : '任意') + (overconfident ? '・⚠過信' : '') + (rescued ? '・⚠即時再正解(丸暗記疑い)' : '');
-    try {
-      const raw = localStorage.getItem(key);
-      const base = raw ? JSON.parse(raw) || {} : {};
+    setRecallFailed(false);
+    setTagFailed(false);
+    setAnswerSaved(writeRecord(base => {
       const now = new Date().toISOString();
       const d = new Date();
       const today = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
       // 次回日（FSRS-6）を持たせる。機械と同じ式（wiki-review.js の wikiScheduleFields）。
       // これが無いと、確認問題は「付けたら終わり」で、期限の来た問題だけを出す並べ方ができない
-      const rec = Object.assign({}, base, wikiScheduleFields(base, status), {
+      return Object.assign({}, base, wikiScheduleFields(base, status), {
         status: status,
         updatedAt: now,
         // 間違えた日（端末の地方時）。status は最後の回答しか残さないので、同じ日に解き直して正解しても
@@ -54890,51 +54916,36 @@ const ConceptQuizItem = ({
           error_tag: base.error_tag
         })
       });
-      localStorage.setItem(key, JSON.stringify(rec));
-      window.dispatchEvent(new CustomEvent('section-check-changed', {
-        detail: {
-          key,
-          status
-        }
-      }));
-    } catch (e) {}
+    }));
   };
+  // 正答メモ・原因は回答の記録に書き足す。回答の記録が無い（回答の保存に失敗した）ときは、
+  // status の無い記録を作らずに失敗とする（間違いノートに入らない記録を「保存した」と見せない）
   const saveRecall = text => {
     const t = (text || '').replace(/\n+/g, ' ').trim().slice(0, 200);
-    try {
-      const raw = localStorage.getItem(key);
-      const base = raw ? JSON.parse(raw) || {} : {};
+    const ok = writeRecord(base => {
+      if (!base.status) return null;
       const rec = Object.assign({}, base, {
         recallNote: t,
         updatedAt: new Date().toISOString()
       });
       rec.memo = fmtMemo(rec);
-      localStorage.setItem(key, JSON.stringify(rec));
-      window.dispatchEvent(new CustomEvent('section-check-changed', {
-        detail: {
-          key,
-          status: base.status
-        }
-      }));
-    } catch (e) {}
+      return rec;
+    });
+    setRecallFailed(!ok);
+    return ok;
   };
   const saveErrorTag = tag => {
-    try {
-      const raw = localStorage.getItem(key);
-      const base = raw ? JSON.parse(raw) || {} : {};
+    const ok = writeRecord(base => {
+      if (!base.status) return null;
       const rec = Object.assign({}, base, {
         error_tag: tag,
         updatedAt: new Date().toISOString()
       });
       rec.memo = fmtMemo(rec);
-      localStorage.setItem(key, JSON.stringify(rec));
-      window.dispatchEvent(new CustomEvent('section-check-changed', {
-        detail: {
-          key,
-          status: base.status
-        }
-      }));
-    } catch (e) {}
+      return rec;
+    });
+    setTagFailed(!ok);
+    return ok;
   };
   const retry = () => {
     setSelected(null);
@@ -55064,11 +55075,18 @@ const ConceptQuizItem = ({
     style: {
       color: isCorrect ? rescuedView ? '#d97706' : '#16a34a' : '#dc2626'
     }
-  }, isCorrect ? rescuedView ? '△ 再回答で正解' : '◎ 正解' : '× 不正解'), !isCorrect && /*#__PURE__*/React.createElement("span", {
+  }, isCorrect ? rescuedView ? '△ 再回答で正解' : '◎ 正解' : '× 不正解'), !isCorrect && answerSaved === true && /*#__PURE__*/React.createElement("span", {
     style: {
       color: 'var(--ink-soft)'
     }
-  }, " → 間違いノートに記録しました"), rescuedView && /*#__PURE__*/React.createElement("span", {
+  }, " → 間違いノートに記録しました"), answerSaved === false && /*#__PURE__*/React.createElement("div", {
+    role: "alert",
+    style: {
+      marginTop: 6,
+      fontSize: 12,
+      color: 'var(--danger)'
+    }
+  }, "未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。この回答は記録に残っていないので、間違いノートと復習の予定に入らない。"), rescuedView && /*#__PURE__*/React.createElement("span", {
     style: {
       color: 'var(--warn)',
       fontWeight: 700
@@ -55115,7 +55133,14 @@ const ConceptQuizItem = ({
       fontFamily: 'inherit',
       boxSizing: 'border-box'
     }
-  })), !isCorrect && /*#__PURE__*/React.createElement("div", {
+  }), recallFailed && /*#__PURE__*/React.createElement("div", {
+    role: "alert",
+    style: {
+      marginTop: 4,
+      fontSize: 12,
+      color: 'var(--danger)'
+    }
+  }, "未保存: 正答メモを保存できなかった（プライベートブラウズ・容量不足・回答が未保存など）。")), !isCorrect && /*#__PURE__*/React.createElement("div", {
     style: {
       marginTop: 8
     }
@@ -55135,8 +55160,7 @@ const ConceptQuizItem = ({
   }, "正しい式は", /*#__PURE__*/React.createElement("strong", null, "候補に挙がっていたが選び違えた／適用先・射程を間違えた"), "→公式選択ミス ／ そもそも式が出てこなかった→公式忘れ ／ 式は正しく条件（v=0・直列/並列・境界値）を落とした→条件読み違い"), [['select', '公式選択ミス'], ['formula', '公式忘れ'], ['condition', '条件読み違い'], ['calc', '計算ミス'], ['concept', '概念不理解']].map(([k, label]) => /*#__PURE__*/React.createElement("button", {
     key: k,
     onClick: () => {
-      setErrorTag(k);
-      saveErrorTag(k);
+      if (saveErrorTag(k)) setErrorTag(k);
     },
     style: {
       padding: '3px 10px',
@@ -55149,7 +55173,14 @@ const ConceptQuizItem = ({
       color: errorTag === k ? '#fff' : 'var(--ink-soft)',
       border: errorTag === k ? '1px solid #dc2626' : '1px solid var(--rule)'
     }
-  }, label))), /*#__PURE__*/React.createElement("button", {
+  }, label)), tagFailed && /*#__PURE__*/React.createElement("div", {
+    role: "alert",
+    style: {
+      marginTop: 4,
+      fontSize: 12,
+      color: 'var(--danger)'
+    }
+  }, "未保存: 原因を保存できなかった（プライベートブラウズ・容量不足・回答が未保存など）。選択は前のまま。")), /*#__PURE__*/React.createElement("button", {
     onClick: retry,
     style: {
       marginTop: 8,
