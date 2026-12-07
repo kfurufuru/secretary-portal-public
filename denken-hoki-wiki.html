@@ -11793,6 +11793,19 @@ function noteFlyOff(fromEl) {
     setTimeout(done, duration + 400);
   } catch (e) {}
 }
+function hokiStore(key, value) {
+  try {
+    if (value === null) localStorage.removeItem(key);else localStorage.setItem(key, value);
+  } catch (e) {
+    return false;
+  }
+  try {
+    return localStorage.getItem(key) === value;
+  } catch (e) {
+    return true;
+  }
+}
+const HOKI_SAVE_FAILED_MSG = '未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。表示は前の判定のまま。';
 function SectionCheck({
   pageId,
   sectionId,
@@ -11833,32 +11846,37 @@ function SectionCheck({
     }
   };
   const [status, setStatus] = React.useState(loadStatus);
+  const [saveFailed, setSaveFailed] = React.useState(false);
   const update = newStatus => {
     const next = newStatus === status ? '' : newStatus;
+    let value = null;
+    if (next) {
+      let cur = null;
+      try {
+        const raw = localStorage.getItem(key);
+        cur = raw ? JSON.parse(raw) : null;
+      } catch (e) {}
+      const nowIso = new Date().toISOString();
+      const payload = Object.assign({}, cur || {}, {
+        status: MARK_TO_STATUS[next] || 'review',
+        mark: next,
+        updatedAt: nowIso,
+        articleUrl: typeof location !== 'undefined' ? location.origin + location.pathname + '#' + pageId : '',
+        articleTitle: pageTitle() + ' — セクション理解度',
+        itemTitle: 'セクション: ' + sectionId,
+        itemType: 'section',
+        firstSeenAt: cur && cur.firstSeenAt || nowIso,
+        reviewCount: (cur && cur.reviewCount || 0) + 1
+      });
+      value = JSON.stringify(payload);
+    }
+    if (!hokiStore(key, value)) {
+      setSaveFailed(true);
+      return false;
+    }
+    setSaveFailed(false);
     setStatus(next);
     try {
-      if (next) {
-        let cur = null;
-        try {
-          const raw = localStorage.getItem(key);
-          cur = raw ? JSON.parse(raw) : null;
-        } catch (e) {}
-        const nowIso = new Date().toISOString();
-        const payload = Object.assign({}, cur || {}, {
-          status: MARK_TO_STATUS[next] || 'review',
-          mark: next,
-          updatedAt: nowIso,
-          articleUrl: typeof location !== 'undefined' ? location.origin + location.pathname + '#' + pageId : '',
-          articleTitle: pageTitle() + ' — セクション理解度',
-          itemTitle: 'セクション: ' + sectionId,
-          itemType: 'section',
-          firstSeenAt: cur && cur.firstSeenAt || nowIso,
-          reviewCount: (cur && cur.reviewCount || 0) + 1
-        });
-        localStorage.setItem(key, JSON.stringify(payload));
-      } else {
-        localStorage.removeItem(key);
-      }
       window.dispatchEvent(new CustomEvent('section-check-changed', {
         detail: {
           key,
@@ -11866,6 +11884,7 @@ function SectionCheck({
         }
       }));
     } catch {}
+    return true;
   };
   const buttons = [{
     mark: '◎',
@@ -11905,8 +11924,9 @@ function SectionCheck({
   }, "📊 このセクションの理解度:"), buttons.map(b => React.createElement("button", {
     key: b.mark,
     onClick: e => {
-      if (b.mark !== status && NOTE_STATUSES.includes(MARK_TO_STATUS[b.mark])) noteFlyOff(e.currentTarget);
-      update(b.mark);
+      const el = e.currentTarget;
+      const fly = b.mark !== status && NOTE_STATUSES.includes(MARK_TO_STATUS[b.mark]);
+      if (update(b.mark) && fly) noteFlyOff(el);
     },
     "aria-label": `理解度 ${b.label}`,
     style: {
@@ -11930,7 +11950,13 @@ function SectionCheck({
     style: {
       color: 'var(--ink-2)'
     }
-  }, status)));
+  }, status)), saveFailed && React.createElement("span", {
+    role: "alert",
+    style: {
+      fontSize: 12,
+      color: 'var(--dgm-red)'
+    }
+  }, HOKI_SAVE_FAILED_MSG));
 }
 function SectionCheckSummary({
   pageId,
@@ -12237,6 +12263,7 @@ function TrapTable({
     return r;
   };
   const [records, setRecords] = React.useState(loadAll);
+  const [saveFailedRow, setSaveFailedRow] = React.useState(null);
   const prevRef = React.useRef(null);
   if (prevRef.current === null) prevRef.current = records;
   const [answered, setAnswered] = React.useState({});
@@ -12260,9 +12287,10 @@ function TrapTable({
     const cur = records[i];
     let next;
     if (cur && cur.status === status) {
-      try {
-        localStorage.removeItem(storageKey(t));
-      } catch (e) {}
+      if (!hokiStore(storageKey(t), null)) {
+        setSaveFailedRow(i);
+        return false;
+      }
       next = null;
     } else {
       const nowIso = new Date().toISOString();
@@ -12283,15 +12311,18 @@ function TrapTable({
         payload.lastAnswerCorrect = isChoice ? ans === t.answer : ans === '誤';
         payload.lastAnswerAt = nowIso;
       }
-      try {
-        localStorage.setItem(storageKey(t), JSON.stringify(payload));
-      } catch (e) {}
+      if (!hokiStore(storageKey(t), JSON.stringify(payload))) {
+        setSaveFailedRow(i);
+        return false;
+      }
       next = payload;
     }
+    setSaveFailedRow(null);
     setRecords(prev => ({
       ...prev,
       [i]: next
     }));
+    return true;
   };
   return React.createElement("div", {
     style: {
@@ -12483,8 +12514,8 @@ function TrapTable({
         key: b.status,
         type: "button",
         onClick: e => {
-          if (!active && NOTE_STATUSES.includes(b.status)) noteFlyOff(e.currentTarget);
-          setRecord(i, trap, b.status);
+          const el = e.currentTarget;
+          if (setRecord(i, trap, b.status) && !active && NOTE_STATUSES.includes(b.status)) noteFlyOff(el);
         },
         title: active ? 'もう一度押すと記録解除' : b.label + 'として記録（間違いノートへ）',
         "aria-label": b.label,
@@ -12506,7 +12537,17 @@ function TrapTable({
           transition: 'all 0.12s'
         }
       }, b.icon, " ", b.label);
-    })) : React.createElement("span", {
+    }), saveFailedRow === i && React.createElement("span", {
+      role: "alert",
+      style: {
+        maxWidth: 160,
+        whiteSpace: 'normal',
+        fontSize: 11,
+        lineHeight: 1.5,
+        color: 'var(--dgm-red)',
+        textAlign: 'left'
+      }
+    }, HOKI_SAVE_FAILED_MSG)) : React.createElement("span", {
       style: {
         color: 'var(--ink-3)',
         fontSize: 11
@@ -12781,13 +12822,15 @@ function QuickReview({
     return r;
   };
   const [records, setRecords] = React.useState(loadAll);
+  const [saveFailedRow, setSaveFailedRow] = React.useState(null);
   const setRecord = (i, status) => {
     const cur = records[i];
     let next;
     if (cur && cur.status === status) {
-      try {
-        localStorage.removeItem(storageKey(i));
-      } catch (e) {}
+      if (!hokiStore(storageKey(i), null)) {
+        setSaveFailedRow(i);
+        return false;
+      }
       next = null;
     } else {
       const nowIso = new Date().toISOString();
@@ -12802,15 +12845,18 @@ function QuickReview({
         firstSeenAt: cur && cur.firstSeenAt || nowIso,
         reviewCount: (cur && cur.reviewCount || 0) + 1
       });
-      try {
-        localStorage.setItem(storageKey(i), JSON.stringify(payload));
-      } catch (e) {}
+      if (!hokiStore(storageKey(i), JSON.stringify(payload))) {
+        setSaveFailedRow(i);
+        return false;
+      }
       next = payload;
     }
+    setSaveFailedRow(null);
     setRecords(prev => ({
       ...prev,
       [i]: next
     }));
+    return true;
   };
   return React.createElement("div", {
     className: "quick-review",
@@ -12876,8 +12922,8 @@ function QuickReview({
         key: s.key,
         type: "button",
         onClick: e => {
-          if (!active && NOTE_STATUSES.includes(s.key)) noteFlyOff(e.currentTarget);
-          setRecord(i, s.key);
+          const el = e.currentTarget;
+          if (setRecord(i, s.key) && !active && NOTE_STATUSES.includes(s.key)) noteFlyOff(el);
         },
         style: {
           display: 'inline-flex',
@@ -12912,7 +12958,14 @@ function QuickReview({
         color: 'var(--ink-3)',
         fontVariantNumeric: 'tabular-nums'
       }
-    }, qrFormatTs(rec.updatedAt))));
+    }, qrFormatTs(rec.updatedAt)), saveFailedRow === i && React.createElement("span", {
+      role: "alert",
+      style: {
+        flexBasis: '100%',
+        fontSize: 12,
+        color: 'var(--dgm-red)'
+      }
+    }, HOKI_SAVE_FAILED_MSG)));
   }));
 }
 function CrossRef({
@@ -93551,33 +93604,36 @@ function KakomonRecordButtons({
     color: 'var(--dgm-red)',
     icon: '✗'
   }];
+  const [saveFailed, setSaveFailed] = React.useState(false);
   const update = s => {
     const next = s === status ? '' : s;
+    let value = null;
+    if (next) {
+      let cur = null;
+      try {
+        const raw = localStorage.getItem(key);
+        cur = raw ? JSON.parse(raw) : null;
+      } catch (e) {}
+      const nowIso = new Date().toISOString();
+      const payload = Object.assign({}, cur || {}, {
+        status: next,
+        updatedAt: nowIso,
+        articleUrl: typeof location !== 'undefined' ? location.origin + location.pathname + '#' + pageId : '',
+        articleTitle: articleTitle,
+        itemTitle: qTitle,
+        itemType: 'kakomon-theme',
+        memo: evidence && evidence.length ? '根拠: ' + evidence.join('・') : '',
+        firstSeenAt: cur && cur.firstSeenAt || nowIso,
+        reviewCount: (cur && cur.reviewCount || 0) + 1
+      });
+      value = JSON.stringify(payload);
+    }
+    if (!hokiStore(key, value)) {
+      setSaveFailed(true);
+      return;
+    }
+    setSaveFailed(false);
     setStatus(next);
-    try {
-      if (next) {
-        let cur = null;
-        try {
-          const raw = localStorage.getItem(key);
-          cur = raw ? JSON.parse(raw) : null;
-        } catch (e) {}
-        const nowIso = new Date().toISOString();
-        const payload = Object.assign({}, cur || {}, {
-          status: next,
-          updatedAt: nowIso,
-          articleUrl: typeof location !== 'undefined' ? location.origin + location.pathname + '#' + pageId : '',
-          articleTitle: articleTitle,
-          itemTitle: qTitle,
-          itemType: 'kakomon-theme',
-          memo: evidence && evidence.length ? '根拠: ' + evidence.join('・') : '',
-          firstSeenAt: cur && cur.firstSeenAt || nowIso,
-          reviewCount: (cur && cur.reviewCount || 0) + 1
-        });
-        localStorage.setItem(key, JSON.stringify(payload));
-      } else {
-        localStorage.removeItem(key);
-      }
-    } catch (e) {}
   };
   return React.createElement("div", {
     style: {
@@ -93605,7 +93661,13 @@ function KakomonRecordButtons({
       color: status === s.key ? '#fff' : 'var(--ink-2)',
       border: status === s.key ? `1px solid ${s.color}` : '1px solid var(--line)'
     }
-  }, s.icon, " ", s.label)));
+  }, s.icon, " ", s.label)), saveFailed && React.createElement("span", {
+    role: "alert",
+    style: {
+      fontSize: 12,
+      color: 'var(--dgm-red)'
+    }
+  }, HOKI_SAVE_FAILED_MSG));
 }
 function KakomonThemePage({
   onNav,
