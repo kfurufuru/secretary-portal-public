@@ -10894,6 +10894,23 @@ function noteFlyOff(fromEl, toReview) {
   } catch (e) {}
 }
 
+/* 学習記録を書き、読み戻して一致したときだけ true を返す（value が null なら消す）。
+   書込み拒否・容量不足・プライベートブラウズで例外が出る端末がある。失敗を握りつぶして
+   「記録した」と出すと、学習者は残っていない記録を残ったと思い込む。電力の denryokuStore と同じ処理。 */
+function kikaiStore(key, value) {
+  try {
+    if (value === null) localStorage.removeItem(key);else localStorage.setItem(key, value);
+  } catch (e) {
+    return false;
+  }
+  // 書込みは例外なく済んだ。読み戻しだけが例外なら保存済みとみなす（未保存と出すと画面と記録が食い違う）
+  try {
+    return localStorage.getItem(key) === value;
+  } catch (e) {
+    return true;
+  }
+}
+
 /* ---- SectionCheck: セクション末尾の自己評価（◎△×）。「結論を隠して1行で言えるか」で付ける（下期規範 L1） ---- */
 const SectionCheck = ({
   pageId,
@@ -10908,14 +10925,24 @@ const SectionCheck = ({
       return '';
     }
   });
+  const [saveFailed, setSaveFailed] = React.useState(false);
   // 同じ記号をもう一度押しても記録は消さない（別の日に「やはり言えない」と × を押すと、記録が消えて
   // 弱点一覧からも外れていた）。記録を消すのは「取消」ボタンだけにする。
+  // 保存できたときだけ表示を変える。失敗したら前の判定のまま「未保存」と出す（成功に見せない）
   const update = newStatus => {
     const next = newStatus;
-    if (next === status) return;
+    // 表示中の記号をもう一度押したときは、表示と記録が既に一致しているので「未保存」だけを消す
+    if (next === status) {
+      setSaveFailed(false);
+      return false;
+    }
+    if (!kikaiStore(key, next ? KIKAI_SECTION_V + next : null)) {
+      setSaveFailed(true);
+      return false;
+    }
+    setSaveFailed(false);
     setStatus(next);
     try {
-      if (next) localStorage.setItem(key, KIKAI_SECTION_V + next);else localStorage.removeItem(key);
       window.dispatchEvent(new CustomEvent('section-check-changed', {
         detail: {
           key,
@@ -10923,6 +10950,7 @@ const SectionCheck = ({
         }
       }));
     } catch (e) {/* noop */}
+    return true;
   };
   const buttons = [{
     mark: '◎',
@@ -10958,8 +10986,9 @@ const SectionCheck = ({
   }, "この節の結論を、本文を隠して1行で言えるか:"), buttons.map(b => /*#__PURE__*/React.createElement("button", {
     key: b.mark,
     onClick: e => {
-      if (b.mark !== status && (b.mark === '△' || b.mark === '×')) noteFlyOff(e.currentTarget);
-      update(b.mark);
+      const el = e.currentTarget;
+      const fly = b.mark !== status && (b.mark === '△' || b.mark === '×');
+      if (update(b.mark) && fly) noteFlyOff(el);
     },
     "aria-label": `${b.mark} ${b.label}`,
     style: {
@@ -11002,7 +11031,13 @@ const SectionCheck = ({
       borderRadius: 4,
       cursor: 'pointer'
     }
-  }, "取消")));
+  }, "取消")), saveFailed && /*#__PURE__*/React.createElement("span", {
+    role: "alert",
+    style: {
+      fontSize: 12,
+      color: 'var(--danger)'
+    }
+  }, "未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。表示は前の判定のまま。"));
 };
 
 /* ---- SectionCheckSummary: ページ末尾の理解度サマリ＝弱点セクションへの再読リンク（Act） ---- */
