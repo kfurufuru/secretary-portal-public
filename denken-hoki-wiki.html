@@ -14820,11 +14820,19 @@ function useFlashcardDeck(cards, storageKey) {
       setLastBackup('');
     }
   }, [storageKey]);
+  const [saveFailed, setSaveFailed] = React.useState(false);
+  const [mirrorFailedIds, setMirrorFailedIds] = React.useState([]);
+  const markMirror = React.useCallback((id, ok) => {
+    setMirrorFailedIds(ids => ok ? ids.filter(x => x !== id) : ids.indexOf(id) >= 0 ? ids : ids.concat([id]));
+  }, []);
   const persist = React.useCallback(next => {
+    if (!hokiStore(storageKey, JSON.stringify(next))) {
+      setSaveFailed(true);
+      return false;
+    }
+    setSaveFailed(false);
     setProgress(next);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-    } catch (e) {}
+    return true;
   }, [storageKey]);
   const getEntry = React.useCallback(id => progress[id] || null, [progress]);
   const getStage = React.useCallback(id => {
@@ -14883,11 +14891,12 @@ function useFlashcardDeck(cards, storageKey) {
     const next = Object.assign({}, progress, {
       [id]: e
     });
-    persist(next);
+    if (!persist(next)) return false;
+    const mirrorKey = `denken_check::hoki_chokuzen-yougo::glossary_${id}`;
+    let mirrorValue;
     try {
       if (result === 'wrong' || result === 'unsure') {
         const card = (Array.isArray(cards) ? cards : []).find(c => c.id === id);
-        const mirrorKey = `denken_check::hoki_chokuzen-yougo::glossary_${id}`;
         const nowIso = new Date().toISOString();
         let curMirror = null;
         try {
@@ -14905,14 +14914,23 @@ function useFlashcardDeck(cards, storageKey) {
           firstSeenAt: curMirror && curMirror.firstSeenAt || nowIso,
           reviewCount: (curMirror && curMirror.reviewCount || 0) + 1
         });
-        localStorage.setItem(mirrorKey, JSON.stringify(payload));
+        mirrorValue = JSON.stringify(payload);
       } else if (result === 'correct') {
-        try {
-          localStorage.removeItem(`denken_check::hoki_chokuzen-yougo::glossary_${id}`);
-        } catch (er) {}
+        mirrorValue = null;
+      } else {
+        return true;
       }
-    } catch (e2) {}
-  }, [progress, persist, cards]);
+    } catch (e2) {
+      markMirror(id, false);
+      return false;
+    }
+    if (!hokiStore(mirrorKey, mirrorValue)) {
+      markMirror(id, false);
+      return false;
+    }
+    markMirror(id, true);
+    return true;
+  }, [progress, persist, cards, markMirror]);
   const addMemo = React.useCallback((id, text) => {
     text = String(text || '').slice(0, MEMO_MAX).trim();
     if (!text) return;
@@ -14932,7 +14950,7 @@ function useFlashcardDeck(cards, storageKey) {
     const next = Object.assign({}, progress, {
       [id]: e
     });
-    persist(next);
+    return persist(next);
   }, [progress, persist]);
   const toggleMemoResolved = React.useCallback((id, idx) => {
     const cur = progress[id];
@@ -15002,7 +15020,7 @@ function useFlashcardDeck(cards, storageKey) {
               const v = incoming[keys[i]];
               if (!v || typeof v !== 'object') throw new Error('エントリ ' + keys[i] + ' が不正');
             }
-            persist(incoming);
+            if (!persist(incoming)) throw new Error('この端末に保存できなかった（プライベートブラウズ・容量不足など）');
             resolve(keys.length);
           } catch (err) {
             reject(err);
@@ -15034,7 +15052,8 @@ function useFlashcardDeck(cards, storageKey) {
     exportProgress,
     importProgress,
     resetProgress,
-    lastBackup
+    lastBackup,
+    saveFailed: saveFailed || mirrorFailedIds.length > 0
   };
 }
 function StageBadge({
@@ -15089,8 +15108,12 @@ function MemoModal({
   React.useEffect(() => {
     if (taRef.current) taRef.current.focus();
   }, []);
+  const [memoFailed, setMemoFailed] = React.useState(false);
   const handleSave = () => {
-    if (text.trim()) deck.addMemo(term.id, text);
+    if (text.trim() && !deck.addMemo(term.id, text)) {
+      setMemoFailed(true);
+      return;
+    }
     onClose();
   };
   return React.createElement("div", {
@@ -15209,7 +15232,14 @@ function MemoModal({
       marginTop: 4,
       whiteSpace: 'pre-wrap'
     }
-  }, n.text))))), React.createElement("div", {
+  }, n.text))))), memoFailed && React.createElement("div", {
+    role: "alert",
+    style: {
+      marginTop: 12,
+      fontSize: 12,
+      color: 'var(--dgm-red)'
+    }
+  }, "未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。入力した文は消していない。"), React.createElement("div", {
     style: {
       display: 'flex',
       gap: 8,
@@ -16995,7 +17025,17 @@ function ChokuzenYougoPage({
         marginBottom: -1
       }
     }, tab.label);
-  })), React.createElement("div", {
+  })), deck.saveFailed && React.createElement("div", {
+    role: "alert",
+    style: {
+      margin: '0 0 12px',
+      padding: '8px 12px',
+      border: '1px solid var(--dgm-red)',
+      borderRadius: 'var(--radius)',
+      fontSize: 12,
+      color: 'var(--dgm-red)'
+    }
+  }, "未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。直前の回答・メモは学習記録か間違いノートに残っていない。"), React.createElement("div", {
     style: {
       marginBottom: 24
     }
