@@ -1128,6 +1128,11 @@ table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--b
   .scale-ladder .sl-pad-end { display: none; }
   .scale-ladder .sl-name { font-size: 12px; color: var(--ink-soft); margin-bottom: 5px; }
 }
+/* 指で押す端末では、毎日押す自己評価ボタン（節の理解度・誤答カードの判定）を 44px 四方以上にする */
+@media (pointer: coarse) {
+  /* ボタン側の style={{ minWidth: 36 }} より優先させるため !important */
+  .tap44 { min-height: 44px !important; min-width: 44px !important; }
+}
   </style>
 </head>
 <body>
@@ -1323,6 +1328,45 @@ table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--b
     })();
   </script>
   <div id="root"></div>
+  <div id="boot-msg" role="status" style="max-width:640px;margin:48px auto;padding:0 20px">読み込み中…</div>
+<script>
+  /* 本体（React）を CDN から読めないと、何も出ない白い画面になる（機械Wiki #2561 と同じ対処）。
+     root に描画が入ったら案内を消す。load の時点で React が無い、または 8 秒たっても描画が
+     入らないときは、理由と再読み込みのボタンを出す。 */
+  (function () {
+    var root = document.getElementById('root');
+    var msg = document.getElementById('boot-msg');
+    var BTN = '<button type="button" onclick="location.reload()" style="min-height:44px;padding:0 18px;font-size:15px">再読み込み</button>';
+    var everDrawn = false, failed = false;
+    function drawn() { return !!(root && root.childElementCount > 0); }
+    function hide() { if (msg) msg.style.display = 'none'; }
+    function fail(what) {
+      if (!msg || drawn()) return;
+      failed = true;
+      msg.style.display = '';
+      msg.setAttribute('role', 'alert');
+      msg.innerHTML = '<p style="line-height:1.8"><strong>本文を表示できませんでした。</strong>' + what + '</p>'
+        + '<p style="line-height:1.8">通信状態を確かめてから、再読み込みしてください。</p>' + BTN;
+    }
+    // 案内は消さずに隠すだけにする。描画の後でアプリが落ちて root が空に戻ったときも、白い画面にしない
+    if (window.MutationObserver && root) {
+      new MutationObserver(function () {
+        if (drawn()) { everDrawn = true; hide(); }
+        else if (everDrawn) fail('表示の途中でエラーが起きました。');
+      }).observe(root, { childList: true });
+    }
+    // 配信元が応答を返さないと load が来ない。15 秒たっても描画が無ければ、待つか再読み込みかを選べるようにする
+    setTimeout(function () {
+      if (drawn() || failed || !msg) return;
+      msg.innerHTML = '<p style="line-height:1.8">読み込みに時間がかかっています。通信が遅いか、表示の部品の配信元に届いていません。</p>' + BTN;
+    }, 15000);
+    window.addEventListener('load', function () {
+      if (drawn()) { everDrawn = true; hide(); return; }
+      if (!window.React || !window.ReactDOM) { fail('表示の部品（React）をインターネットから読み込めませんでした。'); return; }
+      setTimeout(function () { fail('ページの組み立てが終わりませんでした。'); }, 8000);
+    });
+  })();
+</script>
   <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z" crossorigin="anonymous"></script>
   <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1" crossorigin="anonymous"></script>
   <script>
@@ -5849,12 +5893,36 @@ const Eq = ({
     // 最初は 50ms 刻みで待ち、だんだん間隔を広げて約 77 秒で諦める。上限なしの
     // setInterval だと、KaTeX が来ない（オフライン・CDN 遮断）ときに数式の数だけ
     // 50ms ごとの再試行が止まらず、スマホの CPU と電池を使い続ける。
+    // 3 秒待っても来ないときは、空欄のままにせず TeX の原文を出す（機械Wiki #2561 と同じ）。
+    // 経過は時計で測る（数百個のタイマーが同時に回ると刻みが遅れ、回数では 3 秒を過ぎる）。
     let tries = 0;
     let timer = null;
+    let raw = false;
+    const start = Date.now();
     const retry = () => {
-      if (cancelled || draw()) return;
+      if (cancelled) return;
+      if (draw()) {
+        if (raw && ref.current) {
+          ref.current.style.fontFamily = '';
+          ref.current.removeAttribute('title');
+        }
+        return;
+      }
+      if (!raw && ref.current && Date.now() - start >= 3000) {
+        raw = true;
+        ref.current.textContent = tex;
+        ref.current.style.fontFamily = 'ui-monospace, Consolas, monospace';
+        ref.current.title = '数式の表示部品（KaTeX）を読み込めなかったので、式を TeX の原文で出している';
+      }
       tries += 1;
-      if (tries > 40) return;
+      if (tries > 40) {
+        // 打ち切った後に届いたら、その時に1回だけ描く（原文と「読み込めなかった」の注記を残さない）
+        const s = document.querySelector('script[src*="katex"]');
+        if (s) s.addEventListener('load', retry, {
+          once: true
+        });
+        return;
+      }
       timer = setTimeout(retry, Math.min(50 * 2 ** Math.floor(tries / 4), 4000));
     };
     timer = setTimeout(retry, 50);
@@ -6666,6 +6734,7 @@ const DenryokuMissCard = ({
   }, "開く前に言えたか:"), [['◎', '言えた'], ['○', 'ほぼ'], ['△', 'あやしい'], ['×', '言えない']].map(([m, l]) => /*#__PURE__*/React.createElement("button", {
     key: m,
     type: "button",
+    className: "tap44",
     style: btn,
     "aria-label": `${m} ${l}`,
     onClick: e => grade(m, e.currentTarget)
@@ -7402,6 +7471,7 @@ const SectionCheck = ({
       if (update(b.mark) && fly) noteFlyOff(el);
     },
     "aria-label": `理解度 ${b.label}`,
+    className: "tap44",
     style: {
       padding: '4px 10px',
       minWidth: 36,
@@ -33849,7 +33919,9 @@ const App = () => {
   useEffect(() => {
     const onHash = () => {
       const h = location.hash.replace(/^#/, '').split(':')[0];
-      if (h && pageIds().includes(h)) setPage(h);
+      // ハッシュの無い URL（ポータルから開いた最初の画面）へ戻るボタンで戻ると h は空になる。
+      // 空を無視すると、アドレスはホームなのに前のページが出たまま残る
+      if (!h) setPage('home');else if (pageIds().includes(h)) setPage(h);
       // 本文の用語（Term）の「続きを用語集で読む」は #glossary:<用語> で来る。用語集の行は id が
       // "gl-<用語>" なので、下の節アンカーの着地では飛ばない。検索と同じ glossaryJump に渡す
       const parts = location.hash.replace(/^#/, '').split(':');
