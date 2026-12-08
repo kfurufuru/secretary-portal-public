@@ -12,7 +12,7 @@
 
 発電所から変電所まで超高圧で電力を運ぶ大動脈。送電分野（104問・科目最多）の中心テーマ。論説中心だが、電圧降下・電力損失の計算も毎年のように問われる。
 
-出題頻度: 最頻出（送電分野 104問）
+出題頻度: 最頻出（H18〜R08上 の25回で、K1 の略称「架」「送」に当たる79問。略称「地」「開」に当たる問も含めた送電分野の全体は104問）
 
 難易度: ★★★
 
@@ -517,17 +517,17 @@ E は距離 r に反比例（1/r で減衰）。導体表面（r = 導体半径 
 
 電圧降下（三相3線式）
 
- $\begin{aligned} \Delta V &= \sqrt{3}\,I \cr &\quad \times (R\cos\theta + X\sin\theta)\,[\text{V}] \end{aligned}$
+ $\begin{aligned} \Delta V &\approx \sqrt{3}\,I \cr &\quad \times (R\cos\theta + X\sin\theta)\,[\text{V}] \end{aligned}$
 
-√3 は (Rcosθ+Xsinθ) の外側全体にかかる。Vs = Vr + ΔV。
+√3 は (Rcosθ+Xsinθ) の外側全体にかかる。Vs ≈ Vr + ΔV。近似式（≈）で、送電端と受電端の電圧の位相差が小さいときに成り立つ（ベクトルの直角成分を無視して、大きさの差を測る）。θ は負荷の力率角で、遅れ負荷では X sinθ の項が＋、進み負荷では−（R cosθ − X sinθ）になる。
 
 02
 
 電圧降下（単相2線式）
 
- $\Delta V = 2I(R\cos\theta + X\sin\theta)\,[\text{V}]$
+ $\Delta V \approx 2I(R\cos\theta + X\sin\theta)\,[\text{V}]$
 
-往復2線分で係数は2。三相の √3 と取り違えない。
+往復2線分で係数は2。三相の √3 と取り違えない。式01と同じ近似で、進み負荷では X sinθ の項が−になる。
 
 03
 
