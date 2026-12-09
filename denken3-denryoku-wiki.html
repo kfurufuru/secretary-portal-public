@@ -5205,63 +5205,145 @@ const GenRotorPic = ({
   }, PIC_LIT)));
 };
 
-/* 電柱の図。上の腕金に高圧線（茶色の点）、中ほどに柱上変圧器、そのあいだに高圧カットアウト、下に低圧線3本。
+/* 電柱の図。線路の方向から見た正面図で、電線は高圧も低圧も切り口（点）で描く（視点を1つにそろえる）。
+   上の腕金に高圧線3本（ピンがいしの上の点）、その下の短い腕金に高圧カットアウト2個、電柱の左に吊った柱上変圧器、
+   右下の腕金に低圧線3本（単相3線式）。変圧器から低圧線への引出線は電柱の裏を通す（電柱を後から描いて隠す）。
    hl: trans / cutout */
 const PolePic = ({
   hl
-}) => /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("rect", _extends({
-  x: "57",
-  y: "4",
-  width: "6",
-  height: "76"
-}, PIC_IRON)), /*#__PURE__*/React.createElement("path", {
-  d: "M26 14 H94",
-  stroke: "var(--ink-soft)",
-  strokeWidth: "2"
-}), [30, 46, 78].map(x => /*#__PURE__*/React.createElement("circle", {
-  key: x,
-  cx: x,
-  cy: "11",
-  r: "2",
-  fill: "var(--warn)"
-})), /*#__PURE__*/React.createElement("path", {
-  d: "M30 13 V20 M46 13 V20 M30 31 V37 H40 V42 M46 31 V42",
-  fill: "none",
-  stroke: "var(--warn)",
-  strokeWidth: "1"
-}), /*#__PURE__*/React.createElement("rect", _extends({
-  x: "27",
-  y: "20",
-  width: "6",
-  height: "11",
-  rx: "1"
-}, hl === 'cutout' ? PIC_LIT : PIC_IRON)), /*#__PURE__*/React.createElement("rect", _extends({
-  x: "43",
-  y: "20",
-  width: "6",
-  height: "11",
-  rx: "1"
-}, hl === 'cutout' ? PIC_LIT : PIC_IRON)), /*#__PURE__*/React.createElement("rect", _extends({
-  x: "34",
-  y: "42",
-  width: "20",
-  height: "22",
-  rx: "3"
-}, hl === 'trans' ? PIC_LIT : PIC_IRON)), /*#__PURE__*/React.createElement("path", {
-  d: "M54 46 H57 M54 60 H57",
-  stroke: "var(--ink-soft)",
-  strokeWidth: "1.6"
-}), /*#__PURE__*/React.createElement("path", {
-  d: "M38 64 V74 H63 M44 64 V70 H63 M50 64 V66 H63",
-  fill: "none",
-  stroke: "var(--warn)",
-  strokeWidth: "1"
-}), [66, 70, 74].map(y => /*#__PURE__*/React.createElement("path", {
-  key: y,
-  d: `M63 ${y} H118`,
-  stroke: "var(--warn)",
-  strokeWidth: "1.2"
-})));
+}) => {
+  const W = {
+    fill: 'none',
+    stroke: 'var(--warn)',
+    strokeWidth: 1.1,
+    strokeLinecap: 'round'
+  };
+  const ARM = {
+    fill: 'var(--ink-soft)'
+  };
+  const pin = (x, y) => /*#__PURE__*/React.createElement("path", {
+    key: 'p' + x,
+    d: `M${x - 3} ${y} L${x - 2} ${y - 2.6} H${x + 2} L${x + 3} ${y} Z M${x - 1.5} ${y - 2.6} L${x - 1.1} ${y - 4.4} H${x + 1.1} L${x + 1.5} ${y - 2.6} Z`,
+    fill: "var(--bg)",
+    stroke: "var(--ink-soft)",
+    strokeWidth: "0.8",
+    strokeLinejoin: "round"
+  });
+  const wire = (x, y) => /*#__PURE__*/React.createElement("circle", {
+    key: 'w' + x,
+    cx: x,
+    cy: y,
+    r: "2",
+    fill: "var(--warn)"
+  });
+  const lit = on => on ? PIC_LIT : PIC_IRON;
+  const cutout = x => /*#__PURE__*/React.createElement("g", {
+    key: 'c' + x
+  }, /*#__PURE__*/React.createElement("rect", _extends({
+    x: x - 3.6,
+    y: "19",
+    width: "7.2",
+    height: "12",
+    rx: "1.4"
+  }, lit(hl === 'cutout'), {
+    strokeWidth: "1.1"
+  })), /*#__PURE__*/React.createElement("rect", {
+    x: x - 2,
+    y: "21.2",
+    width: "4",
+    height: "7.6",
+    rx: "0.8",
+    fill: "none",
+    stroke: hl === 'cutout' ? 'var(--accent)' : 'var(--ink-soft)',
+    strokeWidth: "0.7"
+  }), /*#__PURE__*/React.createElement("circle", {
+    cx: x,
+    cy: "25",
+    r: "0.9",
+    fill: hl === 'cutout' ? 'var(--accent)' : 'var(--ink-soft)'
+  }));
+  const bushing = x => /*#__PURE__*/React.createElement("path", {
+    key: 'b' + x,
+    d: `M${x - 1.3} 38.5 V33.5 H${x + 1.3} V38.5 M${x - 2.1} 37 H${x + 2.1} M${x - 2.1} 35 H${x + 2.1}`,
+    fill: "var(--bg)",
+    stroke: "var(--ink-soft)",
+    strokeWidth: "0.8"
+  });
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("path", _extends({
+    d: "M53.5 47.5 H95 Q98 47.5 98 50.5 V63 M53.5 51.5 H83 Q86 51.5 86 54.5 V63 M53.5 55.5 H71 Q74 55.5 74 58.5 V63"
+  }, W)), /*#__PURE__*/React.createElement("polygon", {
+    points: "57,1 63,1 64.4,80 55.6,80",
+    fill: "var(--bg)",
+    stroke: "var(--ink-soft)",
+    strokeWidth: "1.2",
+    strokeLinejoin: "round"
+  }), /*#__PURE__*/React.createElement("path", {
+    d: "M90 14.5 L63.2 22",
+    stroke: "var(--ink-soft)",
+    strokeWidth: "1"
+  }), /*#__PURE__*/React.createElement("rect", _extends({
+    x: "18",
+    y: "12",
+    width: "84",
+    height: "2.6",
+    rx: "0.6"
+  }, ARM)), [28, 44, 90].map(x => pin(x, 12)), [28, 44, 90].map(x => wire(x, 5.6)), /*#__PURE__*/React.createElement("path", _extends({
+    d: "M26.4 6.8 Q19 12 26.5 19 M42.4 6.8 Q35 12 42.5 19"
+  }, W)), /*#__PURE__*/React.createElement("rect", _extends({
+    x: "20",
+    y: "24",
+    width: "37",
+    height: "1.8",
+    rx: "0.5"
+  }, ARM)), [28, 44].map(cutout), /*#__PURE__*/React.createElement("path", _extends({
+    d: "M28 31 Q28 34 34.5 33.6 M44 31 Q44 34 47.5 33.6"
+  }, W)), /*#__PURE__*/React.createElement("path", {
+    d: "M52 44 H57 M52 59 H56.8",
+    stroke: "var(--ink-soft)",
+    strokeWidth: "2.4"
+  }), [34.5, 47.5].map(bushing), /*#__PURE__*/React.createElement("rect", _extends({
+    x: "29",
+    y: "38.5",
+    width: "24",
+    height: "2.6",
+    rx: "0.8"
+  }, lit(hl === 'trans'), {
+    strokeWidth: "1.1"
+  })), /*#__PURE__*/React.createElement("rect", _extends({
+    x: "30.5",
+    y: "41",
+    width: "21",
+    height: "21",
+    rx: "1.6"
+  }, lit(hl === 'trans'))), /*#__PURE__*/React.createElement("path", {
+    d: "M35 44.5 V58.5 M39 44.5 V58.5 M43 44.5 V58.5 M47 44.5 V58.5",
+    stroke: hl === 'trans' ? 'var(--accent)' : 'var(--ink-soft)',
+    strokeWidth: "0.7",
+    opacity: "0.7"
+  }), /*#__PURE__*/React.createElement("rect", _extends({
+    x: "58",
+    y: "69",
+    width: "46",
+    height: "2.4",
+    rx: "0.6"
+  }, ARM)), [74, 86, 98].map(x => /*#__PURE__*/React.createElement("rect", {
+    key: 's' + x,
+    x: x - 1.8,
+    y: "66",
+    width: "3.6",
+    height: "3",
+    rx: "0.8",
+    fill: "var(--bg)",
+    stroke: "var(--ink-soft)",
+    strokeWidth: "0.8"
+  })), [74, 86, 98].map(x => /*#__PURE__*/React.createElement("circle", {
+    key: 'l' + x,
+    cx: x,
+    cy: "64.6",
+    r: "2",
+    fill: "var(--warn)"
+  })));
+};
 
 /* ここから下の4枚は設備の形ではなく、学習者が取り違えやすい「関係」の図（外部監査の提案・PR #2538）。
    ベクトルは矢印で描く。矢じりは線の終わりに三角を足す（marker を使わない＝太さで矢じりが潰れない）。 */
@@ -5680,7 +5762,7 @@ const TERM_PICS = {
     })
   },
   'pole-trans': {
-    cap: '電柱の図。色の付いた大きな箱が柱上変圧器。上の高圧線2本（腕金の上の点）の間から受けて降圧し、下の3本の低圧線（単相3線式）へ送る',
+    cap: '電柱を線路の方向から見た図（電線は切り口の点で描く）。電柱の左に吊った、色の付いた大きな箱が柱上変圧器。いちばん上の腕金の高圧線3本のうち、左の2本の間から受けて降圧し、右下の腕金の低圧線3本（単相3線式）へ送る（引出線は電柱の裏を通る）',
     el: () => /*#__PURE__*/React.createElement(PolePic, {
       hl: "trans"
     })
@@ -5702,7 +5784,7 @@ const TERM_PICS = {
     el: () => /*#__PURE__*/React.createElement(ShortCircuitPic, null)
   },
   'pole-cutout': {
-    cap: '電柱の図。上の高圧線（腕金の上の点）と柱上変圧器（大きい箱）の間の、色の付いた2つの小さな箱が高圧カットアウト（高圧ヒューズを内蔵した開閉器。変圧器につなぐ高圧線1本ごとに入れる）',
+    cap: '電柱を線路の方向から見た図（電線は切り口の点で描く）。いちばん上の腕金の高圧線と、電柱の左に吊った柱上変圧器（大きい箱）の間で、短い腕金に付いた色の付いた2つの小さな箱が高圧カットアウト（高圧ヒューズを内蔵した開閉器。変圧器につなぐ高圧線1本ごとに入れる）',
     el: () => /*#__PURE__*/React.createElement(PolePic, {
       hl: "cutout"
     })
