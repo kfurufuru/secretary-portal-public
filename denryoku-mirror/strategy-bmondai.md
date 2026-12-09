@@ -6,8 +6,6 @@
 
 ホーム›B問題得点戦略
 
-✓ 移行済
-
 S2 · B-PROBLEM STRATEGY
 
 # B問題得点戦略

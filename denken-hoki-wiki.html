@@ -1277,6 +1277,16 @@
        （理論・機械・電力は .toc の上余白が 36px で、ボタンは上から 8〜42px を使う。法規は .toc を後から
        React 側で出すのでこの指定は効かず、法規の「目次」はボタンより左にあるため隠れない）。 */
     .toc { padding-top: 52px; }
+    /* タッチ端末では、押せる範囲の高さを 44px にする（WCAG 2.5.5 の目安。機械Wiki 監査 M09）。見た目の大きさは変えない
+       （大きくすると右上の文字を隠す。上の 600px の注を参照）。1文字と「⋯」の間は 2px しかないので横には広げない
+       （広げると隣どうしの押せる範囲が重なる）。広げるのは上下 9px ずつで、枠の外へ出るのは下の約 6px だけ。 */
+    @media (pointer: coarse) {
+      .ws-seg, .ws-more > summary { position: relative; }
+      .ws-seg::after, .ws-more > summary::after { content: ""; position: absolute; left: 0; right: 0; top: -9px; bottom: -9px; }
+      .ws-menu a, .ws-menu .ws-export { padding-top: 11px; padding-bottom: 11px; min-height: 44px; box-sizing: border-box; }
+      /* 項目を高くしたぶんメニューが伸びるので、画面の高さに収め、はみ出す分は中でスクロールさせる（横向きのスマホなど） */
+      .ws-menu { max-height: calc(100vh - 56px); max-height: calc(100dvh - 56px); overflow-y: auto; }
+    }
     @media (prefers-reduced-motion: reduce) {
       .wiki-switch *, .wiki-switch *::before { animation: none !important; transition: none !important; }
     }
@@ -11793,6 +11803,19 @@ function noteFlyOff(fromEl) {
     setTimeout(done, duration + 400);
   } catch (e) {}
 }
+function hokiStore(key, value) {
+  try {
+    if (value === null) localStorage.removeItem(key);else localStorage.setItem(key, value);
+  } catch (e) {
+    return false;
+  }
+  try {
+    return localStorage.getItem(key) === value;
+  } catch (e) {
+    return true;
+  }
+}
+const HOKI_SAVE_FAILED_MSG = '未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。表示は前の判定のまま。';
 function SectionCheck({
   pageId,
   sectionId,
@@ -11833,32 +11856,37 @@ function SectionCheck({
     }
   };
   const [status, setStatus] = React.useState(loadStatus);
+  const [saveFailed, setSaveFailed] = React.useState(false);
   const update = newStatus => {
     const next = newStatus === status ? '' : newStatus;
+    let value = null;
+    if (next) {
+      let cur = null;
+      try {
+        const raw = localStorage.getItem(key);
+        cur = raw ? JSON.parse(raw) : null;
+      } catch (e) {}
+      const nowIso = new Date().toISOString();
+      const payload = Object.assign({}, cur || {}, {
+        status: MARK_TO_STATUS[next] || 'review',
+        mark: next,
+        updatedAt: nowIso,
+        articleUrl: typeof location !== 'undefined' ? location.origin + location.pathname + '#' + pageId : '',
+        articleTitle: pageTitle() + ' — セクション理解度',
+        itemTitle: 'セクション: ' + sectionId,
+        itemType: 'section',
+        firstSeenAt: cur && cur.firstSeenAt || nowIso,
+        reviewCount: (cur && cur.reviewCount || 0) + 1
+      });
+      value = JSON.stringify(payload);
+    }
+    if (!hokiStore(key, value)) {
+      setSaveFailed(true);
+      return false;
+    }
+    setSaveFailed(false);
     setStatus(next);
     try {
-      if (next) {
-        let cur = null;
-        try {
-          const raw = localStorage.getItem(key);
-          cur = raw ? JSON.parse(raw) : null;
-        } catch (e) {}
-        const nowIso = new Date().toISOString();
-        const payload = Object.assign({}, cur || {}, {
-          status: MARK_TO_STATUS[next] || 'review',
-          mark: next,
-          updatedAt: nowIso,
-          articleUrl: typeof location !== 'undefined' ? location.origin + location.pathname + '#' + pageId : '',
-          articleTitle: pageTitle() + ' — セクション理解度',
-          itemTitle: 'セクション: ' + sectionId,
-          itemType: 'section',
-          firstSeenAt: cur && cur.firstSeenAt || nowIso,
-          reviewCount: (cur && cur.reviewCount || 0) + 1
-        });
-        localStorage.setItem(key, JSON.stringify(payload));
-      } else {
-        localStorage.removeItem(key);
-      }
       window.dispatchEvent(new CustomEvent('section-check-changed', {
         detail: {
           key,
@@ -11866,6 +11894,7 @@ function SectionCheck({
         }
       }));
     } catch {}
+    return true;
   };
   const buttons = [{
     mark: '◎',
@@ -11905,8 +11934,9 @@ function SectionCheck({
   }, "📊 このセクションの理解度:"), buttons.map(b => React.createElement("button", {
     key: b.mark,
     onClick: e => {
-      if (b.mark !== status && NOTE_STATUSES.includes(MARK_TO_STATUS[b.mark])) noteFlyOff(e.currentTarget);
-      update(b.mark);
+      const el = e.currentTarget;
+      const fly = b.mark !== status && NOTE_STATUSES.includes(MARK_TO_STATUS[b.mark]);
+      if (update(b.mark) && fly) noteFlyOff(el);
     },
     "aria-label": `理解度 ${b.label}`,
     style: {
@@ -11930,7 +11960,13 @@ function SectionCheck({
     style: {
       color: 'var(--ink-2)'
     }
-  }, status)));
+  }, status)), saveFailed && React.createElement("span", {
+    role: "alert",
+    style: {
+      fontSize: 12,
+      color: 'var(--dgm-red)'
+    }
+  }, HOKI_SAVE_FAILED_MSG));
 }
 function SectionCheckSummary({
   pageId,
@@ -12237,6 +12273,7 @@ function TrapTable({
     return r;
   };
   const [records, setRecords] = React.useState(loadAll);
+  const [saveFailedRow, setSaveFailedRow] = React.useState(null);
   const prevRef = React.useRef(null);
   if (prevRef.current === null) prevRef.current = records;
   const [answered, setAnswered] = React.useState({});
@@ -12260,9 +12297,10 @@ function TrapTable({
     const cur = records[i];
     let next;
     if (cur && cur.status === status) {
-      try {
-        localStorage.removeItem(storageKey(t));
-      } catch (e) {}
+      if (!hokiStore(storageKey(t), null)) {
+        setSaveFailedRow(i);
+        return false;
+      }
       next = null;
     } else {
       const nowIso = new Date().toISOString();
@@ -12283,15 +12321,18 @@ function TrapTable({
         payload.lastAnswerCorrect = isChoice ? ans === t.answer : ans === '誤';
         payload.lastAnswerAt = nowIso;
       }
-      try {
-        localStorage.setItem(storageKey(t), JSON.stringify(payload));
-      } catch (e) {}
+      if (!hokiStore(storageKey(t), JSON.stringify(payload))) {
+        setSaveFailedRow(i);
+        return false;
+      }
       next = payload;
     }
+    setSaveFailedRow(null);
     setRecords(prev => ({
       ...prev,
       [i]: next
     }));
+    return true;
   };
   return React.createElement("div", {
     style: {
@@ -12483,8 +12524,8 @@ function TrapTable({
         key: b.status,
         type: "button",
         onClick: e => {
-          if (!active && NOTE_STATUSES.includes(b.status)) noteFlyOff(e.currentTarget);
-          setRecord(i, trap, b.status);
+          const el = e.currentTarget;
+          if (setRecord(i, trap, b.status) && !active && NOTE_STATUSES.includes(b.status)) noteFlyOff(el);
         },
         title: active ? 'もう一度押すと記録解除' : b.label + 'として記録（間違いノートへ）',
         "aria-label": b.label,
@@ -12506,7 +12547,17 @@ function TrapTable({
           transition: 'all 0.12s'
         }
       }, b.icon, " ", b.label);
-    })) : React.createElement("span", {
+    }), saveFailedRow === i && React.createElement("span", {
+      role: "alert",
+      style: {
+        maxWidth: 160,
+        whiteSpace: 'normal',
+        fontSize: 11,
+        lineHeight: 1.5,
+        color: 'var(--dgm-red)',
+        textAlign: 'left'
+      }
+    }, HOKI_SAVE_FAILED_MSG)) : React.createElement("span", {
       style: {
         color: 'var(--ink-3)',
         fontSize: 11
@@ -12781,13 +12832,15 @@ function QuickReview({
     return r;
   };
   const [records, setRecords] = React.useState(loadAll);
+  const [saveFailedRow, setSaveFailedRow] = React.useState(null);
   const setRecord = (i, status) => {
     const cur = records[i];
     let next;
     if (cur && cur.status === status) {
-      try {
-        localStorage.removeItem(storageKey(i));
-      } catch (e) {}
+      if (!hokiStore(storageKey(i), null)) {
+        setSaveFailedRow(i);
+        return false;
+      }
       next = null;
     } else {
       const nowIso = new Date().toISOString();
@@ -12802,15 +12855,18 @@ function QuickReview({
         firstSeenAt: cur && cur.firstSeenAt || nowIso,
         reviewCount: (cur && cur.reviewCount || 0) + 1
       });
-      try {
-        localStorage.setItem(storageKey(i), JSON.stringify(payload));
-      } catch (e) {}
+      if (!hokiStore(storageKey(i), JSON.stringify(payload))) {
+        setSaveFailedRow(i);
+        return false;
+      }
       next = payload;
     }
+    setSaveFailedRow(null);
     setRecords(prev => ({
       ...prev,
       [i]: next
     }));
+    return true;
   };
   return React.createElement("div", {
     className: "quick-review",
@@ -12876,8 +12932,8 @@ function QuickReview({
         key: s.key,
         type: "button",
         onClick: e => {
-          if (!active && NOTE_STATUSES.includes(s.key)) noteFlyOff(e.currentTarget);
-          setRecord(i, s.key);
+          const el = e.currentTarget;
+          if (setRecord(i, s.key) && !active && NOTE_STATUSES.includes(s.key)) noteFlyOff(el);
         },
         style: {
           display: 'inline-flex',
@@ -12912,7 +12968,14 @@ function QuickReview({
         color: 'var(--ink-3)',
         fontVariantNumeric: 'tabular-nums'
       }
-    }, qrFormatTs(rec.updatedAt))));
+    }, qrFormatTs(rec.updatedAt)), saveFailedRow === i && React.createElement("span", {
+      role: "alert",
+      style: {
+        flexBasis: '100%',
+        fontSize: 12,
+        color: 'var(--dgm-red)'
+      }
+    }, HOKI_SAVE_FAILED_MSG)));
   }));
 }
 function CrossRef({
@@ -14757,11 +14820,19 @@ function useFlashcardDeck(cards, storageKey) {
       setLastBackup('');
     }
   }, [storageKey]);
+  const [saveFailed, setSaveFailed] = React.useState(false);
+  const [mirrorFailedIds, setMirrorFailedIds] = React.useState([]);
+  const markMirror = React.useCallback((id, ok) => {
+    setMirrorFailedIds(ids => ok ? ids.filter(x => x !== id) : ids.indexOf(id) >= 0 ? ids : ids.concat([id]));
+  }, []);
   const persist = React.useCallback(next => {
+    if (!hokiStore(storageKey, JSON.stringify(next))) {
+      setSaveFailed(true);
+      return false;
+    }
+    setSaveFailed(false);
     setProgress(next);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-    } catch (e) {}
+    return true;
   }, [storageKey]);
   const getEntry = React.useCallback(id => progress[id] || null, [progress]);
   const getStage = React.useCallback(id => {
@@ -14820,11 +14891,12 @@ function useFlashcardDeck(cards, storageKey) {
     const next = Object.assign({}, progress, {
       [id]: e
     });
-    persist(next);
+    if (!persist(next)) return false;
+    const mirrorKey = `denken_check::hoki_chokuzen-yougo::glossary_${id}`;
+    let mirrorValue;
     try {
       if (result === 'wrong' || result === 'unsure') {
         const card = (Array.isArray(cards) ? cards : []).find(c => c.id === id);
-        const mirrorKey = `denken_check::hoki_chokuzen-yougo::glossary_${id}`;
         const nowIso = new Date().toISOString();
         let curMirror = null;
         try {
@@ -14842,14 +14914,23 @@ function useFlashcardDeck(cards, storageKey) {
           firstSeenAt: curMirror && curMirror.firstSeenAt || nowIso,
           reviewCount: (curMirror && curMirror.reviewCount || 0) + 1
         });
-        localStorage.setItem(mirrorKey, JSON.stringify(payload));
+        mirrorValue = JSON.stringify(payload);
       } else if (result === 'correct') {
-        try {
-          localStorage.removeItem(`denken_check::hoki_chokuzen-yougo::glossary_${id}`);
-        } catch (er) {}
+        mirrorValue = null;
+      } else {
+        return true;
       }
-    } catch (e2) {}
-  }, [progress, persist, cards]);
+    } catch (e2) {
+      markMirror(id, false);
+      return false;
+    }
+    if (!hokiStore(mirrorKey, mirrorValue)) {
+      markMirror(id, false);
+      return false;
+    }
+    markMirror(id, true);
+    return true;
+  }, [progress, persist, cards, markMirror]);
   const addMemo = React.useCallback((id, text) => {
     text = String(text || '').slice(0, MEMO_MAX).trim();
     if (!text) return;
@@ -14869,7 +14950,7 @@ function useFlashcardDeck(cards, storageKey) {
     const next = Object.assign({}, progress, {
       [id]: e
     });
-    persist(next);
+    return persist(next);
   }, [progress, persist]);
   const toggleMemoResolved = React.useCallback((id, idx) => {
     const cur = progress[id];
@@ -14939,7 +15020,7 @@ function useFlashcardDeck(cards, storageKey) {
               const v = incoming[keys[i]];
               if (!v || typeof v !== 'object') throw new Error('エントリ ' + keys[i] + ' が不正');
             }
-            persist(incoming);
+            if (!persist(incoming)) throw new Error('この端末に保存できなかった（プライベートブラウズ・容量不足など）');
             resolve(keys.length);
           } catch (err) {
             reject(err);
@@ -14971,7 +15052,8 @@ function useFlashcardDeck(cards, storageKey) {
     exportProgress,
     importProgress,
     resetProgress,
-    lastBackup
+    lastBackup,
+    saveFailed: saveFailed || mirrorFailedIds.length > 0
   };
 }
 function StageBadge({
@@ -15026,8 +15108,12 @@ function MemoModal({
   React.useEffect(() => {
     if (taRef.current) taRef.current.focus();
   }, []);
+  const [memoFailed, setMemoFailed] = React.useState(false);
   const handleSave = () => {
-    if (text.trim()) deck.addMemo(term.id, text);
+    if (text.trim() && !deck.addMemo(term.id, text)) {
+      setMemoFailed(true);
+      return;
+    }
     onClose();
   };
   return React.createElement("div", {
@@ -15146,7 +15232,14 @@ function MemoModal({
       marginTop: 4,
       whiteSpace: 'pre-wrap'
     }
-  }, n.text))))), React.createElement("div", {
+  }, n.text))))), memoFailed && React.createElement("div", {
+    role: "alert",
+    style: {
+      marginTop: 12,
+      fontSize: 12,
+      color: 'var(--dgm-red)'
+    }
+  }, "未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。入力した文は消していない。"), React.createElement("div", {
     style: {
       display: 'flex',
       gap: 8,
@@ -16932,7 +17025,17 @@ function ChokuzenYougoPage({
         marginBottom: -1
       }
     }, tab.label);
-  })), React.createElement("div", {
+  })), deck.saveFailed && React.createElement("div", {
+    role: "alert",
+    style: {
+      margin: '0 0 12px',
+      padding: '8px 12px',
+      border: '1px solid var(--dgm-red)',
+      borderRadius: 'var(--radius)',
+      fontSize: 12,
+      color: 'var(--dgm-red)'
+    }
+  }, "未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。直前の回答・メモは学習記録か間違いノートに残っていない。"), React.createElement("div", {
     style: {
       marginBottom: 24
     }
@@ -18702,7 +18805,7 @@ function MachigaiNotePage({
         textDecoration: 'none',
         fontWeight: 600
       }
-    }, "📖 Wikiで詳しく見る ↗")), React.createElement("div", {
+    }, "Wikiで詳しく見る ↗")), React.createElement("div", {
       style: {
         display: 'flex',
         flexWrap: 'wrap',
@@ -22142,7 +22245,7 @@ function BshuSetsuchiPage({
       fontSize: 12,
       color: 'var(--ink-3)'
     }
-  }, "📖 ", React.createElement("strong", null, "条文の全体像・解説"), "は denken-wiki 参照："), React.createElement("div", {
+  }, React.createElement("strong", null, "条文の全体像・解説"), "は denken-wiki 参照："), React.createElement("div", {
     style: {
       marginTop: 8,
       display: 'flex',
@@ -24101,7 +24204,7 @@ function BshuSetsuchiPage({
     style: {
       color: 'var(--good)'
     }
-  }, "✓ チェック"), "：3問とも ①Ig+t確認 → ②係数選択 → ③割り算 → ④以下で答える → ⑤目的、の同じ5ステップで解ける。", React.createElement("strong", null, "Ig や遮断時間が変わっても5ステップは不変"), "。これがB種接地計算の本質。"), React.createElement("h2", {
+  }, "チェック"), "：3問とも ①Ig+t確認 → ②係数選択 → ③割り算 → ④以下で答える → ⑤目的、の同じ5ステップで解ける。", React.createElement("strong", null, "Ig や遮断時間が変わっても5ステップは不変"), "。これがB種接地計算の本質。"), React.createElement("h2", {
     id: "joji-current"
   }, "12.6 過去問演習②（常時流れる電流 — テブナンの定理）"), React.createElement(SectionCheck, {
     pageId: "bshu-setsuchi",
@@ -25934,7 +26037,7 @@ function HichuseiJirakuPage({
       fontSize: 12,
       color: 'var(--ink-3)'
     }
-  }, "📖 ", React.createElement("strong", null, "条文の全体像・解説"), "は denken-wiki 参照："), React.createElement("div", {
+  }, React.createElement("strong", null, "条文の全体像・解説"), "は denken-wiki 参照："), React.createElement("div", {
     style: {
       marginTop: 8,
       display: 'flex',
@@ -31203,7 +31306,7 @@ function HichuseiJirakuPage({
     style: {
       color: 'var(--good)'
     }
-  }, "✓ チェック"), "：3問とも I", React.createElement("sub", null, "g"), "=2√3πfV(C₁+C₂) の同じ公式。①②は系統全体C、③はZCT検出でC₂のみ。", React.createElement("strong", null, "V・f・C が変わっても係数 2√3π(≒10.88) は不変"), "。これが中性点非接地系地絡電流の本質。"), React.createElement("h2", {
+  }, "チェック"), "：3問とも I", React.createElement("sub", null, "g"), "=2√3πfV(C₁+C₂) の同じ公式。①②は系統全体C、③はZCT検出でC₂のみ。", React.createElement("strong", null, "V・f・C が変わっても係数 2√3π(≒10.88) は不変"), "。これが中性点非接地系地絡電流の本質。"), React.createElement("h2", {
     id: "practical"
   }, "16. 実務メモ：絶縁監視・警報・継続運転"), React.createElement(SectionCheck, {
     pageId: "hichusei-jiraku",
@@ -41447,7 +41550,7 @@ function ZetsuenTairyokuPage({
     style: {
       color: 'var(--good)'
     }
-  }, "✓ チェック"), "：5問とも", React.createElement("strong", null, "同じ骨格"), "で解ける。", React.createElement("strong", null, "電圧が変われば倍率区分が、こう長が変わればC・容量が、電源が小さければリアクトルの差分計算が加わるが、計算の骨格（最大使用電圧→試験電圧→I=2πfCV（1線あたりCなら×3）→S=V·I）は不変"), "。これが絶縁耐力 計算Bの本質。"), React.createElement("h2", {
+  }, "チェック"), "：5問とも", React.createElement("strong", null, "同じ骨格"), "で解ける。", React.createElement("strong", null, "電圧が変われば倍率区分が、こう長が変わればC・容量が、電源が小さければリアクトルの差分計算が加わるが、計算の骨格（最大使用電圧→試験電圧→I=2πfCV（1線あたりCなら×3）→S=V·I）は不変"), "。これが絶縁耐力 計算Bの本質。"), React.createElement("h2", {
     id: "cross-ref"
   }, "11. 掛け算出題パターン"), React.createElement(SectionCheck, {
     pageId: "zetsuen-tairyoku",
@@ -47345,7 +47448,7 @@ function KosakubutsuBunruiPage({
       margin: '4px 0 16px',
       lineHeight: 1.7
     }
-  }, "📖 ", React.createElement("strong", null, "改正の背景（趣旨）"), ": 太陽光10〜50kWなどの小規模再エネ設備はもともと一般用だったが、FIT制度以降に設置数が急増し事故・被害の報告も増えたことを受け、2022年改正で事業用側の「小規模事業用」へ位置づけを変更（格上げ）し、設置者の届出＋使用前自己確認を義務づけた（改正趣旨・上の閾値表とセットで理解）。"), React.createElement("h2", {
+  }, React.createElement("strong", null, "改正の背景（趣旨）"), ": 太陽光10〜50kWなどの小規模再エネ設備はもともと一般用だったが、FIT制度以降に設置数が急増し事故・被害の報告も増えたことを受け、2022年改正で事業用側の「小規模事業用」へ位置づけを変更（格上げ）し、設置者の届出＋使用前自己確認を義務づけた（改正趣旨・上の閾値表とセットで理解）。"), React.createElement("h2", {
     id: "four-bunrui"
   }, "4区分の義務マトリクス（2022年改正後）"), React.createElement(MemTable, {
     headers: ["義務項目", "一般用", "小規模事業用", "自家用", "電力会社等"],
@@ -48534,7 +48637,7 @@ function ShuninGijutsusyaPage({
     }
   }, "マクロ（解く道具）は、この下の", React.createElement("strong", null, "監督範囲の数直線図・43条項番表・届出/許可/承認の手続種別表"), "がそのまま該当。2項＝許可／3項＝届出の入替ひっかけに注意。")), React.createElement(DenkenWikiCTA, {
     url: "https://kfurufuru.github.io/denken-wiki/themes/shunin-gijutsusha/?h=%E4%B8%BB%E4%BB%BB%E6%8A%80%E8%A1%93%E8%80%85",
-    label: "📖 詳細解説は denken-wiki で",
+    label: "詳細解説は denken-wiki で",
     note: "許可選任・兼任承認・外部委託承認の条文根拠と手続詳細は denken-wiki が SOT。"
   }), React.createElement("h2", {
     id: "why"
@@ -53625,7 +53728,7 @@ function Jigyou57ChousaPage({
       fontSize: 12,
       color: 'var(--ink-3)'
     }
-  }, "📖 ", React.createElement("strong", null, "条文の全体像・解説・罰則条番号"), "は denken-wiki SoT 参照："), React.createElement("div", {
+  }, React.createElement("strong", null, "条文の全体像・解説・罰則条番号"), "は denken-wiki SoT 参照："), React.createElement("div", {
     style: {
       marginTop: 8,
       display: 'flex',
@@ -55300,7 +55403,7 @@ function DenroZetsuenPage({
       fontSize: 12,
       color: 'var(--ink-3)'
     }
-  }, "📖 ", React.createElement("strong", null, "条文の全体像・かみ砕き解説"), "は denken-wiki の3ページ参照："), React.createElement("div", {
+  }, React.createElement("strong", null, "条文の全体像・かみ砕き解説"), "は denken-wiki の3ページ参照："), React.createElement("div", {
     style: {
       marginTop: 8,
       display: 'flex',
@@ -59800,7 +59903,7 @@ function JuutakuTaichiDenatsuPage({
       fontSize: 12,
       color: 'var(--ink-3)'
     }
-  }, "📖 ", React.createElement("strong", null, "条文の全体像・かみ砕き解説"), "は denken-wiki 参照："), React.createElement("div", {
+  }, React.createElement("strong", null, "条文の全体像・かみ砕き解説"), "は denken-wiki 参照："), React.createElement("div", {
     style: {
       marginTop: 8,
       display: 'flex',
@@ -60249,7 +60352,7 @@ function TeiatsuDensenroZetsuenPage({
       fontSize: 12,
       color: 'var(--ink-3)'
     }
-  }, "📖 ", React.createElement("strong", null, "条文の全体像・原文逐語解析・かみ砕き解説（13セクション）"), "は denken-wiki 第22条 を参照："), React.createElement("a", {
+  }, React.createElement("strong", null, "条文の全体像・原文逐語解析・かみ砕き解説（13セクション）"), "は denken-wiki 第22条 を参照："), React.createElement("a", {
     href: "https://kfurufuru.github.io/denken-wiki/articles/kijun/22/",
     target: "_blank",
     rel: "noopener noreferrer",
@@ -63159,7 +63262,7 @@ function TeiatsuDensenroZetsuenPage({
     style: {
       color: 'var(--good)'
     }
-  }, "✓ チェック"), "：3問とも ① V", React.createElement("sub", null, "L"), " で I", React.createElement("sub", null, "m"), " を出す ② 2000で割る ③ n を確認して掛ける ④ R は対地電圧 V", React.createElement("sub", null, "E"), " ÷ 1線分 I", React.createElement("sub", null, "g"), "(1)、の同じ手順で解ける。", React.createElement("strong", null, "容量・電圧・線数が変わっても5ステップは不変"), "。これが第22条の本質。"), React.createElement("h2", {
+  }, "チェック"), "：3問とも ① V", React.createElement("sub", null, "L"), " で I", React.createElement("sub", null, "m"), " を出す ② 2000で割る ③ n を確認して掛ける ④ R は対地電圧 V", React.createElement("sub", null, "E"), " ÷ 1線分 I", React.createElement("sub", null, "g"), "(1)、の同じ手順で解ける。", React.createElement("strong", null, "容量・電圧・線数が変わっても5ステップは不変"), "。これが第22条の本質。"), React.createElement("h2", {
     id: "related-laws"
   }, "17. 関連法規（条文との対応）"), React.createElement(SectionCheck, {
     pageId: "teiatsu-densenro-zetsuen",
@@ -63502,7 +63605,7 @@ function SetsuchiKojiPage({
       fontSize: 12,
       color: 'var(--ink-3)'
     }
-  }, "📖 ", React.createElement("strong", null, "条文の全体像・解説"), "は denken-wiki の3ページ参照："), React.createElement("div", {
+  }, React.createElement("strong", null, "条文の全体像・解説"), "は denken-wiki の3ページ参照："), React.createElement("div", {
     style: {
       marginTop: 8,
       display: 'flex',
@@ -70162,7 +70265,7 @@ function HaisenShiyouDensenPage({
       fontSize: 12,
       color: 'var(--ink-3)'
     }
-  }, "📖 ", React.createElement("strong", null, "条文の全体像・原文逐語解析"), "は denken-wiki 参照："), React.createElement("div", {
+  }, React.createElement("strong", null, "条文の全体像・原文逐語解析"), "は denken-wiki 参照："), React.createElement("div", {
     style: {
       marginTop: 8,
       display: 'flex',
@@ -70629,7 +70732,7 @@ function ShoreiD27YudoKandenBoushiPage({
       fontSize: 12,
       color: 'var(--ink-3)'
     }
-  }, "📖 ", React.createElement("strong", null, "条文の全体像・原文逐語解析・かみ砕き解説"), "は denken-wiki 第27条（整備予定・後続 PR）。当面は本ページ 2節 条文逐語ボックスを SOT として参照。"), React.createElement("div", {
+  }, React.createElement("strong", null, "条文の全体像・原文逐語解析・かみ砕き解説"), "は denken-wiki 第27条（整備予定・後続 PR）。当面は本ページ 2節 条文逐語ボックスを SOT として参照。"), React.createElement("div", {
     style: {
       marginTop: 10,
       fontSize: 11,
@@ -72051,7 +72154,7 @@ function YudoTsushinShogaiPage({
       fontSize: 12.5,
       lineHeight: 1.7
     }
-  }, "📖 ", React.createElement("strong", null, "第27条（静電・電磁誘導による感電防止）の逐語・物理イメージ・深掘り"), " は専用ページへ。", React.createElement("span", {
+  }, React.createElement("strong", null, "第27条（静電・電磁誘導による感電防止）の逐語・物理イメージ・深掘り"), " は専用ページへ。", React.createElement("span", {
     onClick: () => onNav && onNav('shorei-27-yudo-kanden-boushi'),
     style: {
       color: 'var(--accent-ink)',
@@ -72511,7 +72614,7 @@ function JuyoritsuGainenPage({
     }
   }, "※ 高圧需要家の契約電力（500kW未満の実量制）は、この「30分ごとの最大需要電力」で決まる（各一般送配電事業者の", React.createElement("strong", null, "託送供給等約款"), "に基づく運用）。これは料金制度上の定義で法令条文ではない。"))), React.createElement(DenkenWikiCTA, {
     url: "https://kfurufuru.github.io/denken-wiki/themes/juyoritsu-fukaritsu/?h=%E9%9C%80%E8%A6%81",
-    label: "📖 詳細解説は denken-wiki で",
+    label: "詳細解説は denken-wiki で",
     note: "物理的意味・経済性指標・条文根拠は denken-wiki が SOT。"
   }), React.createElement("h2", {
     id: "formulas"
@@ -74412,7 +74515,7 @@ function JuyoritsuKeisanPage({
     style: {
       color: 'var(--good)'
     }
-  }, "✓ チェック"), "：3問とも", React.createElement("strong", null, "分子と分母をセットで固定"), "すれば解ける。", React.createElement("strong", null, "変数が容量・工場数・期間に変わっても、需要率＝最大÷設備／負荷率＝平均÷最大／不等率＝各和÷合成 の骨格は不変"), "。とくに", React.createElement("strong", {
+  }, "チェック"), "：3問とも", React.createElement("strong", null, "分子と分母をセットで固定"), "すれば解ける。", React.createElement("strong", null, "変数が容量・工場数・期間に変わっても、需要率＝最大÷設備／負荷率＝平均÷最大／不等率＝各和÷合成 の骨格は不変"), "。とくに", React.createElement("strong", {
     style: {
       color: 'var(--warn)'
     }
@@ -76140,7 +76243,7 @@ function KakomonSetsuchiPage({
       background: 'var(--bg-elev)',
       border: '1px solid var(--border)'
     }
-  }, "📖 まず俯瞰してから ↓")), React.createElement(MetaStrip, {
+  }, "まず俯瞰してから ↓")), React.createElement(MetaStrip, {
     ch: "過去問",
     category: "テーマ別演習・接地",
     importance: "S",
@@ -93551,33 +93654,36 @@ function KakomonRecordButtons({
     color: 'var(--dgm-red)',
     icon: '✗'
   }];
+  const [saveFailed, setSaveFailed] = React.useState(false);
   const update = s => {
     const next = s === status ? '' : s;
+    let value = null;
+    if (next) {
+      let cur = null;
+      try {
+        const raw = localStorage.getItem(key);
+        cur = raw ? JSON.parse(raw) : null;
+      } catch (e) {}
+      const nowIso = new Date().toISOString();
+      const payload = Object.assign({}, cur || {}, {
+        status: next,
+        updatedAt: nowIso,
+        articleUrl: typeof location !== 'undefined' ? location.origin + location.pathname + '#' + pageId : '',
+        articleTitle: articleTitle,
+        itemTitle: qTitle,
+        itemType: 'kakomon-theme',
+        memo: evidence && evidence.length ? '根拠: ' + evidence.join('・') : '',
+        firstSeenAt: cur && cur.firstSeenAt || nowIso,
+        reviewCount: (cur && cur.reviewCount || 0) + 1
+      });
+      value = JSON.stringify(payload);
+    }
+    if (!hokiStore(key, value)) {
+      setSaveFailed(true);
+      return;
+    }
+    setSaveFailed(false);
     setStatus(next);
-    try {
-      if (next) {
-        let cur = null;
-        try {
-          const raw = localStorage.getItem(key);
-          cur = raw ? JSON.parse(raw) : null;
-        } catch (e) {}
-        const nowIso = new Date().toISOString();
-        const payload = Object.assign({}, cur || {}, {
-          status: next,
-          updatedAt: nowIso,
-          articleUrl: typeof location !== 'undefined' ? location.origin + location.pathname + '#' + pageId : '',
-          articleTitle: articleTitle,
-          itemTitle: qTitle,
-          itemType: 'kakomon-theme',
-          memo: evidence && evidence.length ? '根拠: ' + evidence.join('・') : '',
-          firstSeenAt: cur && cur.firstSeenAt || nowIso,
-          reviewCount: (cur && cur.reviewCount || 0) + 1
-        });
-        localStorage.setItem(key, JSON.stringify(payload));
-      } else {
-        localStorage.removeItem(key);
-      }
-    } catch (e) {}
   };
   return React.createElement("div", {
     style: {
@@ -93605,7 +93711,13 @@ function KakomonRecordButtons({
       color: status === s.key ? '#fff' : 'var(--ink-2)',
       border: status === s.key ? `1px solid ${s.color}` : '1px solid var(--line)'
     }
-  }, s.icon, " ", s.label)));
+  }, s.icon, " ", s.label)), saveFailed && React.createElement("span", {
+    role: "alert",
+    style: {
+      fontSize: 12,
+      color: 'var(--dgm-red)'
+    }
+  }, HOKI_SAVE_FAILED_MSG));
 }
 function KakomonThemePage({
   onNav,
@@ -98013,7 +98125,7 @@ function HensyatsukiKorituPage({
       fontSize: 12,
       color: 'var(--ink-3)'
     }
-  }, "📖 ", React.createElement("strong", null, "変圧器の損失・効率の体系的解説"), "は denken-wiki が SoT："), React.createElement("a", {
+  }, React.createElement("strong", null, "変圧器の損失・効率の体系的解説"), "は denken-wiki が SoT："), React.createElement("a", {
     href: "https://kfurufuru.github.io/denken-wiki/",
     target: "_blank",
     rel: "noopener noreferrer",
@@ -99160,7 +99272,7 @@ function HensyatsukiKorituPage({
     style: {
       color: 'var(--good)'
     }
-  }, "✓ チェック"), "：①出力 → ②鉄損×24 → ③負荷率 → ④銅損Σα²t → ⑤η_d、の手順は不変。", React.createElement("strong", null, "「鉄損は24h一定」「銅損は負荷率の2乗」の2点"), "を外さなければ確実に得点できる。"), React.createElement("h2", {
+  }, "チェック"), "：①出力 → ②鉄損×24 → ③負荷率 → ④銅損Σα²t → ⑤η_d、の手順は不変。", React.createElement("strong", null, "「鉄損は24h一定」「銅損は負荷率の2乗」の2点"), "を外さなければ確実に得点できる。"), React.createElement("h2", {
     id: "related-law"
   }, "14. 関連項目（施設管理・効率）"), React.createElement(SectionCheck, {
     pageId: "henshatsuki-koritu",
@@ -99903,7 +100015,7 @@ function ShisenHikisamaPage({
       fontSize: 12,
       color: 'var(--ink-3)'
     }
-  }, "📖 ", React.createElement("strong", null, "支線の施設方法・条文の全体像"), "は denken-wiki が SoT："), React.createElement("a", {
+  }, React.createElement("strong", null, "支線の施設方法・条文の全体像"), "は denken-wiki が SoT："), React.createElement("a", {
     href: "https://kfurufuru.github.io/denken-wiki/",
     target: "_blank",
     rel: "noopener noreferrer",
@@ -101752,7 +101864,7 @@ function ShisenHikisamaPage({
     style: {
       color: 'var(--good)'
     }
-  }, "✓ チェック"), "：①角度の基準（電柱 or 地面） → ②sin θ → ③T=F/sin θ（高さ違いはモーメント） → ④素線1条 → ⑤n（切り上げ）、の手順は不変。", React.createElement("strong", null, "角度の定義と切り上げの2点を外さなければ確実に得点"), "できる。"), React.createElement("h2", {
+  }, "チェック"), "：①角度の基準（電柱 or 地面） → ②sin θ → ③T=F/sin θ（高さ違いはモーメント） → ④素線1条 → ⑤n（切り上げ）、の手順は不変。", React.createElement("strong", null, "角度の定義と切り上げの2点を外さなければ確実に得点"), "できる。"), React.createElement("h2", {
     id: "related-law"
   }, "14. 関連法規（条文との対応）"), React.createElement(SectionCheck, {
     pageId: "shisen-hikisama",
@@ -102015,7 +102127,7 @@ function DenatsuKoukaPage({
       fontSize: 12,
       color: 'var(--ink-3)'
     }
-  }, "📖 ", React.createElement("strong", null, "供給電圧維持義務など条文的な全体像"), "は denken-wiki が SoT："), React.createElement("a", {
+  }, React.createElement("strong", null, "供給電圧維持義務など条文的な全体像"), "は denken-wiki が SoT："), React.createElement("a", {
     href: "https://kfurufuru.github.io/denken-wiki/",
     target: "_blank",
     rel: "noopener noreferrer",
@@ -103276,7 +103388,7 @@ function DenatsuKoukaPage({
     style: {
       color: 'var(--good)'
     }
-  }, "✓ チェック"), "：3問とも ①方式→係数 → ②R・X → ③sin θ → ④括弧内 → ⑤e、の同じ手順で解ける。", React.createElement("strong", null, "方式が変わっても括弧内（R cos θ + X sin θ）は不変で、係数 k だけが変わる"), "のが電圧降下計算の本質。"), React.createElement("h2", {
+  }, "チェック"), "：3問とも ①方式→係数 → ②R・X → ③sin θ → ④括弧内 → ⑤e、の同じ手順で解ける。", React.createElement("strong", null, "方式が変わっても括弧内（R cos θ + X sin θ）は不変で、係数 k だけが変わる"), "のが電圧降下計算の本質。"), React.createElement("h2", {
     id: "related-law"
   }, "14. 関連法規（条文との対応）"), React.createElement(SectionCheck, {
     pageId: "denatsu-kouka",
@@ -103539,7 +103651,7 @@ function RyoritsuKaizenPage({
       fontSize: 12,
       color: 'var(--ink-3)'
     }
-  }, "📖 ", React.createElement("strong", null, "力率改善の権威ある全体像・原文逐語"), "は denken-wiki が SoT："), React.createElement("a", {
+  }, React.createElement("strong", null, "力率改善の権威ある全体像・原文逐語"), "は denken-wiki が SoT："), React.createElement("a", {
     href: "https://kfurufuru.github.io/denken-wiki/themes/ryokuritsu-kaizen/",
     target: "_blank",
     rel: "noopener noreferrer",
@@ -104943,7 +105055,7 @@ function RyoritsuKaizenPage({
     style: {
       color: 'var(--good)'
     }
-  }, "✓ チェック"), "：3問とも ①P[kW] 確定 → ②tan 値 → ③引き算 → ④P × tan 差 = Q", React.createElement("sub", null, "c"), "、の同じ4ステップで解ける。", React.createElement("strong", null, "cos θ や P が変わっても手順は不変"), "。これが力率改善計算の本質。"), React.createElement("h2", {
+  }, "チェック"), "：3問とも ①P[kW] 確定 → ②tan 値 → ③引き算 → ④P × tan 差 = Q", React.createElement("sub", null, "c"), "、の同じ4ステップで解ける。", React.createElement("strong", null, "cos θ や P が変わっても手順は不変"), "。これが力率改善計算の本質。"), React.createElement("h2", {
     id: "quick-review"
   }, "12. 1分復習"), React.createElement(SectionCheck, {
     pageId: "ryokuritsu-kaizen",

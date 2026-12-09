@@ -6,8 +6,6 @@
 
 ホーム›頻出数値暗記シート
 
-✓ 移行済
-
 R2 · KEY NUMBERS CHEAT SHEET
 
 # 頻出数値暗記シート
