@@ -18138,15 +18138,19 @@ function MachigaiNotePage({
     }
   }
   function rebind(r, candidate) {
+    let ok = true;
     try {
       const raw = localStorage.getItem(r.key);
       if (raw) {
         const parsed = JSON.parse(raw);
         parsed.itemTitle = candidate.title;
         parsed.updatedAt = new Date().toISOString();
-        localStorage.setItem(r.key, JSON.stringify(parsed));
+        ok = hokiStore(r.key, JSON.stringify(parsed));
       }
-    } catch (e) {}
+    } catch (e) {
+      ok = false;
+    }
+    markCard(r.key, ok);
     setExpanded(prev => Object.assign({}, prev, {
       [r.key]: candidate.html
     }));
@@ -18161,6 +18165,14 @@ function MachigaiNotePage({
     function handler(ev) {
       if (!ev.key || ev.key.indexOf('denken_check::') === 0) {
         setRecords(collectRecords());
+        setCardFailed(prev => {
+          if (!ev.key) return {};
+          if (!prev[ev.key]) return prev;
+          const cp = Object.assign({}, prev);
+          delete cp[ev.key];
+          return cp;
+        });
+        setClearFailed(0);
       }
     }
     window.addEventListener('storage', handler);
@@ -18203,26 +18215,33 @@ function MachigaiNotePage({
     if (pa !== pb) return pa - pb;
     return (a.updatedAt || '').localeCompare(b.updatedAt || '');
   });
+  const [cardFailed, setCardFailed] = React.useState({});
+  const markCard = (key, ok) => setCardFailed(prev => {
+    if (ok ? !prev[key] : prev[key]) return prev;
+    const cp = Object.assign({}, prev);
+    if (ok) delete cp[key];else cp[key] = true;
+    return cp;
+  });
+  const [clearFailed, setClearFailed] = React.useState(0);
   function handleDelete(key) {
     if (!confirm('この記録を削除しますか？')) return;
-    try {
-      localStorage.removeItem(key);
-    } catch (e) {}
+    markCard(key, hokiStore(key, null));
     setRecords(collectRecords());
   }
   function handleStatusChange(r, newStatus) {
+    let ok = false;
     try {
       const raw = localStorage.getItem(r.key);
       const existing = raw ? JSON.parse(raw) : {};
       if (existing.status === newStatus) {
         const hasMemo = typeof existing.memo === 'string' && existing.memo.trim() !== '';
         if (hasMemo) {
-          localStorage.setItem(r.key, JSON.stringify(Object.assign({}, existing, {
+          ok = hokiStore(r.key, JSON.stringify(Object.assign({}, existing, {
             status: null
           })));
         } else {
           if (!confirm('同じ理解度をもう一度押したので、この記録を削除しますか？\n元に戻せません。')) return;
-          localStorage.removeItem(r.key);
+          ok = hokiStore(r.key, null);
         }
       } else {
         const nowIso = new Date().toISOString();
@@ -18232,10 +18251,13 @@ function MachigaiNotePage({
           firstSeenAt: existing.firstSeenAt || nowIso,
           reviewCount: (existing.reviewCount || 0) + 1
         });
-        localStorage.setItem(r.key, JSON.stringify(payload));
+        ok = hokiStore(r.key, JSON.stringify(payload));
       }
-      setRecords(collectRecords());
-    } catch (e) {}
+    } catch (e) {
+      ok = false;
+    }
+    markCard(r.key, ok);
+    setRecords(collectRecords());
   }
   function storedMemo(key) {
     try {
@@ -18250,14 +18272,14 @@ function MachigaiNotePage({
     const drop = filtered.length - keep.length;
     const msg = '表示中の ' + filtered.length + ' 件を間違いノートから外しますか？' + (keep.length ? '\nメモのある ' + keep.length + ' 件は消さずに、理解度だけを外して残します。' : '') + (drop ? '\nメモの無い ' + drop + ' 件は削除します（元に戻せません）。' : '');
     if (!confirm(msg)) return;
+    let failedN = 0;
     filtered.forEach(r => {
-      try {
-        const v = storedMemo(r.key);
-        if (v) localStorage.setItem(r.key, JSON.stringify(Object.assign({}, v, {
-          status: null
-        })));else localStorage.removeItem(r.key);
-      } catch (e) {}
+      const v = storedMemo(r.key);
+      if (!hokiStore(r.key, v ? JSON.stringify(Object.assign({}, v, {
+        status: null
+      })) : null)) failedN++;
     });
+    setClearFailed(failedN);
     setRecords(collectRecords());
   }
   const FILTERS = [{
@@ -18473,7 +18495,15 @@ function MachigaiNotePage({
       fontSize: 12,
       fontFamily: 'inherit'
     }
-  }, "表示中をクリア")), React.createElement("div", {
+  }, "表示中をクリア")), clearFailed > 0 && React.createElement("div", {
+    role: "alert",
+    style: {
+      margin: '-6px 0 12px',
+      fontSize: 12,
+      lineHeight: 1.6,
+      color: 'var(--dgm-red)'
+    }
+  }, "未保存: ", clearFailed, " 件をこの端末で書き換えられなかった（プライベートブラウズ・容量不足など）。その記録は前のまま残っている。"), React.createElement("div", {
     style: {
       display: 'flex',
       alignItems: 'center',
@@ -18997,7 +19027,15 @@ function MachigaiNotePage({
           textAlign: 'center'
         }
       }, sdef.icon), React.createElement("span", null, sdef.label));
-    })), React.createElement("div", {
+    })), cardFailed[r.key] && React.createElement("div", {
+      role: "alert",
+      style: {
+        marginTop: 6,
+        fontSize: 12,
+        lineHeight: 1.6,
+        color: 'var(--dgm-red)'
+      }
+    }, "未保存: この端末の記録を書き換えられなかった（プライベートブラウズ・容量不足など）。この記録は前のまま。"), React.createElement("div", {
       style: {
         fontSize: 11,
         color: 'var(--ink-3)',
@@ -19398,54 +19436,90 @@ function _dailyGetLog(qid) {
   }
 }
 function _dailySetLog(qid, log) {
+  return hokiStore('hoki_daily_pool_log::' + qid, JSON.stringify(log));
+}
+function _dailyReadLog(qid) {
+  let raw;
   try {
-    localStorage.setItem('hoki_daily_pool_log::' + qid, JSON.stringify(log));
-  } catch (e) {}
+    raw = localStorage.getItem('hoki_daily_pool_log::' + qid);
+  } catch (e) {
+    return {
+      ok: false,
+      log: null
+    };
+  }
+  try {
+    return {
+      ok: true,
+      log: raw ? JSON.parse(raw) : null
+    };
+  } catch (e) {
+    return {
+      ok: true,
+      log: null
+    };
+  }
 }
 function _dailyGetHistory() {
   try {
     const raw = localStorage.getItem('hoki_daily_history');
-    return raw ? JSON.parse(raw) : [];
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
   } catch (e) {
     return [];
   }
 }
 function _dailyPushHistory(entry) {
+  let raw;
   try {
-    const arr = _dailyGetHistory();
-    arr.unshift(entry);
-    if (arr.length > 30) arr.length = 30;
-    localStorage.setItem('hoki_daily_history', JSON.stringify(arr));
-  } catch (e) {}
+    raw = localStorage.getItem('hoki_daily_history');
+  } catch (e) {
+    return false;
+  }
+  let arr = [];
+  try {
+    arr = raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    arr = [];
+  }
+  if (!Array.isArray(arr)) arr = [];
+  arr.unshift(entry);
+  if (arr.length > 30) arr.length = 30;
+  return hokiStore('hoki_daily_history', JSON.stringify(arr));
 }
+const _dailyServedMem = {
+  date: '',
+  ids: []
+};
 function _dailyGetServed() {
+  const today = _dailyTodayStr();
+  let cur = {
+    date: today,
+    served: []
+  };
   try {
     const raw = localStorage.getItem('hoki_daily_today');
-    const today = _dailyTodayStr();
-    if (!raw) return {
-      date: today,
-      served: []
-    };
-    const parsed = JSON.parse(raw);
-    if (parsed && parsed.date === today && Array.isArray(parsed.served)) return parsed;
-    return {
-      date: today,
-      served: []
-    };
-  } catch (e) {
-    return {
-      date: _dailyTodayStr(),
-      served: []
-    };
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && parsed.date === today && Array.isArray(parsed.served)) cur = parsed;
+  } catch (e) {}
+  if (_dailyServedMem.date === today) {
+    _dailyServedMem.ids.forEach(id => {
+      if (cur.served.indexOf(id) < 0) cur.served.push(id);
+    });
   }
+  return cur;
 }
 function _dailyMarkServed(qid) {
+  const today = _dailyTodayStr();
+  if (_dailyServedMem.date !== today) {
+    _dailyServedMem.date = today;
+    _dailyServedMem.ids = [];
+  }
+  if (_dailyServedMem.ids.indexOf(qid) < 0) _dailyServedMem.ids.push(qid);
   const cur = _dailyGetServed();
   if (cur.served.indexOf(qid) < 0) cur.served.push(qid);
-  cur.date = _dailyTodayStr();
-  try {
-    localStorage.setItem('hoki_daily_today', JSON.stringify(cur));
-  } catch (e) {}
+  cur.date = today;
+  return hokiStore('hoki_daily_today', JSON.stringify(cur));
 }
 function _dailySelectQuestion(pool, attemptN) {
   const today = _dailyTodayStr();
@@ -19481,7 +19555,8 @@ function _dailySelectQuestion(pool, attemptN) {
 }
 function _dailyRecordAnswer(q, result) {
   const today = _dailyTodayStr();
-  const log = _dailyGetLog(q.id) || {
+  const read = _dailyReadLog(q.id);
+  const log = read.log || {
     correct_count: 0,
     wrong_count: 0,
     vague_count: 0,
@@ -19504,14 +19579,16 @@ function _dailyRecordAnswer(q, result) {
     dueDays = 1;
   }
   log.next_due = _dailyDateOffset(today, dueDays);
-  _dailySetLog(q.id, log);
-  _dailyPushHistory({
+  const failed = [];
+  if (!read.ok || !_dailySetLog(q.id, log)) failed.push('再出題の予定');
+  if (!_dailyPushHistory({
     date: today,
     qid: q.id,
     topic: q.topic,
     result: result,
     qShort: q.q.length > 36 ? q.q.slice(0, 36) + '…' : q.q
-  });
+  })) failed.push('過去の一問');
+  let mnSaved = false;
   try {
     const mnKey = 'denken_check::daily_' + q.id;
     const status = result === 'correct' ? 'understood' : result;
@@ -19530,8 +19607,12 @@ function _dailyRecordAnswer(q, result) {
       topic: q.topic,
       memo: _memo
     });
-    localStorage.setItem(mnKey, JSON.stringify(updated));
-  } catch (e) {}
+    mnSaved = hokiStore(mnKey, JSON.stringify(updated));
+  } catch (e) {
+    mnSaved = false;
+  }
+  if (!mnSaved) failed.push('間違いノート');
+  return failed;
 }
 function _dailyGetTopicStats(pool, labels) {
   const byTopic = {};
@@ -19563,6 +19644,7 @@ function HomePage({
   const [attemptN, setAttemptN] = React.useState(0);
   const [historyOpen, setHistoryOpen] = React.useState(false);
   const [dailyVersion, setDailyVersion] = React.useState(0);
+  const [dailyUnsaved, setDailyUnsaved] = React.useState([]);
   const [activeChip, setActiveChip] = React.useState('#B問題対策');
   const dailyPool = typeof window !== 'undefined' && window.HOKI_DAILY_POOL || [];
   const dailyTopicLabels = typeof window !== 'undefined' && window.HOKI_DAILY_TOPIC_LABEL || {};
@@ -19731,13 +19813,13 @@ function HomePage({
     if (answered !== null || !currentQ) return;
     const result = correct ? 'correct' : 'wrong';
     setAnswered(result);
-    _dailyRecordAnswer(currentQ, result);
+    setDailyUnsaved(_dailyRecordAnswer(currentQ, result));
     setDailyVersion(v => v + 1);
   };
   const handleVague = () => {
     if (answered !== null || !currentQ) return;
     setAnswered('vague');
-    _dailyRecordAnswer(currentQ, 'vague');
+    setDailyUnsaved(_dailyRecordAnswer(currentQ, 'vague'));
     setDailyVersion(v => v + 1);
   };
   const handleNext = () => {
@@ -19748,6 +19830,7 @@ function HomePage({
     _dailyMarkServed(q.id);
     setAttemptN(next);
     setAnswered(null);
+    setDailyUnsaved([]);
   };
   return React.createElement("div", null, (() => {
     const examDateStr = (() => {
@@ -20478,7 +20561,7 @@ function HomePage({
       fontSize: 13,
       lineHeight: 1.6
     }
-  }, React.createElement("strong", null, answered === 'correct' ? '✓ 正解 ' : answered === 'vague' ? '? うろ覚え記録 ' : '✗ 不正解 '), React.createElement("span", {
+  }, React.createElement("strong", null, answered === 'correct' ? '✓ 正解 ' : answered === 'vague' ? dailyUnsaved.length ? '? うろ覚え ' : '? うろ覚え記録 ' : '✗ 不正解 '), React.createElement("span", {
     style: {
       fontWeight: 400
     }
@@ -20495,7 +20578,15 @@ function HomePage({
       background: 'rgba(0,0,0,0.06)',
       borderRadius: 3
     }
-  }, "⚠ 要レビュー"))), (currentQ.point || currentQ.caution) && React.createElement("div", {
+  }, "⚠ 要レビュー"))), dailyUnsaved.length > 0 && React.createElement("div", {
+    role: "alert",
+    style: {
+      marginTop: 6,
+      fontSize: 12,
+      lineHeight: 1.6,
+      color: 'var(--dgm-red)'
+    }
+  }, "未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。この回答は", dailyUnsaved.join('・'), "に残っていない。"), (currentQ.point || currentQ.caution) && React.createElement("div", {
     style: {
       display: 'flex',
       flexDirection: 'column',
