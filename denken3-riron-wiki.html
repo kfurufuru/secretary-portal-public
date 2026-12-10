@@ -55124,12 +55124,13 @@ const ConceptQuizItem = ({
       });
     }));
   };
-  // 正答メモ・原因は回答の記録に書き足す。回答の記録が無い（回答の保存に失敗した）ときは、
-  // status の無い記録を作らずに失敗とする（間違いノートに入らない記録を「保存した」と見せない）
+  // 正答メモ・原因は回答の記録に書き足す。この回の回答を保存できていないときは書かずに失敗とする
+  // （status の無い記録を作らない。前日以前の記録に今回のメモ・原因を付けない。
+  //   ストレージに status があるかだけを見ると、前の記録があればすり抜ける）
   const saveRecall = text => {
     const t = (text || '').replace(/\n+/g, ' ').trim().slice(0, 200);
     const ok = writeRecord(base => {
-      if (!base.status) return null;
+      if (answerSaved !== true || !base.status) return null;
       const rec = Object.assign({}, base, {
         recallNote: t,
         updatedAt: new Date().toISOString()
@@ -55142,7 +55143,7 @@ const ConceptQuizItem = ({
   };
   const saveErrorTag = tag => {
     const ok = writeRecord(base => {
-      if (!base.status) return null;
+      if (answerSaved !== true || !base.status) return null;
       const rec = Object.assign({}, base, {
         error_tag: tag,
         updatedAt: new Date().toISOString()
@@ -55292,7 +55293,7 @@ const ConceptQuizItem = ({
       fontSize: 12,
       color: 'var(--danger)'
     }
-  }, "未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。この回答は記録に残っていないので、間違いノートと復習の予定に入らない。"), rescuedView && /*#__PURE__*/React.createElement("span", {
+  }, "未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。この回答は記録に残っていないので、間違いノートと復習の予定に入らない。"), rescuedView && answerSaved === true && /*#__PURE__*/React.createElement("span", {
     style: {
       color: 'var(--warn)',
       fontWeight: 700
@@ -55326,8 +55327,8 @@ const ConceptQuizItem = ({
     defaultValue: recallNote,
     maxLength: 120,
     onBlur: e => {
-      setRecallNote(e.target.value);
-      saveRecall(e.target.value);
+      const v = e.target.value;
+      if (saveRecall(v)) setRecallNote(v);
     },
     placeholder: "例: マイナスはエネルギー保存の番人。消すと正帰還で発散",
     style: {
