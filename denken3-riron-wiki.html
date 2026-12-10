@@ -4862,10 +4862,13 @@ const RironDueItem = ({
   r
 }) => {
   const [arm, setArm] = useState(false);
+  // 消せなかったら一覧に残るので、押しても何も起きないように見える。消せなかったことを知らせる
+  const [removeFailed, setRemoveFailed] = useState(false);
   const remove = () => {
-    try {
-      localStorage.removeItem(r.key);
-    } catch (e) {}
+    if (!rironStore(r.key, null)) {
+      setRemoveFailed(true);
+      return;
+    }
     try {
       window.dispatchEvent(new CustomEvent('section-check-changed', {
         detail: {
@@ -4909,8 +4912,18 @@ const RironDueItem = ({
   }, "本当に消す"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     style: btn,
-    onClick: () => setArm(false)
-  }, "やめる")));
+    onClick: () => {
+      setArm(false);
+      setRemoveFailed(false);
+    }
+  }, "やめる")), removeFailed && /*#__PURE__*/React.createElement("span", {
+    role: "alert",
+    style: {
+      display: 'block',
+      fontSize: 12,
+      color: 'var(--danger)'
+    }
+  }, "消せなかった: この端末の記録を書き換えられなかった（プライベートブラウズなど）。記録は残っている。"));
 };
 const RironReviewToday = ({
   onNav
@@ -54497,12 +54510,9 @@ const RlcResonancePage = ({
 }));
 
 /* ============================================================
-   学習窓口: 概念問題テスト Widget (パイロット: 電磁誘導章)
-   - clipboard payload schema v:1
-   - Confidence rating 1-5 (Dunning-Kruger対策)
-   - Generation effect 30秒遅延 (思い出してから確認)
-   - 前回解答併記 (localStorage・成長実感)
-   - 問題プールは concept-questions.json と同期 (将来fetch化)
+   学習窓口: 概念問題（電磁誘導章）。解答欄の部品 TestWidget はどのページにも置かれていなかったので
+   消した（git の履歴に残る）。問題文は SR1Card（前回の挑戦）が concept-test:* の古い記録を表示するのに使う
+   - 問題プールは concept-questions.json と同期
    ============================================================ */
 const CONCEPT_QUESTIONS = {
   "riron_inductance_001": {
@@ -54547,193 +54557,6 @@ const CONCEPT_QUESTIONS = {
     difficulty: "★★★★",
     question: "和動接続 L₁+L₂+2M と差動接続 L₁+L₂-2M の差は「磁束の向き」。物理的に何が同方向で、何が逆方向か、両コイルに電流を流した状態で説明せよ。"
   }
-};
-const TestWidget = ({
-  questionId
-}) => {
-  const q = CONCEPT_QUESTIONS[questionId];
-  if (!q) return null;
-  const storageKey = `concept-test:${questionId}`;
-  const [confidence, setConfidence] = React.useState(3);
-  const [answer, setAnswer] = React.useState("");
-  const [revealed, setRevealed] = React.useState(false);
-  const [countdown, setCountdown] = React.useState(30);
-  const [copied, setCopied] = React.useState(false);
-  const [previousAttempt, setPreviousAttempt] = React.useState(null);
-  React.useEffect(() => {
-    try {
-      const raw = localStorage.getItem(storageKey);
-      if (raw) setPreviousAttempt(JSON.parse(raw));
-    } catch (e) {}
-  }, [storageKey]);
-  React.useEffect(() => {
-    if (revealed || countdown <= 0) return;
-    const t = setTimeout(() => setCountdown(c => c - 1), 1000);
-    return () => clearTimeout(t);
-  }, [revealed, countdown]);
-  const handleCopy = () => {
-    const payload = `/concept-grade\nv: 1\nquestion_id: ${questionId}\nconfidence_pre: ${confidence}\nanswer: ${answer}`;
-    const save = () => {
-      try {
-        localStorage.setItem(storageKey, JSON.stringify({
-          date: new Date().toISOString().slice(0, 10),
-          confidence,
-          answer
-        }));
-      } catch (e) {}
-      setCopied(true);
-      setTimeout(() => setCopied(false), 3000);
-    };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(payload).then(save).catch(() => {
-        alert("clipboard失敗。textareaの内容を手動コピーしてClaudeに貼り付けてください。\n\npayload:\n" + payload);
-        save();
-      });
-    } else {
-      alert("clipboard未対応。以下をコピーしてClaudeに貼り付けてください。\n\n" + payload);
-      save();
-    }
-  };
-  return /*#__PURE__*/React.createElement("div", {
-    style: {
-      border: "2px solid var(--accent)",
-      borderRadius: "12px",
-      padding: "20px",
-      margin: "2rem 0",
-      background: "var(--bg-elev)"
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: "flex",
-      alignItems: "center",
-      gap: "8px",
-      marginBottom: "12px"
-    }
-  }, /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontSize: "20px"
-    }
-  }, "🎯"), /*#__PURE__*/React.createElement("h3", {
-    style: {
-      margin: 0,
-      fontSize: "16px"
-    }
-  }, "学習窓口: 概念問題 #", q.seq, " (", q.difficulty, ")")), previousAttempt && /*#__PURE__*/React.createElement("div", {
-    style: {
-      fontSize: "12px",
-      color: "var(--ink-mute)",
-      background: "var(--bg-sunken)",
-      padding: "8px 12px",
-      borderRadius: "6px",
-      marginBottom: "12px"
-    }
-  }, "📜 前回 (", previousAttempt.date, "): confidence=", previousAttempt.confidence, "/5 · 解答「", previousAttempt.answer.slice(0, 60), previousAttempt.answer.length > 60 ? "..." : "", "」"), /*#__PURE__*/React.createElement("div", {
-    style: {
-      background: "var(--bg)",
-      padding: "12px",
-      borderRadius: "6px",
-      marginBottom: "16px",
-      lineHeight: "1.7"
-    }
-  }, /*#__PURE__*/React.createElement("strong", null, "Q."), " ", q.question), /*#__PURE__*/React.createElement("div", {
-    style: {
-      marginBottom: "12px"
-    }
-  }, /*#__PURE__*/React.createElement("label", {
-    style: {
-      fontSize: "13px",
-      color: "var(--ink-soft)",
-      display: "block",
-      marginBottom: "4px"
-    }
-  }, "自信度（解答前）: ", /*#__PURE__*/React.createElement("strong", null, confidence, "/5")), /*#__PURE__*/React.createElement("input", {
-    type: "range",
-    min: "1",
-    max: "5",
-    value: confidence,
-    "aria-label": "自信度（解答前・1が全くわからない、5が完璧に説明できる）",
-    onChange: e => setConfidence(Number(e.target.value)),
-    style: {
-      width: "200px"
-    }
-  }), /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontSize: "11px",
-      color: "var(--ink-mute)",
-      marginLeft: "8px"
-    }
-  }, "1=全くわからない / 5=完璧に説明できる")), !revealed ? /*#__PURE__*/React.createElement("button", {
-    onClick: () => setRevealed(true),
-    disabled: countdown > 0,
-    style: {
-      background: countdown > 0 ? "var(--bg-sunken)" : "var(--accent)",
-      color: countdown > 0 ? "var(--ink-mute)" : "var(--bg)",
-      border: "none",
-      borderRadius: "6px",
-      padding: "10px 16px",
-      fontSize: "14px",
-      fontWeight: 700,
-      cursor: countdown > 0 ? "not-allowed" : "pointer"
-    }
-  }, countdown > 0 ? `🧠 ${countdown}秒考えてから解答欄を開く` : "✏️ 解答欄を開く") : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("textarea", {
-    value: answer,
-    onChange: e => setAnswer(e.target.value),
-    placeholder: "解答を入力（わからない場合は空欄でも可・解説モードになります）",
-    rows: "6",
-    style: {
-      width: "100%",
-      padding: "10px",
-      fontSize: "14px",
-      fontFamily: "inherit",
-      borderRadius: "6px",
-      border: "1px solid var(--rule)",
-      background: "var(--bg)",
-      color: "var(--ink)",
-      boxSizing: "border-box",
-      marginBottom: "12px",
-      resize: "vertical"
-    }
-  }), /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: "flex",
-      gap: "8px",
-      alignItems: "center",
-      flexWrap: "wrap"
-    }
-  }, /*#__PURE__*/React.createElement("button", {
-    onClick: handleCopy,
-    style: {
-      background: "var(--accent)",
-      color: "var(--bg)",
-      border: "none",
-      borderRadius: "6px",
-      padding: "10px 16px",
-      fontSize: "14px",
-      fontWeight: 700,
-      cursor: "pointer"
-    }
-  }, "📋 Claudeで採点（clipboardコピー）"), copied && /*#__PURE__*/React.createElement("span", {
-    style: {
-      color: "var(--accent)",
-      fontSize: "13px",
-      fontWeight: 600
-    }
-  }, "✅ コピー完了 → Claude Codeに貼り付けてEnter")), /*#__PURE__*/React.createElement("details", {
-    style: {
-      marginTop: "12px",
-      fontSize: "12px",
-      color: "var(--ink-mute)"
-    }
-  }, /*#__PURE__*/React.createElement("summary", {
-    style: {
-      cursor: "pointer"
-    }
-  }, "使い方"), /*#__PURE__*/React.createElement("ol", {
-    style: {
-      paddingLeft: "20px",
-      lineHeight: "1.6"
-    }
-  }, /*#__PURE__*/React.createElement("li", null, "自信度（1-5）をスライダーで選択"), /*#__PURE__*/React.createElement("li", null, "30秒考える → 解答欄を開く（Generation effect）"), /*#__PURE__*/React.createElement("li", null, "解答を入力（わからなければ空欄でもOK）"), /*#__PURE__*/React.createElement("li", null, "「Claudeで採点」ボタンでclipboardにコピー"), /*#__PURE__*/React.createElement("li", null, "Claude Codeを開いて貼り付け → Enter"), /*#__PURE__*/React.createElement("li", null, "採点・解説が表示され、records.jsonに自動追記される")))));
 };
 
 /* ============================================================
@@ -83796,55 +83619,96 @@ function _rironDailyGetLog(qid) {
     return null;
   }
 }
+// 書込みはどれも rironStore を通し、保存できたかを返す（例外を握りつぶして成功に見せない）
 function _rironDailySetLog(qid, log) {
+  return rironStore('riron_daily_pool_log::' + qid, JSON.stringify(log));
+}
+// 予定の記録を読む。読み出しそのものが例外なら ok: false（「記録なし」とみなして上書きすると、残っている記録を消す）
+function _rironDailyReadLog(qid) {
+  let raw;
   try {
-    localStorage.setItem('riron_daily_pool_log::' + qid, JSON.stringify(log));
-  } catch (e) {}
+    raw = localStorage.getItem('riron_daily_pool_log::' + qid);
+  } catch (e) {
+    return {
+      ok: false,
+      log: null
+    };
+  }
+  try {
+    return {
+      ok: true,
+      log: raw ? JSON.parse(raw) : null
+    };
+  } catch (e) {
+    return {
+      ok: true,
+      log: null
+    };
+  }
 }
 function _rironDailyGetHistory() {
   try {
     const raw = localStorage.getItem('riron_daily_history');
-    return raw ? JSON.parse(raw) : [];
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
   } catch (e) {
     return [];
   }
 }
 function _rironDailyPushHistory(entry) {
+  // 読めない端末で [] から書き直すと残っている履歴を消すので、書かずに失敗を返す。配列でない値は作り直す
+  let raw;
   try {
-    const arr = _rironDailyGetHistory();
-    arr.unshift(entry);
-    if (arr.length > 30) arr.length = 30;
-    localStorage.setItem('riron_daily_history', JSON.stringify(arr));
-  } catch (e) {}
+    raw = localStorage.getItem('riron_daily_history');
+  } catch (e) {
+    return false;
+  }
+  let arr = [];
+  try {
+    arr = raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    arr = [];
+  }
+  if (!Array.isArray(arr)) arr = [];
+  arr.unshift(entry);
+  if (arr.length > 30) arr.length = 30;
+  return rironStore('riron_daily_history', JSON.stringify(arr));
 }
+// 出した問題は、保存できなくてもこのページを開いている間は覚えておく（「もう1問」で同じ問題を出し続けない）
+const _rironDailyServedMem = {
+  date: '',
+  ids: []
+};
 function _rironDailyGetServed() {
+  const today = _rironDailyTodayStr();
+  let cur = {
+    date: today,
+    served: []
+  };
   try {
     const raw = localStorage.getItem('riron_daily_today');
-    const today = _rironDailyTodayStr();
-    if (!raw) return {
-      date: today,
-      served: []
-    };
-    const parsed = JSON.parse(raw);
-    if (parsed && parsed.date === today && Array.isArray(parsed.served)) return parsed;
-    return {
-      date: today,
-      served: []
-    };
-  } catch (e) {
-    return {
-      date: _rironDailyTodayStr(),
-      served: []
-    };
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && parsed.date === today && Array.isArray(parsed.served)) cur = parsed;
+  } catch (e) {/* 読めなければ空から */}
+  if (_rironDailyServedMem.date === today) {
+    _rironDailyServedMem.ids.forEach(id => {
+      if (cur.served.indexOf(id) < 0) cur.served.push(id);
+    });
   }
+  return cur;
 }
 function _rironDailyMarkServed(qid) {
+  const today = _rironDailyTodayStr();
+  if (_rironDailyServedMem.date !== today) {
+    _rironDailyServedMem.date = today;
+    _rironDailyServedMem.ids = [];
+  }
+  if (_rironDailyServedMem.ids.indexOf(qid) < 0) _rironDailyServedMem.ids.push(qid);
   const cur = _rironDailyGetServed();
   if (cur.served.indexOf(qid) < 0) cur.served.push(qid);
-  cur.date = _rironDailyTodayStr();
-  try {
-    localStorage.setItem('riron_daily_today', JSON.stringify(cur));
-  } catch (e) {}
+  cur.date = today;
+  // 出した問題の記録（同じ日に同じ問題を出し直さないため）。失敗しても学習の記録は失われないので知らせない
+  return rironStore('riron_daily_today', JSON.stringify(cur));
 }
 function _rironDailySelectQuestion(pool, attemptN) {
   const today = _rironDailyTodayStr();
@@ -83880,7 +83744,8 @@ function _rironDailySelectQuestion(pool, attemptN) {
 }
 function _rironDailyRecordAnswer(q, result) {
   const today = _rironDailyTodayStr();
-  const log = _rironDailyGetLog(q.id) || {
+  const read = _rironDailyReadLog(q.id);
+  const log = read.log || {
     correct_count: 0,
     wrong_count: 0,
     vague_count: 0,
@@ -83903,14 +83768,17 @@ function _rironDailyRecordAnswer(q, result) {
     dueDays = 1;
   }
   log.next_due = _rironDailyDateOffset(today, dueDays);
-  _rironDailySetLog(q.id, log);
-  _rironDailyPushHistory({
+  // 3か所に書く。保存できなかった所の名前を返す（[] なら全部保存できた）。画面はこれを見て未保存を出す
+  const failed = [];
+  if (!read.ok || !_rironDailySetLog(q.id, log)) failed.push('再出題の予定');
+  if (!_rironDailyPushHistory({
     date: today,
     qid: q.id,
     topic: q.topic,
     result: result,
     qShort: q.q.length > 36 ? q.q.slice(0, 36) + '…' : q.q
-  });
+  })) failed.push('過去の一問');
+  let mnSaved = false;
   try {
     const mnKey = 'denken_check::riron_daily_' + q.id;
     const status = result === 'correct' ? 'understood' : result;
@@ -83926,8 +83794,12 @@ function _rironDailyRecordAnswer(q, result) {
       qShort: q.q.length > 36 ? q.q.slice(0, 36) + '…' : q.q,
       topic: q.topic
     });
-    localStorage.setItem(mnKey, JSON.stringify(updated));
-  } catch (e) {}
+    mnSaved = rironStore(mnKey, JSON.stringify(updated));
+  } catch (e) {
+    mnSaved = false;
+  }
+  if (!mnSaved) failed.push('間違いノート');
+  return failed;
 }
 /* 「記録を書き出す」（右上の「⋯」。wiki-switcher.html）が呼ぶ。records.json へ運ぶ記録を集めるだけで、
    評価→結果・日付の読み替えと保存は wiki-switcher.html 側が行う（設計書 inbox/design-wiki-to-records-20261022.md）。
@@ -84057,6 +83929,8 @@ const RironDailyQuestion = ({
   const [attemptN, setAttemptN] = React.useState(0);
   const [historyOpen, setHistoryOpen] = React.useState(false);
   const [dailyVersion, setDailyVersion] = React.useState(0);
+  // この回の回答を保存できなかった所（[] なら全部保存できた）。次の問題へ進むと消える
+  const [unsaved, setUnsaved] = React.useState([]);
   React.useEffect(() => {
     if (!currentQ && RIRON_DAILY_POOL.length > 0) {
       const q = _rironDailySelectQuestion(RIRON_DAILY_POOL, 0);
@@ -84081,13 +83955,13 @@ const RironDailyQuestion = ({
     if (answered !== null || !currentQ) return;
     const result = correct ? 'correct' : 'wrong';
     setAnswered(result);
-    _rironDailyRecordAnswer(currentQ, result);
+    setUnsaved(_rironDailyRecordAnswer(currentQ, result));
     setDailyVersion(v => v + 1);
   };
   const handleVague = () => {
     if (answered !== null || !currentQ) return;
     setAnswered('vague');
-    _rironDailyRecordAnswer(currentQ, 'vague');
+    setUnsaved(_rironDailyRecordAnswer(currentQ, 'vague'));
     setDailyVersion(v => v + 1);
   };
   const handleNext = () => {
@@ -84098,6 +83972,7 @@ const RironDailyQuestion = ({
     _rironDailyMarkServed(q.id);
     setAttemptN(next);
     setAnswered(null);
+    setUnsaved([]);
   };
   return /*#__PURE__*/React.createElement("div", {
     id: "riron-daily",
@@ -84272,7 +84147,7 @@ const RironDailyQuestion = ({
       fontSize: 12,
       lineHeight: 1.6
     }
-  }, /*#__PURE__*/React.createElement("strong", null, answered === 'correct' ? '✓ 正解 ' : answered === 'vague' ? '? うろ覚え記録 ' : '✗ 不正解 '), /*#__PURE__*/React.createElement("span", {
+  }, /*#__PURE__*/React.createElement("strong", null, answered === 'correct' ? '✓ 正解 ' : answered === 'vague' ? unsaved.length ? '? うろ覚え ' : '? うろ覚え記録 ' : '✗ 不正解 '), /*#__PURE__*/React.createElement("span", {
     style: {
       fontWeight: 400
     }
@@ -84289,7 +84164,15 @@ const RironDailyQuestion = ({
       background: 'rgba(0,0,0,0.06)',
       borderRadius: 3
     }
-  }, "⚠ 要レビュー"))), /*#__PURE__*/React.createElement("div", {
+  }, "⚠ 要レビュー"))), unsaved.length > 0 && /*#__PURE__*/React.createElement("div", {
+    role: "alert",
+    style: {
+      marginTop: 6,
+      fontSize: 12,
+      lineHeight: 1.6,
+      color: 'var(--danger)'
+    }
+  }, "未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。この回答は", unsaved.join('・'), "に残っていない。"), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       gap: 6,
