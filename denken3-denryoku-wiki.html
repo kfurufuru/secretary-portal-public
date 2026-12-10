@@ -6098,21 +6098,31 @@ const Box = ({
    問題文は Box の label か、Solution より前の段落に置く。閉じるのは解き方と答えだけ。 */
 const Solution = ({
   children
-}) => /*#__PURE__*/React.createElement("details", {
-  style: {
-    marginTop: 6
-  }
-}, /*#__PURE__*/React.createElement("summary", {
-  style: {
-    cursor: 'pointer',
-    color: 'var(--ink-soft)',
-    fontSize: 13
-  }
-}, "自分で解いてから、解き方と答えを開く"), /*#__PURE__*/React.createElement("div", {
-  style: {
-    marginTop: 6
-  }
-}, children));
+}) => {
+  /* 開いたときだけ3点の自己チェック（SolutionCheck）を出す。閉じている間は今までと同じ DOM（ミラーにも出ない） */
+  const [open, setOpen] = useState(false);
+  const bodyRef = useRef(null);
+  return /*#__PURE__*/React.createElement("details", {
+    style: {
+      marginTop: 6
+    },
+    onToggle: e => setOpen(e.currentTarget.open)
+  }, /*#__PURE__*/React.createElement("summary", {
+    style: {
+      cursor: 'pointer',
+      color: 'var(--ink-soft)',
+      fontSize: 13
+    }
+  }, "自分で解いてから、解き方と答えを開く"), /*#__PURE__*/React.createElement("div", {
+    ref: bodyRef,
+    style: {
+      marginTop: 6
+    }
+  }, children), open && /*#__PURE__*/React.createElement(SolutionCheck, {
+    bodyRef: bodyRef,
+    content: children
+  }));
+};
 
 /* 0節（森・ミクロ・マクロ）の図と表。初めて開いたページでは開いて見せ、2回目からは閉じる。
    全体像は最初の1回で役目を終え、再訪のたびに図と表を読み飛ばすのが重いため（監修者さんの指摘「PCで毎回0から見るので重い」）。
@@ -6722,21 +6732,28 @@ const denryokuTryWrite = (k, meta, entry, replaceLast) => {
   const base = denryokuTryRead(k);
   const hist = base ? base.history.slice() : [];
   const last = hist.length ? hist[hist.length - 1] : null;
-  if (last && (replaceLast || denryokuTryIsToday(last))) hist[hist.length - 1] = entry;else hist.push(entry);
+  const same = !!last && (replaceLast || denryokuTryIsToday(last));
+  if (same) hist[hist.length - 1] = entry;else hist.push(entry);
   const result = denryokuTryResultOf(entry);
-  // 前の日までに誤答・迷いがあったか（今日の仮の記録＝迷ったかを選ぶ前の vague は数えない）
-  const hadBad = hist.slice(0, -1).some(h => denryokuTryResultOf(h) !== 'ok');
+  // 前の日までに誤答・迷いがあったか（今日の仮の記録＝迷ったかを選ぶ前の vague は数えない）。
+  // 20件の上限で押し出した誤答も badBefore に覚えておく（押し出すと克服の記録が消える）
+  const kept = hist.slice(-20);
+  const isBad = h => denryokuTryResultOf(h) !== 'ok';
+  const badBefore = !!(base && base.badBefore) || hist.slice(0, hist.length - kept.length).some(isBad);
+  const hadBad = badBefore || kept.slice(0, -1).some(isBad);
   const status = denryokuHasMissCard(meta.exam, meta.q) ? undefined : result === 'ng' ? 'wrong' : result === 'risky' ? 'vague' : hadBad ? 'understood' : undefined;
   const now = new Date().toISOString();
   const rec = Object.assign({}, base || {}, {
     exam: meta.exam,
     q: meta.q,
     page: meta.page,
-    history: hist.slice(-20),
+    history: kept,
+    badBefore,
     createdAt: base && base.createdAt || now,
     firstSeenAt: base && base.firstSeenAt || now,
     updatedAt: now,
-    reviewCount: hist.length,
+    // 日が増えたときだけ足す（法規ノートで足した分を減らさない）
+    reviewCount: Math.max(base && Number.isFinite(base.reviewCount) ? base.reviewCount : 0, 0) + (same ? 0 : 1),
     subject: '電力',
     itemType: 'denryoku-kakomon-try',
     itemTitle: `電力 ${meta.exam} 問${meta.q}（過去問カード）`,
@@ -6772,6 +6789,268 @@ const denryokuTryDropStatus = (exam, q) => {
       }));
     } catch (e) {/* noop */}
   }
+};
+
+/* ============================================================ 計算の例題の3点の自己チェック（設計 #2591 段階2）
+   解き方と答えを開いたあとに「答えの数値・式の立て方・単位」が自分の解答と合ったかを付ける。
+   これは主観の記録で、過去問カードで選んだ番号の正誤（客観・::try::）とは別のキーに置く。
+   - キー: denken_check::denryoku_<page>::sol::<中身のハッシュ>
+     中身は JSX の子要素の文字と、数式（Eq）の TeX 原文から作る。画面の文字（DOM）から作ると、KaTeX の到着前・
+     CDN 遮断（原文表示）・描画後で文字が変わり、同じ例題が別のキーになる。
+     例題を足しても他の例題の記録がずれない。中身を直したら、その例題の記録は新しく始まる。
+   - 計算でない例題（数式を含まず、＝ の隣に数字も無いもの）には出さない。
+   - 判定: 数値が違った＝wrong、数値は合ったが式か単位が違った＝vague（法規の間違いノートに載る）。
+     3つとも合った＝ノートに載せない。ただし前の日までに違ったことがあれば understood（克服）。
+     その日の分は付け直せる（同じ日の記録を置き換える）。records.json の書き出しには入れない。 */
+const DENRYOKU_SOL_ITEMS = [['value', '答えの数値'], ['formula', '式の立て方'], ['unit', '単位（倍・% も）']];
+const denryokuSolHash = s => {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+};
+const DENRYOKU_SOL_EQ = '\u0001'; /* 数式の印（本文に出ない文字） */
+const denryokuSolText = node => {
+  if (node == null || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(denryokuSolText).join('');
+  if (node.props) return node.type === Eq ? ' ' + DENRYOKU_SOL_EQ + node.props.tex + DENRYOKU_SOL_EQ + ' ' : denryokuSolText(node.props.children);
+  return '';
+};
+/* 「遮断器＝負荷…」のような定義の ＝ は計算ではない。＝ の隣（空白・括弧・上付きを挟んでよい）に数字があるものだけ */
+const denryokuSolIsCalc = text => text.indexOf(DENRYOKU_SOL_EQ) >= 0 || /[\d²³]\s*[)）]?\s*[=＝]|[=＝]\s*[-−(（]?\s*\d/.test(text);
+const denryokuSolRead = key => {
+  try {
+    const r = JSON.parse(localStorage.getItem(key));
+    if (!r || typeof r !== 'object' || Array.isArray(r) || !Array.isArray(r.history)) return null;
+    const history = r.history.filter(h => h && typeof h === 'object' && !isNaN(Date.parse(h.at || '')) && DENRYOKU_SOL_ITEMS.every(([id]) => typeof h[id] === 'boolean'));
+    return Object.assign({}, r, {
+      history
+    });
+  } catch (e) {
+    return null;
+  }
+};
+const denryokuSolResultOf = h => !h ? null : !h.value ? 'ng' : h.formula && h.unit ? 'ok' : 'risky';
+const denryokuSolMemo = h => DENRYOKU_SOL_ITEMS.map(([id, label]) => label.replace(/（.*）/, '') + ': ' + (h[id] ? '合った' : '違った')).join(' ／ ');
+const denryokuSolWrite = (key, meta, entry) => {
+  const base = denryokuSolRead(key);
+  const hist = base ? base.history.slice() : [];
+  const last = hist.length ? hist[hist.length - 1] : null;
+  const same = !!last && denryokuTryIsToday(last);
+  if (same) hist[hist.length - 1] = entry;else hist.push(entry);
+  const result = denryokuSolResultOf(entry);
+  const kept = hist.slice(-20);
+  const isBad = h => denryokuSolResultOf(h) !== 'ok';
+  const badBefore = !!(base && base.badBefore) || hist.slice(0, hist.length - kept.length).some(isBad);
+  const hadBad = badBefore || kept.slice(0, -1).some(isBad);
+  const status = result === 'ng' ? 'wrong' : result === 'risky' ? 'vague' : hadBad ? 'understood' : undefined;
+  const now = new Date().toISOString();
+  const rec = Object.assign({}, base || {}, {
+    page: meta.page,
+    history: kept,
+    badBefore,
+    createdAt: base && base.createdAt || now,
+    firstSeenAt: base && base.firstSeenAt || now,
+    updatedAt: now,
+    reviewCount: Math.max(base && Number.isFinite(base.reviewCount) ? base.reviewCount : 0, 0) + (same ? 0 : 1),
+    subject: '電力',
+    itemType: 'denryoku-solution-check',
+    itemTitle: `電力 例題: ${meta.title}`,
+    articleTitle: '電力 例題',
+    articleUrl: DENRYOKU_TRY_URL + '#' + meta.page,
+    memo: (meta.lead ? '問題: ' + meta.lead + '\n' : '') + denryokuSolMemo(entry),
+    lastAnswerCorrect: !!entry.value
+  });
+  if (status) rec.status = status;else delete rec.status;
+  if (!denryokuStore(key, JSON.stringify(rec))) return null;
+  return rec;
+};
+/* 例題の見出し: 入っている箱（Box）のラベルと、例題の直前の文（その小問の問題文）。
+   1つの箱に小問がいくつも入っていても、ノートで見分けられるようにする */
+const denryokuSolClip = (t, n) => {
+  const x = (t || '').replace(/\s+/g, ' ').trim();
+  return x.length > n ? x.slice(0, n) + '…' : x;
+};
+const denryokuSolTitle = body => {
+  const box = body && body.closest('aside.box');
+  const label = box && box.querySelector('.box-label');
+  let lead = '';
+  let el = body && body.closest('details');
+  for (let i = 0; el && i < 6; i++) {
+    el = el.previousElementSibling;
+    if (el && !el.classList.contains('box-label') && el.tagName !== 'DETAILS' && el.textContent.trim()) {
+      lead = el.textContent;
+      break;
+    }
+  }
+  const head = label && label.textContent.trim() ? denryokuSolClip(label.textContent, 40) : '';
+  const title = head && lead ? head + '：' + denryokuSolClip(lead, 40) : head || denryokuSolClip(lead, 60) || '例題';
+  return {
+    title,
+    lead: denryokuSolClip(lead, 120)
+  };
+};
+const SolutionCheck = ({
+  bodyRef,
+  content
+}) => {
+  const [info, setInfo] = useState(null);
+  const [rec, setRec] = useState(null);
+  const [marks, setMarks] = useState({});
+  const [failed, setFailed] = useState(false);
+  const [marksDay, setMarksDay] = useState('');
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    const text = denryokuSolText(content).replace(/\s+/g, ' ').trim();
+    if (!denryokuSolIsCalc(text)) return;
+    const main = body.closest('main[data-page]');
+    const page = main && main.getAttribute('data-page') || 'home';
+    const key = `denken_check::denryoku_${page}::sol::${denryokuSolHash(text)}`;
+    const load = () => {
+      const r = denryokuSolRead(key);
+      const last = r && r.history.length ? r.history[r.history.length - 1] : null;
+      setRec(r);
+      setMarks(last && denryokuTryIsToday(last) ? {
+        value: last.value,
+        formula: last.formula,
+        unit: last.unit
+      } : {});
+      setMarksDay(denryokuLocalDate());
+    };
+    setInfo(Object.assign({
+      key,
+      page
+    }, denryokuSolTitle(body)));
+    load();
+    // 開いたまま日付が変わっても、画面に戻ったときに新しい日の欄にする
+    const back = () => {
+      if (document.visibilityState !== 'hidden') load();
+    };
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      window.removeEventListener('focus', back);
+      document.removeEventListener('visibilitychange', back);
+    };
+  }, []);
+  if (!info) return null;
+  const choose = (id, v) => {
+    // 開いたまま日付が変わったら、前の日の印を持ち越さない（1回押しただけで前の日の式・単位が今日の記録になる）
+    const day = denryokuLocalDate();
+    const next = Object.assign({}, marksDay === day ? marks : {}, {
+      [id]: v
+    });
+    setMarks(next);
+    setMarksDay(day);
+    if (DENRYOKU_SOL_ITEMS.some(([k]) => typeof next[k] !== 'boolean')) return; // 3つそろってから記録する
+    const r = denryokuSolWrite(info.key, info, {
+      at: new Date().toISOString(),
+      value: next.value,
+      formula: next.formula,
+      unit: next.unit
+    });
+    if (!r) {
+      setFailed(true);
+      return;
+    }
+    setFailed(false);
+    setRec(r);
+  };
+  const hist = rec ? rec.history : [];
+  const last = hist.length ? hist[hist.length - 1] : null;
+  const today = denryokuTryIsToday(last) ? last : null;
+  const prev = today ? hist.length > 1 ? hist[hist.length - 2] : null : last;
+  const label = {
+    ok: '3つとも合った',
+    risky: '数値は合ったが、式か単位が違った',
+    ng: '数値が違った'
+  };
+  const color = {
+    ok: 'var(--ok)',
+    risky: 'var(--warn)',
+    ng: 'var(--danger)'
+  };
+  const nb = {
+    padding: '2px 8px',
+    background: 'transparent',
+    color: 'var(--ink)',
+    border: '1px solid var(--rule)',
+    borderRadius: 4,
+    cursor: 'pointer',
+    fontSize: 13,
+    marginRight: 4
+  };
+  const on = {
+    background: 'var(--accent-soft)',
+    borderColor: 'var(--accent)',
+    fontWeight: 700
+  };
+  return /*#__PURE__*/React.createElement("div", {
+    className: "denryoku-solcheck",
+    "data-solkey": info.key,
+    style: {
+      marginTop: 8,
+      paddingTop: 6,
+      borderTop: '1px dashed var(--rule)',
+      fontSize: 13
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      color: 'var(--ink-soft)'
+    }
+  }, "自分の解答と比べる（3つとも付けると記録する。その日の分は付け直せる）"), DENRYOKU_SOL_ITEMS.map(([id, text]) => /*#__PURE__*/React.createElement("div", {
+    key: id,
+    style: {
+      marginTop: 4,
+      display: 'flex',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 2
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      minWidth: '9em'
+    }
+  }, text), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "tap44",
+    "aria-pressed": marks[id] === true,
+    "aria-label": `${text}: 合った`,
+    onClick: () => choose(id, true),
+    style: Object.assign({}, nb, marks[id] === true ? on : null)
+  }, "合った"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "tap44",
+    "aria-pressed": marks[id] === false,
+    "aria-label": `${text}: 違った`,
+    onClick: () => choose(id, false),
+    style: Object.assign({}, nb, marks[id] === false ? on : null)
+  }, "違った"))), today && /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 4
+    }
+  }, /*#__PURE__*/React.createElement("span", null, "今日の記録: "), /*#__PURE__*/React.createElement("strong", {
+    style: {
+      color: color[denryokuSolResultOf(today)]
+    }
+  }, label[denryokuSolResultOf(today)]), rec.status && rec.status !== 'understood' && /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: 'var(--ink-soft)'
+    }
+  }, "（法規Wiki の「間違いノート」に載っている）")), prev && /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 2,
+      color: 'var(--ink-mute)',
+      fontSize: 12
+    }
+  }, "前回（", denryokuLocalDate(new Date(prev.at)), "）: ", label[denryokuSolResultOf(prev)]), failed && /*#__PURE__*/React.createElement("div", {
+    role: "alert",
+    style: {
+      marginTop: 2,
+      color: 'var(--danger)'
+    }
+  }, "未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。この例題の記録は残っていない。"));
 };
 const DenryokuMissCard = ({
   row,
@@ -35432,7 +35711,8 @@ const App = () => {
     }
   }), /*#__PURE__*/React.createElement("main", {
     className: "main",
-    key: page
+    key: page,
+    "data-page": page
   }, renderPage()), /*#__PURE__*/React.createElement(TOC, {
     key: `toc-${page}`,
     page: page
