@@ -12104,22 +12104,31 @@ const ConceptQuizItem = ({
     setMissed(true);
     setMissedCause(c => c === 'wrong' ? 'wrong' : cause);
   };
-  // 保存できなかったか。答えと解説は学習のために見せるが、「記録しました」とは出さず「未保存」と出す
-  const [saveFailed, setSaveFailed] = React.useState(false);
-  const put = rec => {
-    const ok = kikaiStore(key, JSON.stringify(rec));
-    setSaveFailed(!ok);
-    if (ok) {
-      try {
-        window.dispatchEvent(new CustomEvent('section-check-changed', {
-          detail: {
-            key,
-            status: rec.status
-          }
-        }));
-      } catch (e) {}
+  // 保存の成否は書込みごとに分けて持つ。1つにすると、正答メモの失敗で保存済みの回答まで「未保存」に見え、
+  // 回答の失敗の後にメモが保存できると警告が消える。答えと解説は学習のために見せ、「記録しました」は回答を保存できたときだけ出す
+  const [answerSaved, setAnswerSaved] = React.useState(null); // null=未回答 / true / false
+  const [reasonFailed, setReasonFailed] = React.useState(false);
+  const [recallFailed, setRecallFailed] = React.useState(false);
+  const [tagFailed, setTagFailed] = React.useState(false);
+  // patch は今の記録を受けて新しい記録を返す。null を返したら書かずに失敗にする
+  const writeRecord = patch => {
+    let rec;
+    try {
+      const raw = localStorage.getItem(key);
+      rec = patch(raw ? JSON.parse(raw) || {} : {});
+    } catch (e) {
+      return false;
     }
-    return ok;
+    if (!rec || !kikaiStore(key, JSON.stringify(rec))) return false;
+    try {
+      window.dispatchEvent(new CustomEvent('section-check-changed', {
+        detail: {
+          key,
+          status: rec.status
+        }
+      }));
+    } catch (e) {}
+    return true;
   };
   React.useEffect(() => {
     try {
@@ -12169,12 +12178,13 @@ const ConceptQuizItem = ({
     const overconfident = confidence === 'sure' && !isCorrect; // 自信あり×不正解=過信
     const rescuedTag = rescued ? missedCause === 'wrong' ? '・⚠即時再正解(丸暗記疑い)' : '・同じ日の解き直し' : '';
     const memoBase = (required ? '必須' : '任意') + (overconfident ? '・⚠過信' : '') + rescuedTag + (unsureHit ? '・迷って正解' : '');
-    try {
-      const raw = localStorage.getItem(key);
-      const base = raw ? JSON.parse(raw) || {} : {};
+    setReasonFailed(false);
+    setRecallFailed(false);
+    setTagFailed(false);
+    setAnswerSaved(writeRecord(base => {
       const now = new Date().toISOString();
       const today = kikaiLocalDate();
-      const rec = Object.assign({}, base, kikaiScheduleFields(base, status), {
+      return Object.assign({}, base, kikaiScheduleFields(base, status), {
         status: status,
         updatedAt: now,
         answeredOn: today,
@@ -12201,18 +12211,16 @@ const ConceptQuizItem = ({
           error_tag: base.error_tag
         })
       });
-      put(rec);
-    } catch (e) {
-      setSaveFailed(true);
-    }
+    }));
   };
+  // 以下の3つは、この回の回答を保存できていなければ書かない。前日以前の記録に、今回の理由・メモ・原因を付けないため
+  // （ストレージに status があるかだけを見ると、前の記録があればすり抜ける）
   const confirmReason = said => {
     setReasonGate(said ? 'yes' : 'no');
     if (!said) markMissed('weak'); // 同じ日に解き直して正解しても ◎ にしない
     const status = said ? 'understood' : 'vague';
-    try {
-      const raw = localStorage.getItem(key);
-      const base = raw ? JSON.parse(raw) || {} : {};
+    setReasonFailed(!writeRecord(base => {
+      if (answerSaved !== true || !base.status) return null;
       const memoBase = (base.memoBase || '') + (said ? '' : '・理由を言えない');
       const rec = Object.assign({}, base, kikaiScheduleFields(base, status), {
         status,
@@ -12223,46 +12231,44 @@ const ConceptQuizItem = ({
         lastWeakOn: said ? base.lastWeakOn || '' : kikaiLocalDate()
       });
       rec.memo = fmtMemo(rec);
-      put(rec);
-    } catch (e) {
-      setSaveFailed(true);
-    }
+      return rec;
+    }));
   };
   const saveRecall = text => {
     const t = (text || '').replace(/\n+/g, ' ').trim().slice(0, 200);
-    try {
-      const raw = localStorage.getItem(key);
-      const base = raw ? JSON.parse(raw) || {} : {};
+    const ok = writeRecord(base => {
+      if (answerSaved !== true || !base.status) return null;
       const rec = Object.assign({}, base, {
         recallNote: t,
         updatedAt: new Date().toISOString()
       });
       rec.memo = fmtMemo(rec);
-      put(rec);
-    } catch (e) {
-      setSaveFailed(true);
-    }
+      return rec;
+    });
+    setRecallFailed(!ok);
+    return ok;
   };
   const saveErrorTag = tag => {
-    try {
-      const raw = localStorage.getItem(key);
-      const base = raw ? JSON.parse(raw) || {} : {};
+    const ok = writeRecord(base => {
+      if (answerSaved !== true || !base.status) return null;
       const rec = Object.assign({}, base, {
         error_tag: tag,
         updatedAt: new Date().toISOString()
       });
       rec.memo = fmtMemo(rec);
-      return put(rec);
-    } catch (e) {
-      setSaveFailed(true);
-      return false;
-    }
+      return rec;
+    });
+    setTagFailed(!ok);
+    return ok;
   };
   const retry = () => {
     setSelected(null);
     setRevealed(false);
     setReasonGate(null);
-    setSaveFailed(false);
+    setAnswerSaved(null);
+    setReasonFailed(false);
+    setRecallFailed(false);
+    setTagFailed(false);
   };
   const isCorrect = revealed && selected === correctKey;
   // 表示用。答えた時点の判定（answerCtx）を使う。missed は答えた後に △ でも立つので、表示には使わない
@@ -12383,8 +12389,13 @@ const ConceptQuizItem = ({
         fontWeight: 700
       }
     }, " ← 正解"));
-  })), revealed && saveFailed && /*#__PURE__*/React.createElement(KikaiSaveFailed, {
+  })), revealed && answerSaved === false && /*#__PURE__*/React.createElement(KikaiSaveFailed, {
     msg: KIKAI_SAVE_FAILED_ANSWER_MSG,
+    style: {
+      marginTop: 8
+    }
+  }), revealed && answerSaved === true && reasonFailed && /*#__PURE__*/React.createElement(KikaiSaveFailed, {
+    msg: "未保存: 「言えた／言えない」をこの端末に保存できなかった（プライベートブラウズ・容量不足など）。記録は答えたときの △ のまま。",
     style: {
       marginTop: 8
     }
@@ -12443,21 +12454,21 @@ const ConceptQuizItem = ({
     style: {
       color: isCorrect ? rescuedView || unsureView || reasonGate === 'no' ? 'var(--warn)' : 'var(--ok)' : 'var(--danger)'
     }
-  }, isCorrect ? rescuedView ? '△ 再回答で正解' : unsureView ? '△ 迷って正解' : reasonGate === 'no' ? '△ 正解だが理由を言えない' : '◎ 正解（理由も言えた）' : '× 不正解'), reasonGate === 'no' && /*#__PURE__*/React.createElement("span", {
+  }, isCorrect ? rescuedView ? '△ 再回答で正解' : unsureView ? '△ 迷って正解' : reasonGate === 'no' ? '△ 正解だが理由を言えない' : '◎ 正解（理由も言えた）' : '× 不正解'), reasonGate === 'no' && answerSaved === true && !reasonFailed && /*#__PURE__*/React.createElement("span", {
     style: {
       color: 'var(--warn)',
       fontWeight: 700
     }
-  }, " → 覚えていただけの正解の可能性がある。「要復習」として記録し、間違いノートに集める"), !isCorrect && !saveFailed && /*#__PURE__*/React.createElement("span", {
+  }, " → 覚えていただけの正解の可能性がある。「要復習」として記録し、間違いノートに集める"), !isCorrect && answerSaved === true && /*#__PURE__*/React.createElement("span", {
     style: {
       color: 'var(--ink-soft)'
     }
-  }, " → 間違いノートに記録しました"), rescuedView && answerCtx.cause === 'wrong' && /*#__PURE__*/React.createElement("span", {
+  }, " → 間違いノートに記録しました"), rescuedView && answerSaved === true && answerCtx.cause === 'wrong' && /*#__PURE__*/React.createElement("span", {
     style: {
       color: 'var(--warn)',
       fontWeight: 700
     }
-  }, " → 今日いちど不正解だったので「要復習」として記録し、間違いノートに集める（その場の正解＝丸暗記の可能性）"), rescuedView && answerCtx.cause !== 'wrong' && /*#__PURE__*/React.createElement("span", {
+  }, " → 今日いちど不正解だったので「要復習」として記録し、間違いノートに集める（その場の正解＝丸暗記の可能性）"), rescuedView && answerSaved === true && answerCtx.cause !== 'wrong' && /*#__PURE__*/React.createElement("span", {
     style: {
       color: 'var(--warn)',
       fontWeight: 700
@@ -12467,7 +12478,7 @@ const ConceptQuizItem = ({
       color: 'var(--danger)',
       fontWeight: 700
     }
-  }, " ⚠ 過信注意（自信ありで不正解）"), unsureView && /*#__PURE__*/React.createElement("span", {
+  }, " ⚠ 過信注意（自信ありで不正解）"), unsureView && answerSaved === true && /*#__PURE__*/React.createElement("span", {
     style: {
       color: 'var(--warn)',
       fontWeight: 700
@@ -12501,8 +12512,8 @@ const ConceptQuizItem = ({
     defaultValue: recallNote,
     maxLength: 120,
     onBlur: e => {
-      setRecallNote(e.target.value);
-      saveRecall(e.target.value);
+      const v = e.target.value;
+      if (saveRecall(v)) setRecallNote(v);
     },
     placeholder: "例: 銅損は電流の2乗。負荷半分なら銅損は1/4",
     style: {
@@ -12516,6 +12527,8 @@ const ConceptQuizItem = ({
       background: 'var(--bg)',
       color: 'var(--ink)'
     }
+  }), recallFailed && /*#__PURE__*/React.createElement(KikaiSaveFailed, {
+    msg: "未保存: 正答メモを保存できなかった（プライベートブラウズ・容量不足・回答が未保存など）。"
   })), !isCorrect && /*#__PURE__*/React.createElement("div", {
     style: {
       marginTop: 8
@@ -12542,7 +12555,9 @@ const ConceptQuizItem = ({
       color: errorTag === k ? 'var(--bg)' : 'var(--ink-soft)',
       border: errorTag === k ? '1px solid var(--danger)' : '1px solid var(--rule)'
     }
-  }, label))), /*#__PURE__*/React.createElement("button", {
+  }, label)), tagFailed && /*#__PURE__*/React.createElement(KikaiSaveFailed, {
+    msg: "未保存: 原因を保存できなかった（プライベートブラウズ・容量不足・回答が未保存など）。選択は前のまま。"
+  })), /*#__PURE__*/React.createElement("button", {
     onClick: retry,
     style: {
       marginTop: 8,
