@@ -6674,6 +6674,105 @@ function denryokuStore(key, value) {
     return true;
   }
 }
+
+/* ============================================================ 過去問カードで選んだ番号の記録（設計 #2591）
+   節の理解度（主観）とは別に、過去問カードで「正答を開く前に選んだ番号」を記録し、正誤を機械で決める。
+   - 判定に使うのは、その日の最初の1回だけ（同じ日の解き直しの正解は克服に数えない）。履歴は1日1件。
+   - 正解でも「迷った」なら risky（迷って正解したものは誤答と同じ扱い）。迷ったかを選ぶ前も risky として数える。
+   - 法規の間違いノートは denken_check:: の記録のうち status を持つものを拾う。誤答は wrong、迷いは vague を付ける。
+     初回から迷わず正解した問には status を付けない（ノートを正解で埋めない。法規の計算ドリルと同じ）。
+     前に誤答・迷いだった問が迷わず正解になったら understood に上げる。
+     同じ問の誤答カード（::miss::）があるときは status を付けない（ノートに同じ問が2件並ばないように）。 */
+const DENRYOKU_TRY_PREFIX = 'denken_check::denryoku_kakomon::try::';
+const DENRYOKU_TRY_URL = 'https://kfurufuru.github.io/secretary-portal-public/denken3-denryoku-wiki.html';
+const denryokuTryRead = k => {
+  try {
+    const r = JSON.parse(localStorage.getItem(DENRYOKU_TRY_PREFIX + k));
+    if (!r || typeof r !== 'object' || Array.isArray(r) || !Array.isArray(r.history)) return null;
+    // 外から壊された要素（pick が配列でない・日時が読めない）は読み飛ばす。1件の壊れでページ全体を落とさない
+    const history = r.history.filter(h => h && typeof h === 'object' && Array.isArray(h.pick) && h.pick.every(v => typeof v === 'string') && typeof h.ok === 'boolean' && !isNaN(Date.parse(h.at || '')));
+    return Object.assign({}, r, {
+      history
+    });
+  } catch (e) {
+    return null;
+  }
+};
+/* 正答の番号。A 問題は "(3) …" の 3、B 問題は (a)(b) ごとの番号。読めない部分は null */
+const denryokuTryAnswer = ans => (Array.isArray(ans) ? ans : [ans]).map(s => {
+  const m = String(s).match(/^\((\d)\)/);
+  return m ? m[1] : null;
+});
+const denryokuTryResultOf = h => !h ? null : !h.ok ? 'ng' : h.sure === true ? 'ok' : 'risky';
+const denryokuTryLast = rec => rec && rec.history.length ? rec.history[rec.history.length - 1] : null;
+const denryokuTryIsToday = h => !!h && !isNaN(Date.parse(h.at || '')) && denryokuLocalDate(new Date(h.at)) === denryokuLocalDate();
+const denryokuHasMissCard = (exam, q) => {
+  const p = DENRYOKU_MISS_PREFIX + exam + '-問' + q;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k === p || k && k.indexOf(p + '(') === 0) return true;
+    }
+  } catch (e) {/* 読めない端末は「無い」とみなす */}
+  return false;
+};
+/* 記録を書く。entry は今日の1件（新規なら足し、今日の分があれば置き換える）。保存できたら新しい記録、できなければ null */
+/* replaceLast は「迷わず／迷った」を押したとき。選んだ1件に付け足すので、日付が変わっていても最後の1件を置き換える */
+const denryokuTryWrite = (k, meta, entry, replaceLast) => {
+  const base = denryokuTryRead(k);
+  const hist = base ? base.history.slice() : [];
+  const last = hist.length ? hist[hist.length - 1] : null;
+  if (last && (replaceLast || denryokuTryIsToday(last))) hist[hist.length - 1] = entry;else hist.push(entry);
+  const result = denryokuTryResultOf(entry);
+  // 前の日までに誤答・迷いがあったか（今日の仮の記録＝迷ったかを選ぶ前の vague は数えない）
+  const hadBad = hist.slice(0, -1).some(h => denryokuTryResultOf(h) !== 'ok');
+  const status = denryokuHasMissCard(meta.exam, meta.q) ? undefined : result === 'ng' ? 'wrong' : result === 'risky' ? 'vague' : hadBad ? 'understood' : undefined;
+  const now = new Date().toISOString();
+  const rec = Object.assign({}, base || {}, {
+    exam: meta.exam,
+    q: meta.q,
+    page: meta.page,
+    history: hist.slice(-20),
+    createdAt: base && base.createdAt || now,
+    firstSeenAt: base && base.firstSeenAt || now,
+    updatedAt: now,
+    reviewCount: hist.length,
+    subject: '電力',
+    itemType: 'denryoku-kakomon-try',
+    itemTitle: `電力 ${meta.exam} 問${meta.q}（過去問カード）`,
+    articleTitle: '電力 過去問',
+    articleUrl: DENRYOKU_TRY_URL + '#' + meta.page + ':' + encodeURIComponent(meta.cardId),
+    memo: `正答: ${meta.ansText}\n選んだ番号: ${entry.pick.map(p => '(' + p + ')').join(' ')}`,
+    lastAnswerCorrect: !!entry.ok
+  });
+  if (status) rec.status = status;else delete rec.status;
+  if (!denryokuStore(DENRYOKU_TRY_PREFIX + k, JSON.stringify(rec))) return null;
+  try {
+    window.dispatchEvent(new CustomEvent('denryoku-try-changed', {
+      detail: {
+        key: k
+      }
+    }));
+  } catch (e) {/* noop */}
+  return rec;
+};
+/* 誤答カードを書いたら、同じ問の過去問カードの記録から status を外す（ノートには誤答カードの1件だけを載せる） */
+const denryokuTryDropStatus = (exam, q) => {
+  const k = exam + '-' + q;
+  const r = denryokuTryRead(k);
+  if (!r || !r.status) return;
+  const next = Object.assign({}, r);
+  delete next.status;
+  if (denryokuStore(DENRYOKU_TRY_PREFIX + k, JSON.stringify(next))) {
+    try {
+      window.dispatchEvent(new CustomEvent('denryoku-try-changed', {
+        detail: {
+          key: k
+        }
+      }));
+    } catch (e) {/* noop */}
+  }
+};
 const DenryokuMissCard = ({
   row,
   onNav,
@@ -6975,6 +7074,7 @@ const DenryokuMissForm = ({
         memo: '間違えた考え: ' + w.slice(0, 200) + '\n正しい考え: ' + r.slice(0, 200)
       });
       localStorage.setItem(key, JSON.stringify(rec));
+      denryokuTryDropStatus(exam, q);
       // 直後に解き直すと覚えているから解けてしまうので、間隔を空けてからカードに出す
       setMsg((base.createdAt ? '同じ問題の記録を書き直した。' : '記録した。') + `${DENRYOKU_MISS_DAYS[mark]} 日後にカードとして出る（下の「次の復習を待っているカード」にある）`);
       setWrong('');
@@ -7533,6 +7633,40 @@ const SectionCheck = ({
     } catch (e) {/* noop */}
     return true;
   };
+  /* この節の過去問の結果（客観）。節の理解度は節の最後に置くので、前の節の理解度からここまでの間にある
+     「ここが問われた過去問」（data-ka-keys）を、この節の問として数える。数えるのはその日の最初の選択の直近分 */
+  const ref = useRef(null);
+  const [tries, setTries] = useState(null);
+  useEffect(() => {
+    const count = () => {
+      const me = ref.current;
+      if (!me) return;
+      const all = [...document.querySelectorAll('.denryoku-sc')];
+      const prev = all[all.indexOf(me) - 1] || null;
+      const keys = new Set();
+      document.querySelectorAll('[data-ka-keys]').forEach(b => {
+        if (!(me.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_PRECEDING)) return;
+        if (prev && !(prev.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
+        (b.getAttribute('data-ka-keys') || '').split(' ').filter(Boolean).forEach(k => keys.add(k));
+      });
+      const n = {
+        ok: 0,
+        risky: 0,
+        ng: 0,
+        none: 0
+      };
+      keys.forEach(k => {
+        const r = denryokuTryResultOf(denryokuTryLast(denryokuTryRead(k)));
+        n[r || 'none'] += 1;
+      });
+      setTries(keys.size ? n : null);
+    };
+    count();
+    window.addEventListener('denryoku-try-changed', count);
+    return () => window.removeEventListener('denryoku-try-changed', count);
+  }, [pageId, sectionId]);
+  const triedAny = tries && tries.ok + tries.risky + tries.ng > 0;
+  const mismatch = triedAny && (status === '◎' || status === '○') && tries.risky + tries.ng > 0;
   const buttons = [{
     mark: '◎',
     label: '完璧',
@@ -7551,6 +7685,8 @@ const SectionCheck = ({
     color: 'var(--danger)'
   }];
   return /*#__PURE__*/React.createElement("div", {
+    ref: ref,
+    className: "denryoku-sc",
     style: {
       margin: compact ? '4px 0 12px' : '6px 0 18px',
       padding: '8px 12px',
@@ -7604,7 +7740,20 @@ const SectionCheck = ({
       fontSize: 12,
       color: 'var(--danger)'
     }
-  }, "未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。表示は前の判定のまま。"));
+  }, "未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。表示は前の判定のまま。"), triedAny && /*#__PURE__*/React.createElement("span", {
+    style: {
+      flexBasis: '100%',
+      fontSize: 12,
+      color: 'var(--ink-soft)'
+    }
+  }, "この節の過去問（選んだ番号の判定）: 正解 ", tries.ok, "・迷い ", tries.risky, "・誤答 ", tries.ng, tries.none ? `・まだ ${tries.none}` : ''), mismatch && /*#__PURE__*/React.createElement("span", {
+    style: {
+      flexBasis: '100%',
+      fontSize: 12,
+      fontWeight: 600,
+      color: 'var(--warn)'
+    }
+  }, "自分の評価は ", status, " だが、過去問で迷い・誤答がある。節を読み直してから評価を付け直す。"));
 };
 const SectionCheckSummary = ({
   pageId,
@@ -8379,6 +8528,180 @@ const kaRerunNote = (k, same) => {
   if (k === "選択") return same ? "正答の組合せも同じ（選択肢の番号は違うことがある）。同じ問題がまた出る型なので、組ごとに理由を言えるようにしておく。" : "正答の組合せが違うので、答えを覚えず語の意味で解く。";
   return same ? "正答の語も同じ（選択肢の番号は違うことがある）。同じ文章がまた出る型なので、空欄ごとに理由を言えるようにしておく。" : "空欄の位置と正答の語が違うので、答えを覚えず文章の意味で解く。";
 };
+
+/* 正答を開く前に番号を選ぶ欄（設計 #2591）。選ぶと正答が開き、正誤を出す。記録はその日の最初の1回だけ。
+   B 問題は (a)(b) を両方選んでから判定する。正答の番号が読めない問には出さない（選ばずに開くのは今までどおり） */
+const KakomonTryPicker = ({
+  k,
+  x,
+  a,
+  page,
+  onOpen
+}) => {
+  const ansNo = denryokuTryAnswer(a.ans);
+  const [rec, setRec] = React.useState(() => denryokuTryRead(k));
+  const [picks, setPicks] = React.useState([]);
+  const [failed, setFailed] = React.useState(false);
+  React.useEffect(() => {
+    const on = e => {
+      if (e.detail && e.detail.key === k) setRec(denryokuTryRead(k));
+    };
+    // 開いたまま日付が変わっても、画面に戻ったときに新しい日の選択欄を出す
+    const back = () => {
+      if (document.visibilityState !== 'hidden') setRec(denryokuTryRead(k));
+    };
+    window.addEventListener('denryoku-try-changed', on);
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      window.removeEventListener('denryoku-try-changed', on);
+      window.removeEventListener('focus', back);
+      document.removeEventListener('visibilitychange', back);
+    };
+  }, [k]);
+  if (ansNo.some(n => !n)) return null;
+  const isB = ansNo.length > 1;
+  const meta = {
+    exam: x.y,
+    q: x.q,
+    page,
+    cardId: kaCardId(k),
+    ansText: kaJoin(a.ans).map((s, i) => (isB ? '(' + 'ab'[i] + ') ' : '') + s).join(' ／ ')
+  };
+  const write = (entry, replaceLast) => {
+    const r = denryokuTryWrite(k, meta, entry, replaceLast);
+    if (!r) {
+      setFailed(true);
+      return false;
+    }
+    setFailed(false);
+    setRec(r);
+    return true;
+  };
+  const choose = (part, n) => {
+    const next = picks.slice();
+    next[part] = n;
+    setPicks(next);
+    if (ansNo.some((_, i) => !next[i])) return; // B 問題は両方そろってから
+    const ok = ansNo.every((no, i) => next[i] === no);
+    if (write({
+      at: new Date().toISOString(),
+      pick: next,
+      ok,
+      sure: null
+    })) {
+      setPicks([]);
+      onOpen();
+    }
+  };
+  const last = denryokuTryLast(rec);
+  const today = denryokuTryIsToday(last);
+  const prev = today ? rec.history.length > 1 ? rec.history[rec.history.length - 2] : null : last;
+  const label = {
+    ok: '正解（迷わず）',
+    risky: '正解だが迷った',
+    ng: '不正解'
+  };
+  const color = {
+    ok: 'var(--ok)',
+    risky: 'var(--warn)',
+    ng: 'var(--danger)'
+  };
+  const nb = {
+    padding: '2px 0',
+    minWidth: 36,
+    background: 'transparent',
+    color: 'var(--ink)',
+    border: '1px solid var(--rule)',
+    borderRadius: 4,
+    cursor: 'pointer',
+    fontWeight: 700,
+    fontSize: 14,
+    marginRight: 4
+  };
+  return /*#__PURE__*/React.createElement("div", {
+    style: {
+      margin: '6px 0 2px',
+      fontSize: 13
+    }
+  }, !today ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    style: {
+      color: 'var(--ink-soft)'
+    }
+  }, "正答を開く前に、選んだ番号を押す（その日の最初の1回を記録する）"), ansNo.map((_, part) => /*#__PURE__*/React.createElement("div", {
+    key: part,
+    style: {
+      marginTop: 4,
+      display: 'flex',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 2
+    }
+  }, isB && /*#__PURE__*/React.createElement("span", {
+    style: {
+      marginRight: 4,
+      fontWeight: 600
+    }
+  }, "(", 'ab'[part], ")"), ['1', '2', '3', '4', '5'].map(n => /*#__PURE__*/React.createElement("button", {
+    key: n,
+    type: "button",
+    className: "tap44",
+    "aria-pressed": picks[part] === n,
+    "aria-label": `${isB ? '(' + 'ab'[part] + ') ' : ''}(${n}) を選ぶ`,
+    onClick: () => choose(part, n),
+    style: Object.assign({}, nb, picks[part] === n ? {
+      background: 'var(--accent-soft)',
+      borderColor: 'var(--accent)'
+    } : null)
+  }, "(", n, ")"))))) : /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("span", null, "今日の判定: "), /*#__PURE__*/React.createElement("strong", {
+    style: {
+      color: color[denryokuTryResultOf(last)]
+    }
+  }, label[denryokuTryResultOf(last)]), /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: 'var(--ink-soft)'
+    }
+  }, "（選んだ ", last.pick.map(p => '(' + p + ')').join(' '), "・正答 ", ansNo.map(p => '(' + p + ')').join(' '), "）"), last.ok && last.sure === null && /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 4,
+      display: 'flex',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 6
+    }
+  }, /*#__PURE__*/React.createElement("span", null, "迷わず選んだか:"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "tap44",
+    style: nb,
+    onClick: () => write(Object.assign({}, last, {
+      sure: true
+    }), true)
+  }, "迷わず選んだ"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "tap44",
+    style: nb,
+    onClick: () => write(Object.assign({}, last, {
+      sure: false
+    }), true)
+  }, "迷った・勘")), (!last.ok || last.sure === false) && /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 2,
+      color: 'var(--ink-soft)'
+    }
+  }, rec.status ? '法規Wiki の「間違いノート」に載っている。' : '', "考え方まで残すなら、ホームの「誤答を記録する」で ", x.y, " 問", x.q, " を選んで書く（書くと、ノートにはそちらの1件だけが載る）。")), prev && /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 2,
+      color: 'var(--ink-mute)',
+      fontSize: 12
+    }
+  }, "前回（", denryokuLocalDate(new Date(prev.at)), "）: ", label[denryokuTryResultOf(prev)]), failed && /*#__PURE__*/React.createElement("div", {
+    role: "alert",
+    style: {
+      marginTop: 2,
+      color: 'var(--danger)'
+    }
+  }, "未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。判定は記録されていない。"));
+};
 const KakomonAskCard = ({
   x,
   a,
@@ -8388,6 +8711,7 @@ const KakomonAskCard = ({
   host
 }) => {
   const key = kaKey(x);
+  const [ansOpen, setAnsOpen] = React.useState(false);
   const cv = KA_COVER[a.cover] || KA_COVER.none;
   const pdf = (window.WIKI_DATA && window.WIKI_DATA.kakomonPdf || {})[x.y];
   /* opts（全肢の言い換え）がある論説は、問われたことの代わりに肢を並べて先に○×を決めさせる。
@@ -8493,7 +8817,15 @@ const KakomonAskCard = ({
       fontSize: 13,
       color: "var(--ink-soft)"
     }
-  }, "† この回は試験センターが問題冊子と解答を公開していない。問われたこと", opts ? "・肢" : "", "と正答は市販の過去問集（電験王 R8下期版）によるもので、公表解答とは照合していない。"), /*#__PURE__*/React.createElement("details", {
+  }, "† この回は試験センターが問題冊子と解答を公開していない。問われたこと", opts ? "・肢" : "", "と正答は市販の過去問集（電験王 R8下期版）によるもので、公表解答とは照合していない。"), /*#__PURE__*/React.createElement(KakomonTryPicker, {
+    k: key,
+    x: x,
+    a: a,
+    page: page,
+    onOpen: () => setAnsOpen(true)
+  }), /*#__PURE__*/React.createElement("details", {
+    open: ansOpen,
+    onToggle: e => setAnsOpen(e.currentTarget.open),
     style: {
       marginTop: 4
     }
@@ -8816,8 +9148,11 @@ const KakomonAskedHere = ({
     borderLeft: "3px solid var(--accent)",
     fontSize: 13
   };
+  /* data-ka-keys は節の理解度（SectionCheck）が、同じ節の過去問の結果を数えるために読む */
+  const tag = keys.join(" ");
   /* 3問以上は本文を長くしないよう、問われたことの一覧を畳む（問番号のリンクは畳まずに見せる） */
   if (keys.length >= 3) return /*#__PURE__*/React.createElement("details", {
+    "data-ka-keys": tag,
     style: box
   }, /*#__PURE__*/React.createElement("summary", {
     style: {
@@ -8829,6 +9164,7 @@ const KakomonAskedHere = ({
     key: k
   }, i > 0 && "・", kaRef(k))), "\u3000問われたことを開く"), list);
   return /*#__PURE__*/React.createElement("div", {
+    "data-ka-keys": tag,
     style: box
   }, /*#__PURE__*/React.createElement("div", {
     style: {
