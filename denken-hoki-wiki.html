@@ -12108,36 +12108,54 @@ function MasteredToggle({
       return false;
     }
   });
+  const [saveFailed, setSaveFailed] = React.useState(false);
   const toggle = () => {
     const next = !mastered;
-    setMastered(next);
-    try {
-      localStorage.setItem(key, next ? '1' : '0');
-    } catch {}
-  };
-  return React.createElement("button", {
-    onClick: toggle,
-    style: {
-      display: 'inline-flex',
-      alignItems: 'center',
-      gap: 6,
-      padding: '8px 14px',
-      borderRadius: 'var(--radius)',
-      border: mastered ? '1px solid var(--good)' : '1px solid var(--line)',
-      background: mastered ? 'var(--bg-elev)' : 'var(--bg-elev)',
-      color: mastered ? 'var(--good)' : 'var(--ink-2)',
-      fontSize: 13,
-      fontWeight: 600,
-      cursor: 'pointer'
-    },
-    title: mastered ? 'クリックで「未習得」に戻す' : 'クリックで「覚えた」にマーク'
-  }, mastered ? '✓ 覚えた' : '⚪ 未習得', label && React.createElement("span", {
-    style: {
-      fontSize: 11,
-      color: 'var(--ink-3)',
-      fontWeight: 400
+    if (!hokiStore(key, next ? '1' : '0')) {
+      setSaveFailed(true);
+      return;
     }
-  }, "（", label, "）"));
+    setSaveFailed(false);
+    setMastered(next);
+  };
+  return (React.createElement("span", {
+      style: {
+        display: 'inline-grid',
+        gap: 4
+      }
+    }, React.createElement("button", {
+      onClick: toggle,
+      style: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 6,
+        padding: '8px 14px',
+        borderRadius: 'var(--radius)',
+        border: mastered ? '1px solid var(--good)' : '1px solid var(--line)',
+        background: mastered ? 'var(--bg-elev)' : 'var(--bg-elev)',
+        color: mastered ? 'var(--good)' : 'var(--ink-2)',
+        fontSize: 13,
+        fontWeight: 600,
+        cursor: 'pointer'
+      },
+      title: mastered ? 'クリックで「未習得」に戻す' : 'クリックで「覚えた」にマーク'
+    }, mastered ? '✓ 覚えた' : '⚪ 未習得', label && React.createElement("span", {
+      style: {
+        fontSize: 11,
+        color: 'var(--ink-3)',
+        fontWeight: 400
+      }
+    }, "（", label, "）")), saveFailed && React.createElement("span", {
+      role: "alert",
+      style: {
+        fontSize: 12,
+        color: 'var(--dgm-red)',
+        width: 0,
+        minWidth: '100%',
+        whiteSpace: 'normal'
+      }
+    }, HOKI_SAVE_FAILED_MSG))
+  );
 }
 function PlainExplain({
   children
@@ -85372,6 +85390,7 @@ function JuyoCalcDrill({
   const keyOf = (d, i) => `${d.id}:${i}`;
   const judge = (d, i, step) => {
     const key = keyOf(d, i);
+    const prev = judged[key];
     const raw = (inputs[key] || '').replace(/[,\s]/g, '');
     if (raw === '') return;
     const v = Number(raw);
@@ -85381,7 +85400,9 @@ function JuyoCalcDrill({
         [key]: {
           ok: false,
           mistakeType: null,
-          notNumber: true
+          notNumber: true,
+          saved: prev ? prev.saved : true,
+          missPending: !!(prev && prev.missPending)
         }
       }));
       return;
@@ -85392,13 +85413,16 @@ function JuyoCalcDrill({
       const hit = (step.wrongs || []).find(w => Math.abs(v - w.v) <= Math.max(Math.abs(w.v) * 0.02, 0.5));
       mistakeType = hit ? hit.type : null;
     }
-    onRecord(d, step, i, mistakeType, v, ok);
+    const pending = !!(prev && prev.missPending);
+    const saved = onRecord(d, step, i, mistakeType, v, ok, pending) !== false;
     setJudged(p => ({
       ...p,
       [key]: {
         ok,
         mistakeType,
-        value: v
+        value: v,
+        saved,
+        missPending: !saved && (!ok || pending)
       }
     }));
   };
@@ -85521,7 +85545,14 @@ function JuyoCalcDrill({
         fontWeight: 700,
         color: 'var(--dgm-red)'
       }
-    }, "❌ 不正解（記録しました）"), j && j.notNumber && React.createElement("span", {
+    }, j.saved ? '❌ 不正解（記録しました）' : '❌ 不正解'), j && !j.saved && React.createElement("span", {
+      role: "alert",
+      style: {
+        fontSize: 12,
+        color: 'var(--dgm-red)',
+        flexBasis: '100%'
+      }
+    }, "未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。間違いノートの記録は前のまま。"), j && j.notNumber && React.createElement("span", {
       style: {
         fontSize: 12,
         fontWeight: 700,
@@ -86345,16 +86376,21 @@ function JuyoSimulatorPage({
     setScenarioStep(idx);
     setFocusMetric(sc.focus);
   };
-  const recordMistake = (drill, step, stepIdx, mistakeType, value, ok) => {
+  const recordMistake = (drill, step, stepIdx, mistakeType, value, ok, missPending) => {
+    const key = `denken_check::hoki_juyo-simulator::calc_${drill.id}_s${stepIdx}`;
+    let existing = null;
     try {
-      const key = `denken_check::hoki_juyo-simulator::calc_${drill.id}_s${stepIdx}`;
-      const existing = localStorage.getItem(key);
-      if (ok && !existing) return;
+      existing = localStorage.getItem(key);
+    } catch (e) {
+      existing = null;
+    }
+    if (ok && !existing && !missPending) return true;
+    try {
       const base = existing ? JSON.parse(existing) || {} : {};
       const now = new Date().toISOString();
       const mt = mistakeType ? JUYO_MISTAKE_TYPES[mistakeType] : null;
       const memo = ok ? [`正解: ${step.answer.toLocaleString('ja-JP')} ${step.unit}（再挑戦で正解）`, base.memo && base.memo.indexOf('ミス種別') >= 0 ? base.memo.split('\n').filter(l => l.indexOf('ミス種別') === 0 || l.indexOf('処方') === 0).join('\n') : ''].filter(Boolean).join('\n') : [`正解: ${step.answer.toLocaleString('ja-JP')} ${step.unit}（あなたの入力: ${value.toLocaleString('ja-JP')}）`, mt ? `ミス種別: ${mt.label}` : 'ミス種別: 典型パターン以外（式の形を再確認）', mt ? `処方: ${mt.fix}` : `処方: ${step.expr} の形で立式し直す`].join('\n');
-      localStorage.setItem(key, JSON.stringify(Object.assign({}, base, {
+      return hokiStore(key, JSON.stringify(Object.assign({}, base, {
         status: ok ? 'understood' : 'wrong',
         updatedAt: now,
         firstSeenAt: base.firstSeenAt || now,
@@ -86366,7 +86402,9 @@ function JuyoSimulatorPage({
         articleUrl: 'denken-hoki-wiki.html#juyo-simulator:calc-drill',
         memo: memo
       })));
-    } catch (e) {}
+    } catch (e) {
+      return false;
+    }
   };
   const selectScenario = id => {
     setScenarioId(id);
