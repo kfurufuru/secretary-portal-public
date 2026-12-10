@@ -15154,10 +15154,9 @@ function useFlashcardDeck(cards, storageKey) {
     });
   }, [persist]);
   const resetProgress = React.useCallback(() => {
-    try {
-      localStorage.removeItem(storageKey);
-    } catch (e) {}
+    if (!hokiStore(storageKey, null)) return false;
     setProgress({});
+    return true;
   }, [storageKey]);
   return {
     progress,
@@ -17029,7 +17028,11 @@ function ChokuzenYougoPage({
     } catch (e) {
       return;
     }
-    deck.resetProgress();
+    if (!deck.resetProgress()) {
+      try {
+        window.alert('リセットできなかった: この端末の記録を消せなかった（プライベートブラウズなど）。進捗はそのまま残っている。');
+      } catch (er) {}
+    }
   };
   const memoTerm = memoTermId ? terms.find(t => t.id === memoTermId) : null;
   if (!data || terms.length === 0) {
