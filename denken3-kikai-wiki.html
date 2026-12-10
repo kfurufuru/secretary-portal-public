@@ -13972,38 +13972,57 @@ function kikaiDiff(incoming) {
 }
 
 /* 実際に書き込む。mode は 'merge' か 'replace'。
-   戻り値は { failed: 書けなかったキーの数, restored: 置き換えを取り消して元に戻したか }。
+   戻り値は { failed: 書けなかったキーの数, unremoved: 置き換えで消せなかった手元のキーの数,
+   restored: 置き換えを取り消して元に戻したか }。
    以前は書込みの失敗を握りつぶし、「取り込んだ」と出していた。置き換えでは先に手元の記録を消すので、
-   途中で容量不足になると手元の記録も取り込む記録も失われていた。 */
+   途中で容量不足になると手元の記録も取り込む記録も失われていた。
+   消す側（removeItem）の失敗も握りつぶしていた。取り込みに無い手元の記録が消えずに残ったまま「置き換えた」と出し、
+   取り消しでも取り込んだ記録が残ったまま「元に戻した」と出ていた。消したかは読み返して確かめる。 */
 function kikaiApplyImport(incoming, mode) {
   const local = kikaiCollectStore();
   let failed = 0;
   const write = (k, v) => {
     if (!kikaiStore(k, v)) failed++;
   };
+  // 消えたかを読み返す。removeItem の例外も、黙って効かない場合も「消せなかった」に数える。
+  // 読み返しだけが例外を出したときは、kikaiStore と同じく removeItem の結果を採る
+  const remove = k => {
+    let threw = false;
+    try {
+      localStorage.removeItem(k);
+    } catch (e) {
+      threw = true;
+    }
+    try {
+      return localStorage.getItem(k) === null;
+    } catch (e) {
+      return !threw;
+    }
+  };
   if (mode === 'replace') {
+    // 取り込みにもあるキーは、続く書込みで上書きされるので数えない（書けなければ failed に入る）
+    let unremoved = 0;
     Object.keys(local).forEach(k => {
-      try {
-        localStorage.removeItem(k);
-      } catch (e) {}
+      if (!remove(k) && !(k in incoming)) unremoved++;
     });
     Object.keys(incoming).forEach(k => write(k, incoming[k]));
-    if (!failed) return {
+    if (!failed && !unremoved) return {
       failed: 0,
+      unremoved: 0,
       restored: false
     };
-    // 1件でも書けなければ置き換えを取り消す（取り込んだ分を消してから、手元の記録を書き戻す。元は入っていたので入る）
+    // 1件でも書けない・消せなければ置き換えを取り消す（取り込んだ分を消してから、手元の記録を書き戻す。元は入っていたので入る）
     const n = failed;
+    let stray = 0;
     Object.keys(incoming).forEach(k => {
-      try {
-        localStorage.removeItem(k);
-      } catch (e) {}
+      if (!remove(k) && !(k in local)) stray++;
     });
     failed = 0;
     Object.keys(local).forEach(k => write(k, local[k]));
     return {
       failed: n,
-      restored: failed === 0
+      unremoved,
+      restored: failed === 0 && stray === 0
     };
   }
   Object.keys(incoming).forEach(k => {
@@ -14076,6 +14095,7 @@ function kikaiApplyImport(incoming, mode) {
   });
   return {
     failed,
+    unremoved: 0,
     restored: false
   };
 }
@@ -14178,9 +14198,10 @@ const ProgressTransfer = () => {
     const r = kikaiApplyImport(checked.data, mode);
     setMine(kikaiCollectStore());
     setArmReplace(false);
-    if (r.failed) {
-      // 書けなかったら成功と出さず、自動で作り直さない（作り直すと、この表示が読めないうちに消える）
-      setMsg(mode === 'replace' ? r.restored ? `未保存: ${r.failed} 件をこの端末に保存できなかったので、置き換えを取り消して元の記録に戻した（容量不足・プライベートブラウズなど）。` : `未保存: ${r.failed} 件を保存できず、元の記録にも戻せなかった。記録の一部が失われた可能性がある。取り込む前に書き出したファイルがあれば、それで取り込み直す。` : `未保存: ${r.failed} 件をこの端末に保存できなかった（容量不足・プライベートブラウズなど）。ほかの記録はマージした。ページを読み込み直すと反映される。`);
+    if (r.failed || r.unremoved) {
+      // 書けない・消せなかったら成功と出さず、自動で作り直さない（作り直すと、この表示が読めないうちに消える）
+      const why = r.unremoved ? r.failed ? `${r.failed} 件を保存できず、手元の記録 ${r.unremoved} 件も消せなかった` : `手元の記録 ${r.unremoved} 件を消せなかった` : `${r.failed} 件をこの端末に保存できなかった`;
+      setMsg(mode === 'replace' ? r.restored ? `未保存: ${why}ので、置き換えを取り消して元の記録に戻した（容量不足・プライベートブラウズなど）。` : `未保存: ${why}うえ、元の記録にも戻せなかった。記録の一部が失われたか、取り込んだ記録が残っている可能性がある。取り込む前に書き出したファイルがあれば、それで取り込み直す。` : `未保存: ${r.failed} 件をこの端末に保存できなかった（容量不足・プライベートブラウズなど）。ほかの記録はマージした。ページを読み込み直すと反映される。`);
       return;
     }
     setChecked(null);
