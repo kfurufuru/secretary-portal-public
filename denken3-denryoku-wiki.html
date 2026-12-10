@@ -7030,11 +7030,13 @@ const DenryokuMissForm = ({
   const [wrong, setWrong] = useState('');
   const [right, setRight] = useState('');
   const [msg, setMsg] = useState('');
+  const [failed, setFailed] = useState(false);
   const isB = Number(q) >= 15;
   const save = () => {
     const w = wrong.replace(/\s+/g, ' ').trim(),
       r = right.replace(/\s+/g, ' ').trim();
     if (!w || !r) {
+      setFailed(false);
       setMsg('「どう考えて間違えたか」と「正しい考え」の両方を1行ずつ書く（片方だけではカードにならない）');
       return;
     }
@@ -7073,7 +7075,13 @@ const DenryokuMissForm = ({
         status: denryokuMarkStatus(mark),
         memo: '間違えた考え: ' + w.slice(0, 200) + '\n正しい考え: ' + r.slice(0, 200)
       });
-      localStorage.setItem(key, JSON.stringify(rec));
+      // 書けたかを読み戻して確かめる。書けなければ「記録した」と出さず、入力も消さない（黙って効かない保存で記録が無いのに消えた）
+      if (!denryokuStore(key, JSON.stringify(rec))) {
+        setFailed(true);
+        setMsg('');
+        return;
+      }
+      setFailed(false);
       denryokuTryDropStatus(exam, q);
       // 直後に解き直すと覚えているから解けてしまうので、間隔を空けてからカードに出す
       setMsg((base.createdAt ? '同じ問題の記録を書き直した。' : '記録した。') + `${DENRYOKU_MISS_DAYS[mark]} 日後にカードとして出る（下の「次の復習を待っているカード」にある）`);
@@ -7081,7 +7089,8 @@ const DenryokuMissForm = ({
       setRight('');
       onSaved();
     } catch (e) {
-      setMsg('この端末には保存できなかった（プライベートブラウズなど）。チャットに直接書いて残す');
+      setFailed(true);
+      setMsg('');
     }
   };
   const field = {
@@ -7213,7 +7222,14 @@ const DenryokuMissForm = ({
       fontSize: 13,
       color: 'var(--ink-soft)'
     }
-  }, msg));
+  }, msg), failed && /*#__PURE__*/React.createElement("p", {
+    role: "alert",
+    style: {
+      margin: '6px 0 0',
+      fontSize: 13,
+      color: 'var(--danger)'
+    }
+  }, "未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。書いた内容は消していない。チャットに直接書いて残す。"));
 };
 const DenryokuMissCards = ({
   data,
