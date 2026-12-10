@@ -7518,7 +7518,9 @@ const PhotoPairCard = ({
   diffs,
   diffTitle
 }) => {
-  if (typeof photo !== "string" || !photo.startsWith("data:")) return null;
+  // 画像の data URI（jpeg/png/webp・base64 で一定以上の長さ）だけを通す。"data:" だけ・data:text/html などは出さない（理論 #2608 と同じ）。
+  // 写真は遅延読み込みなので、壊れた画像の onError は画面に入ったときに起き、そこでカードごと隠す。
+  if (typeof photo !== "string" || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]{200,}={0,2}$/.test(photo)) return null;
   return /*#__PURE__*/React.createElement("figure", {
     style: {
       margin: "12px 0 14px",
@@ -7560,6 +7562,10 @@ const PhotoPairCard = ({
     src: photo,
     alt: alt,
     loading: "lazy",
+    onError: e => {
+      const f = e.currentTarget.closest("figure");
+      if (f) f.style.display = "none";
+    },
     style: {
       width: "100%",
       height: "auto",
