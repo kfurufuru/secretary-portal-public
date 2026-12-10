@@ -4262,33 +4262,41 @@ function useCheckRecord(storageKey, buildMeta, opts) {
     }
   };
   const [record, setRecord] = useState(read);
+
+  // 保存に失敗したら表示を前のまま残し、「未保存」を出させる（rironStore は riron-pages-batch2.jsx）。
+  // 理解度とメモの失敗は別々に持つ。片方の保存が通っても、もう片方の失敗は消さない
+  const [statusFailed, setStatusFailed] = useState(false);
+  const [memoFailed, setMemoFailed] = useState(false);
+  const selfWrite = React.useRef(false);
   useEffect(() => {
     const handler = ev => {
-      if (!ev.key || ev.key === storageKey) setRecord(read());
+      if (ev.key && ev.key !== storageKey) return;
+      setRecord(read());
+      // 別のタブが書いた記録に表示を合わせたら、「理解度は前のまま」はもう正しくない
+      if (!selfWrite.current) setStatusFailed(false);
     };
     window.addEventListener("storage", handler);
     return () => window.removeEventListener("storage", handler);
   }, [storageKey]);
-  const write = updater => {
+  const write = (updater, setFailed) => {
+    const next = updater(read() || {});
+    if (!rironStore(storageKey, next === null ? null : JSON.stringify(next))) {
+      setFailed(true);
+      return false;
+    }
+    setFailed(false);
+    setRecord(next);
+    selfWrite.current = true;
     try {
-      const cur = read() || {};
-      const next = updater(cur);
-      if (next === null) {
-        localStorage.removeItem(storageKey);
-        setRecord(null);
-      } else {
-        localStorage.setItem(storageKey, JSON.stringify(next));
-        setRecord(next);
-      }
-      try {
-        window.dispatchEvent(new StorageEvent("storage", {
-          key: storageKey
-        }));
-      } catch (e) {}
-    } catch (e) {/* localStorage unavailable */}
+      window.dispatchEvent(new StorageEvent("storage", {
+        key: storageKey
+      }));
+    } catch (e) {}
+    selfWrite.current = false;
+    return true;
   };
   const setStatus = newStatus => {
-    write(cur => {
+    return write(cur => {
       // status を null にした時は memo が残っていれば record 保持、なければ削除
       if (!newStatus) {
         if (cur.memo) {
@@ -4320,10 +4328,10 @@ function useCheckRecord(storageKey, buildMeta, opts) {
       };
       patch[lastFieldKey] = now;
       return Object.assign({}, cur, meta, schedule ? wikiScheduleFields(cur, newStatus) : {}, patch);
-    });
+    }, setStatusFailed);
   };
   const setMemo = memoText => {
-    write(cur => {
+    return write(cur => {
       const trimmed = (memoText || "").trim();
       // memo 空 + status なし → 削除
       if (!trimmed && !cur.status) return null;
@@ -4334,9 +4342,9 @@ function useCheckRecord(storageKey, buildMeta, opts) {
         updatedAt: now,
         firstSeenAt: cur.firstSeenAt || now
       });
-    });
+    }, setMemoFailed);
   };
-  return [record, setStatus, setMemo];
+  return [record, setStatus, setMemo, statusFailed || memoFailed];
 }
 
 /* noteFlyOff: 復習に回る記録（△・×・うろ覚え・要確認・間違えた）を付けた瞬間、押したボタンから小さな紙飛行機が
@@ -4382,7 +4390,8 @@ function noteFlyOff(fromEl) {
 const CheckPills = ({
   record,
   onSetStatus,
-  showReviewCount = true
+  showReviewCount = true,
+  saveFailed = false
 }) => {
   const status = record && record.status || null;
   const reviewCount = record && record.reviewCount || 0;
@@ -4411,8 +4420,9 @@ const CheckPills = ({
       "aria-pressed": active,
       "aria-label": `理解度: ${def.label}${active ? "（選択中）" : ""}`,
       onClick: e => {
-        if (!active && key !== "understood") noteFlyOff(e.currentTarget);
-        onSetStatus(active ? null : key);
+        // 紙飛行機は保存できたときだけ飛ばす（onSetStatus は保存の成否を返す。返さない呼び出し元は従来どおり飛ばす）
+        const el = e.currentTarget;
+        if (onSetStatus(active ? null : key) !== false && !active && key !== "understood") noteFlyOff(el);
       },
       style: {
         padding: "4px 11px",
@@ -4443,7 +4453,14 @@ const CheckPills = ({
       },
       "aria-label": `${reviewCount}回更新`
     }, "×", reviewCount));
-  }));
+  }), saveFailed && /*#__PURE__*/React.createElement("span", {
+    role: "alert",
+    style: {
+      flexBasis: "100%",
+      fontSize: "12px",
+      color: "var(--danger)"
+    }
+  }, "未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。理解度とメモは前のまま。"));
 };
 
 // メモ欄（折りたたみ・onBlur保存）
@@ -4659,7 +4676,7 @@ const TrapCheckPills = ({
 }) => {
   const storageKey = RIRON_TRAP_KEY(num);
   const buildMeta = useMemo(() => () => buildTrapMeta(num, trap, category), [num, trap, category]);
-  const [record, setStatus, setMemo] = useCheckRecord(storageKey, buildMeta, {
+  const [record, setStatus, setMemo, saveFailed] = useCheckRecord(storageKey, buildMeta, {
     schedule: true
   });
   return /*#__PURE__*/React.createElement("div", {
@@ -4670,7 +4687,8 @@ const TrapCheckPills = ({
     }
   }, /*#__PURE__*/React.createElement(CheckPills, {
     record: record,
-    onSetStatus: setStatus
+    onSetStatus: setStatus,
+    saveFailed: saveFailed
   }), /*#__PURE__*/React.createElement(ReviewSignal, {
     record: record
   }), /*#__PURE__*/React.createElement(StatusHistoryChips, {
@@ -4749,7 +4767,7 @@ const RironMissCard = ({
     // 記録へ送る見出しは $ を外す
     itemType: "riron-misscard"
   }), [c.id]);
-  const [record, setStatus, setMemo] = useCheckRecord(rironMissKey(c), buildMeta, {
+  const [record, setStatus, setMemo, saveFailed] = useCheckRecord(rironMissKey(c), buildMeta, {
     schedule: true
   });
   const h = c.history || {};
@@ -4820,7 +4838,8 @@ const RironMissCard = ({
     }
   }, /*#__PURE__*/React.createElement(CheckPills, {
     record: record,
-    onSetStatus: setStatus
+    onSetStatus: setStatus,
+    saveFailed: saveFailed
   }), /*#__PURE__*/React.createElement(ReviewSignal, {
     record: record
   }), /*#__PURE__*/React.createElement("p", {
