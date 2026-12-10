@@ -11808,9 +11808,12 @@ const KIKAI_TRAP_RENAMES = [['transformer', 'dvy40t', '1ki8mhi', '鉄損 0.6 kW�
 ['transformer', 'y3l3gf', 'gsy4n3', '負荷率が 50% になれば、銅損も半分の 0.5 Pcn になる'], ['transformer', '1qrihti', '1ki8mhi', '鉄損 0.6 kW・全負荷銅損 1.5 kW の変圧器は、定格負荷で効率が最大になる'], ['transformer', 'uwpcmj', 'makpl7', '効率が最大の点では、鉄損と全負荷銅損 Pcn が等しい'],
 // 「二次抵抗を大きくすれば」は二重かご形の説明（表皮効果で同じことをする）と矛盾したので、「始動時に外部抵抗をつなげば」に限定した（✕の理由を「かご形には端子が無い」の1つにする）
 ['induction-machine', 'eibskc', '1tjevjf', 'かご形誘導電動機でも、始動時に二次回路へ外部抵抗をつなげば、比例推移で始動トルクを増やせる']];
+/* 新しいキーに保存できたと確かめてから旧キーを消す（確かめずに消すと、記録が両方から無くなる）。
+   保存できなかった行は旧キーのまま残し、次に開いたときにやり直す。1行の失敗で残りの行を止めない。
+   読み込み時に黙って行う処理なので、画面には出さない（旧キーの記録は残っているので、学習の記録は失われない）。 */
 const kikaiMigrateTrapKeys = () => {
-  try {
-    KIKAI_TRAP_RENAMES.forEach(([pageId, from, to, text]) => {
+  KIKAI_TRAP_RENAMES.forEach(([pageId, from, to, text]) => {
+    try {
       const oldKey = `denken_check::kikai_${pageId}::trap::${from}`;
       const newKey = `denken_check::kikai_${pageId}::trap::${to}`;
       const raw = localStorage.getItem(oldKey);
@@ -11824,14 +11827,14 @@ const kikaiMigrateTrapKeys = () => {
         }
         if (rec && typeof rec === 'object') {
           rec.itemTitle = '【正誤】' + (text.length > 44 ? text.slice(0, 44) + '…' : text);
-          localStorage.setItem(newKey, JSON.stringify(rec));
-        } else {
-          localStorage.setItem(newKey, raw);
+          if (!kikaiStore(newKey, JSON.stringify(rec))) return;
+        } else if (!kikaiStore(newKey, raw)) {
+          return;
         }
       }
-      localStorage.removeItem(oldKey);
-    });
-  } catch (e) {/* localStorage が使えない環境では何もしない */}
+      kikaiStore(oldKey, null);
+    } catch (e) {/* localStorage が使えない環境では何もしない */}
+  });
 };
 kikaiMigrateTrapKeys();
 const TrapTable = ({
@@ -13160,10 +13163,13 @@ const WikiDueItem = ({
   r
 }) => {
   const [arm, setArm] = React.useState(false);
+  // 消せなかったら一覧に残るので、押しても何も起きないように見える。消せなかったことを知らせる
+  const [removeFailed, setRemoveFailed] = React.useState(false);
   const remove = () => {
-    try {
-      localStorage.removeItem(r.key);
-    } catch (e) {}
+    if (!kikaiStore(r.key, null)) {
+      setRemoveFailed(true);
+      return;
+    }
     try {
       window.dispatchEvent(new CustomEvent('section-check-changed', {
         detail: {
@@ -13204,8 +13210,13 @@ const WikiDueItem = ({
     type: "button",
     className: "trap-btn maru",
     style: btn,
-    onClick: () => setArm(false)
-  }, "やめる")));
+    onClick: () => {
+      setArm(false);
+      setRemoveFailed(false);
+    }
+  }, "やめる")), removeFailed && /*#__PURE__*/React.createElement(KikaiSaveFailed, {
+    msg: "消せなかった: この端末の記録を書き換えられなかった（プライベートブラウズなど）。記録は残っている。"
+  }));
 };
 
 /* ホームの「今日やる（Wiki 内）」。単元ごとに件数を出し、押すとその単元へ飛ぶ */
