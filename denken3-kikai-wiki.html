@@ -13812,7 +13812,11 @@ const kikaiKeyKind = k => {
   return null;
 };
 
-/* 端末に入っている機械Wikiの記録をすべて集める（値は文字列のまま＝無損失）。 */
+/* 端末に入っている機械Wikiの記録をすべて集める（値は文字列のまま＝無損失）。
+   読み切れなかったら例外を投げる。以前は途中の例外を握りつぶし、そこまでの分を全部として返していた。
+   置き換えはこの戻り値で消すキーを決めるので、読めなかった手元の記録が残ったまま「置き換えて取り込んだ」と出た。
+   マージは読めなかったキーを「この端末に無い」とみなして上書きし、書き出しは一部だけを全部として出していた。 */
+const KIKAI_UNREADABLE = 'この端末の記録を読み切れなかった（プライベートブラウズなど）';
 function kikaiCollectStore() {
   const out = {};
   try {
@@ -13820,9 +13824,25 @@ function kikaiCollectStore() {
       const k = localStorage.key(i);
       if (k && k.indexOf(KIKAI_STORE_PREFIX) === 0 && kikaiKeyKind(k)) out[k] = localStorage.getItem(k);
     }
-  } catch (e) {/* プライベートブラウズ等で触れない場合は空 */}
+  } catch (e) {
+    throw new Error(KIKAI_UNREADABLE);
+  }
   return out;
 }
+/* 画面用: 読み切れたら { data, ok: true }、読み切れなければ { data: {}, ok: false }（一部を全部として見せない） */
+const kikaiReadStore = () => {
+  try {
+    return {
+      data: kikaiCollectStore(),
+      ok: true
+    };
+  } catch (e) {
+    return {
+      data: {},
+      ok: false
+    };
+  }
+};
 
 /* 件数の内訳。過去問はキー数ではなく**マス数**で数える（1キーに全マスが入っているため）。 */
 function kikaiCountStore(data) {
@@ -14000,7 +14020,15 @@ function kikaiDiff(incoming) {
    消す側（removeItem）の失敗も握りつぶしていた。取り込みに無い手元の記録が消えずに残ったまま「置き換えた」と出し、
    取り消しでも取り込んだ記録が残ったまま「元に戻した」と出ていた。消したかは読み返して確かめる。 */
 function kikaiApplyImport(incoming, mode) {
-  const local = kikaiCollectStore();
+  // 手元を読み切れなければ何も書かない（消すキー・残すキーを決められない）。unread で知らせる
+  const got = kikaiReadStore();
+  if (!got.ok) return {
+    failed: 0,
+    unremoved: 0,
+    restored: false,
+    unread: true
+  };
+  const local = got.data;
   let failed = 0;
   const write = (k, v) => {
     if (!kikaiStore(k, v)) failed++;
@@ -14121,19 +14149,28 @@ function kikaiApplyImport(incoming, mode) {
   };
 }
 const ProgressTransfer = () => {
-  const [mine, setMine] = React.useState(() => kikaiCollectStore());
+  // 手元を読み切れなかったら、書き出しも取り込みもしない（一部だけを全部として書き出さない）。
+  // 開いたときの写しを使い続けると、開いた後の記録（同じページの過去問グリッドなど）が書き出しから抜けたまま
+  // 「コピーした」と出るので、書き出し・確認・置き換えの直前に読み直す（refresh）
+  const [store, setStore] = React.useState(() => kikaiReadStore());
+  const refresh = () => {
+    const cur = kikaiReadStore();
+    setStore(cur);
+    return cur;
+  };
+  const mine = store.data;
   const [msg, setMsg] = React.useState('');
   const [text, setText] = React.useState('');
   const [checked, setChecked] = React.useState(null); // { data, payload, diff, skipped }
   const [armReplace, setArmReplace] = React.useState(false);
   const fileRef = React.useRef(null);
   const counts = kikaiCountStore(mine);
-  const buildPayload = () => JSON.stringify({
+  const buildPayload = (data, c) => JSON.stringify({
     app: KIKAI_EXPORT_APP,
     schemaVersion: KIKAI_EXPORT_SCHEMA,
     exportedAt: new Date().toISOString(),
-    counts: counts,
-    data: mine
+    counts: c,
+    data: data
   }, null, 1);
   const stamp = () => {
     const d = new Date();
@@ -14141,12 +14178,18 @@ const ProgressTransfer = () => {
     return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
   };
   const doDownload = () => {
-    if (!counts.keys) {
+    const cur = refresh();
+    if (!cur.ok) {
+      setMsg('書き出せない: ' + KIKAI_UNREADABLE + '。');
+      return;
+    }
+    const c = kikaiCountStore(cur.data);
+    if (!c.keys) {
       setMsg('書き出す記録がまだ無い。まず過去問のマスをいくつかタップする');
       return;
     }
     try {
-      const blob = new Blob([buildPayload()], {
+      const blob = new Blob([buildPayload(cur.data, c)], {
         type: 'application/json'
       });
       const url = URL.createObjectURL(blob);
@@ -14163,12 +14206,18 @@ const ProgressTransfer = () => {
     }
   };
   const doCopy = () => {
-    if (!counts.keys) {
+    const cur = refresh();
+    if (!cur.ok) {
+      setMsg('書き出せない: ' + KIKAI_UNREADABLE + '。');
+      return;
+    }
+    const c = kikaiCountStore(cur.data);
+    if (!c.keys) {
       setMsg('書き出す記録がまだ無い');
       return;
     }
-    const t = buildPayload();
-    const ok = () => setMsg(`${counts.keys} キー分をコピーした。移す先の端末でこのページを開き、下の欄に貼って「内容を確認」を押す`);
+    const t = buildPayload(cur.data, c);
+    const ok = () => setMsg(`${c.keys} キー分をコピーした。移す先の端末でこのページを開き、下の欄に貼って「内容を確認」を押す`);
     const ng = () => setMsg('コピーできなかった。下の欄に出したので手で選択してコピーする');
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(t).then(ok, () => {
@@ -14193,10 +14242,30 @@ const ProgressTransfer = () => {
       setMsg('読み込めない: ' + r.error);
       return;
     }
+    // 読み直してから差を出す（開いたときに読めなかった端末でも、いま読めれば警告を消して進める）
+    const unreadable = () => {
+      setChecked(null);
+      setStore({
+        data: {},
+        ok: false
+      });
+      setMsg('取り込めない: ' + KIKAI_UNREADABLE + '。差を出せないので何も書き込んでいない。');
+    };
+    if (!refresh().ok) {
+      unreadable();
+      return;
+    }
+    let diff;
+    try {
+      diff = kikaiDiff(r.data);
+    } catch (e) {
+      unreadable();
+      return;
+    }
     setChecked({
       data: r.data,
       payload: r.payload,
-      diff: kikaiDiff(r.data),
+      diff,
       skipped: r.skipped || 0
     });
     setArmReplace(false);
@@ -14217,8 +14286,12 @@ const ProgressTransfer = () => {
   const doApply = mode => {
     if (!checked) return;
     const r = kikaiApplyImport(checked.data, mode);
-    setMine(kikaiCollectStore());
+    setStore(kikaiReadStore());
     setArmReplace(false);
+    if (r.unread) {
+      setMsg('未保存: ' + KIKAI_UNREADABLE + '。何も書き込んでいない。');
+      return;
+    }
     if (r.failed || r.unremoved) {
       // 書けない・消せなかったら成功と出さず、自動で作り直さない（作り直すと、この表示が読めないうちに消える）
       const why = r.unremoved ? r.failed ? `${r.failed} 件を保存できず、手元の記録 ${r.unremoved} 件も消せなかった` : `手元の記録 ${r.unremoved} 件を消せなかった` : `${r.failed} 件をこの端末に保存できなかった`;
@@ -14266,7 +14339,9 @@ const ProgressTransfer = () => {
     style: {
       color: 'var(--ink-soft)'
     }
-  }, "（保存キー ", counts.keys, " 個）")), /*#__PURE__*/React.createElement("div", {
+  }, "（保存キー ", counts.keys, " 個）")), !store.ok && /*#__PURE__*/React.createElement(KikaiSaveFailed, {
+    msg: KIKAI_UNREADABLE + '。上の件数は 0 と出ているが、記録が無いとは限らない。書き出し・取り込みはできない。'
+  }), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       gap: 8,
@@ -14369,7 +14444,10 @@ const ProgressTransfer = () => {
   }, "マージして取り込む（推奨）"), !armReplace ? /*#__PURE__*/React.createElement("button", {
     type: "button",
     style: btn(false),
-    onClick: () => setArmReplace(true)
+    onClick: () => {
+      refresh();
+      setArmReplace(true);
+    }
   }, "すべて置き換える…") : /*#__PURE__*/React.createElement("button", {
     type: "button",
     style: Object.assign({}, btn(false), {
@@ -14420,6 +14498,7 @@ const KIKAI_RECORD_KEY_RE = /^denken_check::kikai_(.+?)::(quiz|trap|quickreview|
 const kikaiRecordsForExport = () => {
   const items = [];
   let section = 0;
+  // 読み切れなければ例外のまま返す（wiki-switcher.html が「書き出せなかった（理由）」と出す。一部を全部として出さない）
   const store = kikaiCollectStore();
   Object.keys(store).forEach(k => {
     if (kikaiKeyKind(k) === 'section') {
