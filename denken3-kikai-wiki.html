@@ -8,7 +8,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+  <!-- async（届いたら実行）。defer だと文書（約4MB）の解析が終わるまで実行されず、先に描いたホームの数式が
+       低速回線で数秒 TeX の原文のままになる（監査 M10）。数式の部品 Eq は window.katex の到着を待つので順序に依存しない -->
+  <script async src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
   <style>
 /* ============================================================
    電験3種 機械Wiki — Stylesheet
@@ -7397,7 +7399,7 @@ const Eq = ({
 }) => {
   const ref = useRef(null);
   useEffect(() => {
-    // katex.min.js は defer で読み込まれ、このバンドルは同期 <script> なので、
+    // katex.min.js は async で読み込まれ（以前は defer）、このバンドルは同期 <script> なので、
     // 初回描画時点では window.katex が無いことがある（ビルド化で
     // 実行時 Babel を外した結果、React の描画が KaTeX の到着より先になった）。
     // 以前の実装は「無ければ何もしない」で、最初に開いたページの数式が全部
@@ -7634,6 +7636,15 @@ const BOX_LEGEND_ITEMS = [['tip', '結論'], ['formula', 'なぜその式か'], 
 const BoxLegend = () => {
   const [on, setOn] = React.useState([]);
   const ref = React.useRef(null);
+  /* 長いページは本文を節ごとに後からマウントする（LazySections）。絞り込むと全節をマウントするが、
+     そのマウントより先にここで「枠が残らない節」を判定すると、未マウントの節を空と見て見出しを隠していた
+     （監査 M10 の壊す側検証で再現: 誘導機・同期機で各4節）。節が足されたら判定し直す */
+  const [lazyTick, setLazyTick] = React.useState(0);
+  React.useEffect(() => {
+    const bump = () => setLazyTick(n => n + 1);
+    window.addEventListener('kikai-lazy-mount', bump);
+    return () => window.removeEventListener('kikai-lazy-mount', bump);
+  }, []);
   React.useEffect(() => {
     const el = ref.current && ref.current.closest('.content');
     if (!el) return;
@@ -7661,7 +7672,7 @@ const BoxLegend = () => {
       el.removeAttribute('data-box-filter');
       h2s.forEach(h => h.removeAttribute('data-empty'));
     };
-  }, [on]);
+  }, [on, lazyTick]);
   const toggle = k => setOn(v => v.includes(k) ? v.filter(x => x !== k) : v.concat(k));
   const labelOf = k => (BOX_LEGEND_ITEMS.find(x => x[0] === k) || [])[1];
   return /*#__PURE__*/React.createElement("div", {
@@ -9322,7 +9333,10 @@ const LazySections = ({
     }
   };
   const [heights] = useState(readStore);
-  const [upTo, setUpTo] = useState(2);
+  /* 全部描く条件（IntersectionObserver が無い・?mountall=1・window.__KIKAI_MOUNT_ALL）は初期値で効かせる。
+     effect で後から広げると、effect を走らせない検査（scripts/check_kikai_qr_see.js は部品を呼んで要素木を歩く。
+     その環境には IntersectionObserver が無い）が後半の節を見落とす */
+  const [upTo, setUpTo] = useState(() => typeof IntersectionObserver === 'undefined' || typeof window !== 'undefined' && (window.__KIKAI_MOUNT_ALL === true || /[?&]mountall=1/.test(typeof location !== 'undefined' && location.search || '')) ? last : 2);
   const boxRef = useRef(null);
   const all = () => setUpTo(u => u >= last ? u : last);
 
@@ -9336,7 +9350,12 @@ const LazySections = ({
       all();
       return;
     }
-    window.addEventListener('beforeprint', all);
+    /* 印刷は同期で全展開する。React 18 の setState は後で描かれ、印刷のレイアウトに間に合わず
+       未マウントの節が欠けた（監査 M10 の壊す側検証で再現: 同期機 PDF が 46→26 ページ）。flushSync で即時に描く */
+    const allNow = () => {
+      if (ReactDOM.flushSync) ReactDOM.flushSync(all);else all();
+    };
+    window.addEventListener('beforeprint', allNow);
     let mo = null;
     if (boxRef.current && typeof MutationObserver !== 'undefined') {
       mo = new MutationObserver(() => {
@@ -9348,7 +9367,7 @@ const LazySections = ({
       });
     }
     return () => {
-      window.removeEventListener('beforeprint', all);
+      window.removeEventListener('beforeprint', allNow);
       if (mo) mo.disconnect();
     };
   }, [last]);
@@ -9356,7 +9375,12 @@ const LazySections = ({
   /* アンカー着地。h2 ならそこまで、見つからない id なら全部 */
   useEffect(() => {
     const onHash = () => {
-      const a = decodeURIComponent((location.hash || '').split('/')[1] || '');
+      /* 壊れた % 列（例: #dc-machine/%E3%81）で decodeURIComponent が投げると、描画ごと落ちて白い画面になった
+         （監査 M10 の壊す側検証で再現）。kikai-app.jsx の parseHash と同じく、失敗は生の文字列で扱う */
+      let a = (location.hash || '').split('/')[1] || '';
+      try {
+        a = decodeURIComponent(a);
+      } catch (e) {/* keep raw */}
       if (!a) return;
       const i = segs.findIndex(s => s.id === a);
       if (i > 0) setUpTo(u => u >= i ? u : i);else if (!document.getElementById(a)) all();
@@ -9390,6 +9414,12 @@ const LazySections = ({
     box.querySelectorAll('.lazy-ph[data-idx]').forEach(el => io.observe(el));
     return () => io.disconnect();
   }, [upTo, last]);
+
+  /* 節を足したことを知らせる。右レールの目次（kikai-app.jsx の TOC）は見出しを開いた時点にしか
+     拾わないので、後からマウントした節の h3 や部品が出す h2 が目次に出なかった（監査 M10 で確認） */
+  useEffect(() => {
+    if (upTo > 2) window.dispatchEvent(new Event('kikai-lazy-mount'));
+  }, [upTo]);
 
   /* マウント済みの節の実高さを覚える。KaTeX は遅れて描かれるので落ち着いてから測る */
   useEffect(() => {
@@ -15340,6 +15370,782 @@ Object.assign(window, {
 });
 </script>
   <script>
+/* built from kikai-app.jsx — 直接編集しない。正(SoT)は kikai-app.jsx。編集後に build-kikai-wiki.py を実行する */
+function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
+/* app.jsx */
+/* ============================================================
+   App shell — sidebar nav, main router, search, TOC, Tweaks
+   ============================================================ */
+
+const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
+  "theme": "light",
+  "accent": "indigo",
+  "fontSize": 15,
+  "lineHeight": 1.85
+} /*EDITMODE-END*/;
+
+/* ---------- テーマ（dark/light） ----------
+   CSS 側には [data-theme="dark"] のトークンが最初から揃っていたのに、
+   切り替える手段が無く到達できなかった。
+   TWEAK_DEFAULTS.theme は Tweaks パネル（開発時のみ host が開く）用の値で、
+   利用者には届かない。ここは利用者が触れる側として別に持つ。
+
+   初期値は kikai-head-template.html の早期適用スクリプトが
+   localStorage → OS 設定 の順で解決して data-theme に入れてある。
+   二重に解決すると両者がずれるので、ここは DOM の結果を読むだけにする。 */
+const useKikaiTheme = () => {
+  const [theme, setThemeState] = useState(() => {
+    try {
+      return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    } catch (e) {
+      return 'light';
+    }
+  });
+  const setTheme = next => {
+    setThemeState(next);
+    try {
+      document.documentElement.setAttribute('data-theme', next);
+      localStorage.setItem('kikai_theme', next); // 明示選択は OS 設定より優先する
+    } catch (e) {/* localStorage 不可でもその場の切替は効く */}
+  };
+
+  // 開いている最中の OS 設定変更には追従しない。追従を足すと
+  // matchMedia の change を実ブラウザで発火させる必要があるが、
+  // 手元の検証環境（Browser pane の colorScheme エミュレーション）では
+  // change イベントが飛ばず、実装を検証できないまま出すことになる。
+  // 読み込み時の解決（上の早期適用スクリプト）で夜に開けば暗い、は満たせている。
+
+  return [theme, setTheme];
+};
+const ThemeToggle = ({
+  theme,
+  onToggle
+}) => /*#__PURE__*/React.createElement("button", {
+  type: "button",
+  className: "theme-toggle",
+  onClick: e => {
+    e.stopPropagation();
+    onToggle(theme === 'dark' ? 'light' : 'dark');
+  },
+  "aria-label": theme === 'dark' ? 'ライトテーマに切り替える' : 'ダークテーマに切り替える',
+  title: theme === 'dark' ? 'ライトテーマに切り替える' : 'ダークテーマに切り替える'
+}, theme === 'dark' ? /*#__PURE__*/React.createElement("svg", {
+  width: "15",
+  height: "15",
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: "2",
+  "aria-hidden": true
+}, /*#__PURE__*/React.createElement("circle", {
+  cx: "12",
+  cy: "12",
+  r: "4"
+}), /*#__PURE__*/React.createElement("path", {
+  d: "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+})) : /*#__PURE__*/React.createElement("svg", {
+  width: "15",
+  height: "15",
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: "2",
+  "aria-hidden": true
+}, /*#__PURE__*/React.createElement("path", {
+  d: "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"
+})));
+
+/* ---------- Sidebar ---------- */
+const Sidebar = ({
+  chapters,
+  currentPage,
+  onNav,
+  mobileOpen,
+  onCloseMobile,
+  searchQuery,
+  onSearchChange,
+  searchResults,
+  onSearchSelect,
+  theme,
+  onThemeChange
+}) => {
+  const [openChapters, setOpenChapters] = useState(() => Object.fromEntries(chapters.map(c => [c.id, true])));
+  const toggle = id => setOpenChapters(s => ({
+    ...s,
+    [id]: !s[id]
+  }));
+  const inputRef = useRef(null);
+  useEffect(() => {
+    const k = e => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+        e.preventDefault();
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
+  return /*#__PURE__*/React.createElement("aside", {
+    className: `sidebar${mobileOpen ? ' mobile-open' : ''}`
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "brand",
+    onClick: () => {
+      onNav("home");
+      onCloseMobile?.();
+    },
+    style: {
+      cursor: 'pointer'
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "brand-mark"
+  }, "電"), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    className: "brand-title"
+  }, "機械Wiki"), /*#__PURE__*/React.createElement("div", {
+    className: "brand-sub"
+  }, "DENKEN-3 / MACHINERY")), /*#__PURE__*/React.createElement(ThemeToggle, {
+    theme: theme,
+    onToggle: onThemeChange
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "search"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "search-icon",
+    "aria-hidden": true
+  }, /*#__PURE__*/React.createElement("svg", {
+    width: "14",
+    height: "14",
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: "2"
+  }, /*#__PURE__*/React.createElement("circle", {
+    cx: "11",
+    cy: "11",
+    r: "7"
+  }), /*#__PURE__*/React.createElement("path", {
+    d: "m20 20-3-3"
+  }))), /*#__PURE__*/React.createElement("input", {
+    ref: inputRef,
+    type: "text",
+    placeholder: "検索（ページ・用語）",
+    value: searchQuery,
+    onChange: e => onSearchChange(e.target.value)
+  }), !searchQuery && /*#__PURE__*/React.createElement("span", {
+    className: "search-kbd"
+  }, "⌘K"), searchQuery && searchResults.length > 0 && /*#__PURE__*/React.createElement("div", {
+    className: "search-results"
+  }, searchResults.map((r, i) => /*#__PURE__*/React.createElement("div", {
+    key: i,
+    className: "search-result",
+    onClick: () => {
+      onSearchSelect(r);
+      onCloseMobile?.();
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "search-result-title",
+    dangerouslySetInnerHTML: {
+      __html: r.titleHtml
+    }
+  }), /*#__PURE__*/React.createElement("div", {
+    className: "search-result-meta"
+  }, r.kind, " — ", r.context)))), searchQuery && searchResults.length === 0 && /*#__PURE__*/React.createElement("div", {
+    className: "search-results"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "search-result"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "search-result-meta"
+  }, "該当なし")))), chapters.map(ch => /*#__PURE__*/React.createElement("div", {
+    key: ch.id,
+    className: "nav-group"
+  }, /*#__PURE__*/React.createElement("button", {
+    className: "nav-chapter",
+    "data-open": openChapters[ch.id],
+    onClick: () => toggle(ch.id)
+  }, /*#__PURE__*/React.createElement("svg", {
+    className: "nav-chapter-caret",
+    viewBox: "0 0 12 12",
+    fill: "currentColor"
+  }, /*#__PURE__*/React.createElement("path", {
+    d: "M3 4l3 4 3-4z"
+  })), ch.title, /*#__PURE__*/React.createElement("span", {
+    className: "nav-chapter-num"
+  }, ch.num)), /*#__PURE__*/React.createElement("ul", {
+    className: "nav-items",
+    "data-open": openChapters[ch.id]
+  }, ch.pages.map(p => /*#__PURE__*/React.createElement("li", {
+    key: p.id,
+    className: `nav-item${currentPage === p.id ? ' active' : ''}`,
+    onClick: () => {
+      onNav(p.id);
+      onCloseMobile?.();
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "nav-item-num"
+  }, p.num), /*#__PURE__*/React.createElement("span", {
+    style: {
+      flex: 1
+    }
+  }, p.title), p.featured && /*#__PURE__*/React.createElement("span", {
+    className: "nav-badge"
+  }, "★")))))), /*#__PURE__*/React.createElement("a", {
+    href: `denken3-kikai-3d.html${['transformer', 'dc-machine', 'induction-machine', 'synchronous', 'power-elec', 'drive-mech'].includes(currentPage) ? '#' + currentPage : ''}`,
+    target: "_blank",
+    rel: "noopener",
+    style: {
+      display: 'block',
+      textAlign: 'center',
+      padding: '0.6rem 0',
+      margin: '0.75rem 0.75rem 0.25rem',
+      borderRadius: '6px',
+      background: 'var(--accent-soft)',
+      color: 'var(--accent-ink)',
+      textDecoration: 'none',
+      fontSize: '0.78rem',
+      letterSpacing: '0.02em',
+      fontWeight: 600
+    }
+  }, "3D工場で見る ↗"), /*#__PURE__*/React.createElement("a", {
+    href: "https://kfurufuru.github.io/secretary-portal-public/",
+    style: {
+      display: 'block',
+      textAlign: 'center',
+      padding: '0.6rem 0',
+      margin: '0.5rem 0.75rem',
+      borderRadius: '6px',
+      background: 'var(--bg-sunken)',
+      color: 'var(--ink-mute)',
+      textDecoration: 'none',
+      fontSize: '0.78rem',
+      letterSpacing: '0.02em'
+    }
+  }, "← ポータルに戻る"), /*#__PURE__*/React.createElement("div", {
+    className: "sidebar-footer"
+  }, "本Wikiは電験3種「機械」科目の独習用にまとめた教材集である。掲載する出題傾向データは編集者の集計によるものであり、本試験を保証するものではない。"));
+};
+
+/* ---------- TOC (right rail) ---------- */
+const TOC = ({
+  page
+}) => {
+  const [items, setItems] = useState([]);
+  const [active, setActive] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    const update = () => {
+      if (cancelled) return;
+      // タブ型ページは本文が .content の外（.page-tabs-container の下）に出るため
+      // .main まで広げる（.main にサイドバーと右レールは含まれない）。
+      // 非表示タブの見出しを拾わないよう、可視のものだけに絞る。
+      const heads = [...document.querySelectorAll('.main h2[id], .main h3[id]')].filter(h => h.offsetParent !== null);
+      const next = [...heads].map(h => ({
+        id: h.id,
+        // 見出しに添えた出典（.h-src）は目次に出さない
+        text: [...h.childNodes].filter(n => !(n.classList && n.classList.contains('h-src'))).map(n => n.textContent).join('').replace(/^§\d+\s*/, '').trim(),
+        level: h.tagName === 'H2' ? 2 : 3
+      }));
+      setItems(prev => {
+        if (prev.length === next.length && prev.every((p, i) => p.id === next[i].id)) return prev;
+        return next;
+      });
+    };
+    update();
+    const t = setTimeout(update, 200);
+    // 長いページは節を後からマウントする（LazySections）。足されたら見出しを拾い直す
+    let raf = 0;
+    const onLazy = () => {
+      if (!raf) raf = requestAnimationFrame(() => {
+        raf = 0;
+        update();
+      });
+    };
+    window.addEventListener('kikai-lazy-mount', onLazy);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener('kikai-lazy-mount', onLazy);
+    };
+  }, [page]);
+  /* スクロール追従は rAF で間引き、見出しの集合は上の items を使い回す。
+     以前は scroll イベントが来るたびに .main 配下（変圧器ページでは 66,584 ノード）を
+     querySelectorAll で走査し直していた。変圧器ページで実測 9.7ms/回・throttle 無しで、
+     60fps の予算 16ms をこれだけで食い潰していた（スクロールのカクつきの実体）。
+     見出しの「どれがあるか」は items が既に持っているので、走査をやめて id 引きにする。
+     座標はキャッシュしない——details の開閉・KaTeX の後着描画・文字サイズの変更で
+     見出しの位置は動くので、持つと必ず狂う。レイアウトが確定していれば 60 回の
+     getBoundingClientRect は軽い（9.7ms のうち支配的なのは走査側）。
+     offsetParent の判定は残す（タブ型ページで非表示タブの見出しを拾わないため）。 */
+  useEffect(() => {
+    let raf = 0;
+    let cancelled = false;
+    const measure = () => {
+      raf = 0;
+      if (cancelled) return;
+      let cur = null;
+      for (const it of items) {
+        const h = document.getElementById(it.id);
+        if (!h || h.offsetParent === null) continue;
+        if (h.getBoundingClientRect().top < 80) cur = it.id;
+      }
+      setActive(prev => prev === cur ? prev : cur);
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(measure);
+    };
+    window.addEventListener('scroll', onScroll, {
+      passive: true
+    });
+    measure();
+    return () => {
+      cancelled = true;
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener('scroll', onScroll);
+    };
+  }, [items]);
+  if (items.length === 0) return /*#__PURE__*/React.createElement("aside", {
+    className: "toc"
+  });
+
+  /* h2 の下に h3 をぶら下げ、いま読んでいる h2 の中だけ開く。
+     h3 を常時並べると変圧器ページで 50 行・1858px になり、右レールが
+     独自スクロールを持って本文のスクロールを奪っていた（節の一覧を
+     見渡すのにも右レール自体をスクロールする必要があった）。
+     h2 は常時表示なので「どの節があるか」は畳んでも失われない。 */
+  const groups = [];
+  for (const it of items) {
+    if (it.level === 2) groups.push({
+      ...it,
+      children: []
+    });else if (groups.length) groups[groups.length - 1].children.push(it);
+  }
+  // active が h3 のときはその親 h2 を開く。まだスクロールしていない（active が
+  // null の）ときは先頭の節を開く。
+  const openId = (groups.find(g => g.id === active || g.children.some(c => c.id === active)) || groups[0] || {}).id;
+  return /*#__PURE__*/React.createElement("aside", {
+    className: "toc"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "toc-label"
+  }, "On this page"), /*#__PURE__*/React.createElement("ul", null, groups.map(g => {
+    // 見出し先頭の節番号を分けて等幅で置く（番号が縦に揃うと拾いやすい）
+    const m = g.text.match(/^(\d+)\.\s*(.*)$/);
+    // 末尾の丸括弧は TOC では落とす。「短絡試験（インピーダンス試験）」の
+    // ような副題は行を折り返させる割に一覧では効かない。落としても本体が
+    // 4文字以上残るときだけ（「(通し)」だけの見出しを消さないため）。
+    const trim = t => {
+      const s = t.replace(/（[^（）]*）\s*$/, '').trim();
+      return s.length >= 4 ? s : t;
+    };
+    const cls = active === g.id ? 'active' : g.id === openId ? 'cur' : '';
+    return /*#__PURE__*/React.createElement("li", {
+      key: g.id
+    }, /*#__PURE__*/React.createElement("a", {
+      href: `#${page}/${g.id}`,
+      className: cls
+    }, m ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("span", {
+      className: "toc-n"
+    }, m[1]), trim(m[2])) : trim(g.text)), g.id === openId && g.children.length > 0 && /*#__PURE__*/React.createElement("ul", {
+      className: "toc-sub"
+    }, g.children.map(c => /*#__PURE__*/React.createElement("li", {
+      key: c.id
+    }, /*#__PURE__*/React.createElement("a", {
+      href: `#${page}/${c.id}`,
+      className: active === c.id ? 'active' : ''
+    }, c.text)))));
+  })));
+};
+
+/* ---------- Search index ----------
+   ページ名・用語に加えて **本文セクション見出し** も索引に載せる。
+   anchor を持つ項目は選択時に #<pageId>/<anchor> へ直接着地する。 */
+function buildSearchIndex(data) {
+  const items = [];
+  data.chapters.forEach(ch => {
+    ch.pages.forEach(p => {
+      items.push({
+        kind: "ページ",
+        title: p.title,
+        id: p.id,
+        context: `${ch.title} / ${p.num}`,
+        terms: `${p.title} ${p.num}`
+      });
+    });
+  });
+  (data.sections || []).forEach(s => {
+    items.push({
+      kind: "セクション",
+      title: s.title,
+      id: s.page,
+      anchor: s.anchor,
+      context: `${s.pageTitle} — ${s.desc}`,
+      terms: `${s.title} ${s.desc} ${s.keywords || ''} ${s.pageTitle}`
+    });
+  });
+  data.glossary.forEach(g => {
+    items.push({
+      kind: "用語",
+      title: g.term,
+      id: "glossary",
+      anchor: "gl-" + g.term,
+      context: g.def.slice(0, 40) + "…",
+      terms: `${g.term} ${g.reading} ${g.gist || ''} ${g.def}`
+    });
+  });
+  return items;
+}
+function searchIndex(idx, q) {
+  if (!q || !q.trim()) return [];
+  const lower = q.toLowerCase();
+  return idx.filter(i => i.terms.toLowerCase().includes(lower)).slice(0, 12).map(i => {
+    const re = new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'i');
+    return {
+      ...i,
+      titleHtml: i.title.replace(re, '<mark>$1</mark>')
+    };
+  });
+}
+
+/* ---------- Hash routing ----------
+   ハッシュは `#<pageId>` または `#<pageId>/<セクションid>` の2形式。
+   ページ内アンカーを `#loss` のような素の id にすると、再読み込み時に
+   pageIds に無いため home へ落ちる（＝深いリンクが壊れる）。ページIDを
+   必ず先頭に持たせることで、リロード・戻る/進む・直リンクすべてで
+   同じ見出しに着地する。既存の `#transformer` 単独形も従来どおり動く。 */
+function parseHash() {
+  const raw = (location.hash || '').replace(/^#/, '');
+  if (!raw) return {
+    page: null,
+    anchor: null
+  };
+  const i = raw.indexOf('/');
+  if (i === -1) return {
+    page: raw,
+    anchor: null
+  };
+  // 用語アンカー（gl-同期速度 等）は日本語を含むため percent-encoding されうる。
+  // decode 失敗（不正な % 列）は生文字列のまま扱う（fail-open）。
+  let anchor = raw.slice(i + 1) || null;
+  if (anchor) {
+    try {
+      anchor = decodeURIComponent(anchor);
+    } catch (e) {/* keep raw */}
+  }
+  return {
+    page: raw.slice(0, i),
+    anchor
+  };
+}
+
+/* ---------- App ---------- */
+const App = () => {
+  const data = window.WIKI_DATA;
+  const [tweaks, setTweak] = window.useTweaks ? window.useTweaks(TWEAK_DEFAULTS) : [TWEAK_DEFAULTS, () => {}];
+  const [theme, setTheme] = useKikaiTheme();
+  const [page, setPage] = useState(() => {
+    const {
+      page: p
+    } = parseHash();
+    return p && pageIds().includes(p) ? p : 'home';
+  });
+  // 着地させたいセクションid。ページ描画（KaTeX含む）完了後に scrollIntoView する。
+  const [anchor, setAnchor] = useState(() => parseHash().anchor);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  // スマホ幅の「📓 復習」ボタンに出す件数。ホームの「今日やる」と同じ kikaiWikiDue で数え、数え方を二重に持たない。
+  // 更新の合図もホームと同じ（記録の変更 section-check-changed・別タブの storage）。
+  // 件数は state に持たず、ホーム（WikiReviewToday）と同じく描画のたびに数え直す。state に持つと、
+  // 日付が変わった後の再描画でホームだけが新しくなり、バッジとずれる（壊す側の検証で再現した）。
+  const [, bumpReviewDue] = useState(0);
+  useEffect(() => {
+    const on = () => bumpReviewDue(n => n + 1);
+    window.addEventListener('section-check-changed', on);
+    window.addEventListener('storage', on);
+    return () => {
+      window.removeEventListener('section-check-changed', on);
+      window.removeEventListener('storage', on);
+    };
+  }, []);
+  let reviewDueN = 0;
+  try {
+    reviewDueN = window.kikaiWikiDue ? window.kikaiWikiDue().length : 0;
+  } catch (e) {
+    reviewDueN = 0;
+  }
+  /* ページ部品が揃ったか（監査 M10）。build はこのファイルをページ部品の3本より前に置く。
+     低速回線では本文（約 3MB）が届く前にホームと枠を描き、ページ部品が揃うまでホーム以外は
+     「読み込み中」を出す。3本は文書の解析中に順に定義されるので、解析の終わり（DOMContentLoaded）で揃う。 */
+  const [pagesReady, setPagesReady] = useState(() => document.readyState !== 'loading');
+  useEffect(() => {
+    if (pagesReady) return undefined;
+    const on = () => setPagesReady(true);
+    document.addEventListener('DOMContentLoaded', on);
+    if (document.readyState !== 'loading') on();
+    return () => document.removeEventListener('DOMContentLoaded', on);
+  }, []);
+  // 表示中のページの部品があるか。ホームの部品は先に読まれる kikai-components.jsx にあるので常にある
+  const pageAvail = page === 'home' || pagesReady;
+  const [searchQuery, setSearchQuery] = useState('');
+  // 検索結果から用語集の特定語へ着地させるための対象。tick を持たせることで
+  // 同じ語を続けて選択しても effect が再発火する（hash 経由だと再発火しない）。
+  const [glossaryFocus, setGlossaryFocus] = useState(null);
+  const searchIdx = useMemo(() => buildSearchIndex(data), [data]);
+  const searchResults = useMemo(() => searchIndex(searchIdx, searchQuery), [searchIdx, searchQuery]);
+
+  // Apply tweaks to root
+  // theme はここで触らない。利用者の切替（useKikaiTheme）と Tweaks パネルの
+  // 両方が data-theme を書くと、再描画のたびに Tweaks 側の既定値 "light" が
+  // 利用者の選択を上書きしてしまう。theme の所有者は useKikaiTheme 一本にする。
+  useEffect(() => {
+    document.documentElement.dataset.accent = tweaks.accent;
+    document.documentElement.style.setProperty('--fs-base', tweaks.fontSize + 'px');
+    document.documentElement.style.setProperty('--lh-base', tweaks.lineHeight);
+  }, [tweaks]);
+
+  // navigate('transformer') / navigate('transformer', 'loss') の両方を受ける。
+  const navigate = (id, sectionId) => {
+    setPage(id);
+    setAnchor(sectionId || null);
+    // 日本語アンカー（gl-同期速度 等）はエンコードして格納（reload 時は parseHash が decode）
+    location.hash = sectionId ? `${id}/${encodeURIComponent(sectionId)}` : id;
+    if (!sectionId) window.scrollTo({
+      top: 0,
+      behavior: 'auto'
+    });
+  };
+  useEffect(() => {
+    const onHash = () => {
+      const {
+        page: p,
+        anchor: a
+      } = parseHash();
+      if (p && pageIds().includes(p)) {
+        setPage(p);
+        setAnchor(a);
+        if (!a) window.scrollTo({
+          top: 0,
+          behavior: 'auto'
+        });
+      }
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  // アンカーへの着地。KaTeX の描画でレイアウトが動くため、要素が現れるまで
+  // 短い間隔でリトライする（最大 2 秒）。見つからなければ何もしない（fail-open）。
+  useEffect(() => {
+    if (!anchor) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      const el = document.getElementById(anchor);
+      if (el) {
+        el.scrollIntoView({
+          block: 'start',
+          behavior: 'auto'
+        });
+        clearInterval(timer);
+      } else if (++tries > 40) {
+        clearInterval(timer);
+      }
+    }, 50);
+    return () => clearInterval(timer);
+  }, [page, anchor, pageAvail]); // 本文が後から届いたときも、届いた時点で着地し直す（ホームは中身が変わらないので着地し直さない）
+
+  function pageIds() {
+    return ['home', ...data.chapters.flatMap(c => c.pages.map(p => p.id))];
+  }
+  const renderPage = () => {
+    const props = {
+      data,
+      onNav: navigate
+    };
+    // ホームの部品は先に読まれる kikai-components.jsx にある。ほかのページ部品はまだ無いことがある
+    if (!pageAvail) {
+      const meta = data.chapters.flatMap(c => c.pages).find(p => p.id === page);
+      return /*#__PURE__*/React.createElement("div", {
+        className: "content"
+      }, /*#__PURE__*/React.createElement(PageHeader, {
+        title: meta && meta.title || ''
+      }), /*#__PURE__*/React.createElement("p", {
+        role: "status"
+      }, "本文を読み込んでいます…（届いたら自動で切り替わります。回線が遅いと十数秒かかることがあります）"));
+    }
+    switch (page) {
+      case 'home':
+        return /*#__PURE__*/React.createElement(HomePage, props);
+      case 'dc-machine':
+        return /*#__PURE__*/React.createElement(DCMachinePage, props);
+      case 'induction-machine':
+        return /*#__PURE__*/React.createElement(InductionMachinePage, props);
+      case 'synchronous':
+        return /*#__PURE__*/React.createElement(SynchronousPage, props);
+      case 'single-phase-im':
+        return /*#__PURE__*/React.createElement(SinglePhaseIMPage, props);
+      case 'transformer':
+        return /*#__PURE__*/React.createElement(TransformerPage, props);
+      case 'power-elec':
+        return /*#__PURE__*/React.createElement(PowerElecPage, props);
+      case 'keiki-yo-henseiki':
+        return /*#__PURE__*/React.createElement(KeikiYoHenseikiPage, props);
+      case 'yougo-konzai':
+        return /*#__PURE__*/React.createElement(YougoKonzaiPage, props);
+      case 'auto-control':
+        return /*#__PURE__*/React.createElement(AutoControlPage, props);
+      case 'info-elec':
+        return /*#__PURE__*/React.createElement(InfoElecPage, props);
+      case 'lighting':
+        return /*#__PURE__*/React.createElement(LightingPage, props);
+      case 'heat':
+        return /*#__PURE__*/React.createElement(HeatPage, props);
+      case 'chemistry':
+        return /*#__PURE__*/React.createElement(ChemPage, props);
+      case 'drive-mech':
+        return /*#__PURE__*/React.createElement(DriveMechPage, props);
+      case 'denki-kakou':
+        return /*#__PURE__*/React.createElement(DenkiKakouPage, props);
+      case 'mechatronics':
+        return /*#__PURE__*/React.createElement(MechatronicsPage, props);
+      case 'trends':
+        return /*#__PURE__*/React.createElement(TrendsPage, props);
+      case 'glossary':
+        return /*#__PURE__*/React.createElement(GlossaryPage, _extends({}, props, {
+          focus: glossaryFocus
+        }));
+      case 'guide':
+        return /*#__PURE__*/React.createElement(GuidePage, props);
+      case 'study-log':
+        return /*#__PURE__*/React.createElement(StudyLogPage, props);
+      case 'output-map':
+        return /*#__PURE__*/React.createElement(OutputMapPage, props);
+      default:
+        return /*#__PURE__*/React.createElement(HomePage, props);
+    }
+  };
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    className: "app"
+  }, /*#__PURE__*/React.createElement(Sidebar, {
+    chapters: data.chapters,
+    currentPage: page,
+    onNav: navigate,
+    mobileOpen: mobileOpen,
+    onCloseMobile: () => setMobileOpen(false),
+    searchQuery: searchQuery,
+    onSearchChange: setSearchQuery,
+    searchResults: searchResults,
+    onSearchSelect: r => {
+      if (r.id === 'glossary' && r.anchor) setGlossaryFocus({
+        term: r.title,
+        tick: Date.now()
+      });
+      navigate(r.id, r.anchor);
+      setSearchQuery('');
+    },
+    theme: theme,
+    onThemeChange: setTheme
+  }), /*#__PURE__*/React.createElement("main", {
+    className: "main",
+    key: page
+  }, renderPage()), /*#__PURE__*/React.createElement(TOC, {
+    key: `toc-${page}-${pageAvail}`,
+    page: page
+  })), /*#__PURE__*/React.createElement("button", {
+    className: "mobile-review-btn",
+    "data-note-target": "",
+    "aria-label": reviewDueN > 0 ? `復習（今日やる ${reviewDueN} 件）` : '復習（今日やる）',
+    onClick: () => {
+      setMobileOpen(false);
+      // ホーム表示中は page も anchor も変わらず着地処理が走らないので、直接スクロールする
+      const el = page === 'home' && document.getElementById('review-today');
+      if (el) el.scrollIntoView({
+        block: 'start',
+        behavior: 'auto'
+      });else navigate('home', 'review-today');
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "icon",
+    "aria-hidden": "true"
+  }, "📓"), /*#__PURE__*/React.createElement("span", {
+    className: "lbl"
+  }, "復習"), reviewDueN > 0 && /*#__PURE__*/React.createElement("span", {
+    className: "review-badge",
+    "aria-hidden": "true"
+  }, reviewDueN > 99 ? '99+' : reviewDueN)), /*#__PURE__*/React.createElement("button", {
+    className: "mobile-menu-btn",
+    onClick: () => setMobileOpen(o => !o),
+    "aria-label": "メニュー"
+  }, /*#__PURE__*/React.createElement("svg", {
+    width: "20",
+    height: "20",
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: "2"
+  }, /*#__PURE__*/React.createElement("line", {
+    x1: "3",
+    y1: "6",
+    x2: "21",
+    y2: "6"
+  }), /*#__PURE__*/React.createElement("line", {
+    x1: "3",
+    y1: "12",
+    x2: "21",
+    y2: "12"
+  }), /*#__PURE__*/React.createElement("line", {
+    x1: "3",
+    y1: "18",
+    x2: "21",
+    y2: "18"
+  }))), window.TweaksPanel && /*#__PURE__*/React.createElement(window.TweaksPanel, {
+    title: "Tweaks"
+  }, /*#__PURE__*/React.createElement(window.TweakSection, {
+    title: "表示"
+  }, /*#__PURE__*/React.createElement(window.TweakRadio, {
+    label: "テーマ",
+    value: tweaks.theme,
+    onChange: v => setTweak('theme', v),
+    options: [{
+      value: 'light',
+      label: 'ライト'
+    }, {
+      value: 'dark',
+      label: 'ダーク'
+    }]
+  }), /*#__PURE__*/React.createElement(window.TweakRadio, {
+    label: "アクセント",
+    value: tweaks.accent,
+    onChange: v => setTweak('accent', v),
+    options: [{
+      value: 'indigo',
+      label: 'インディゴ'
+    }, {
+      value: 'forest',
+      label: 'フォレスト'
+    }, {
+      value: 'rust',
+      label: 'ラスト'
+    }, {
+      value: 'aubergine',
+      label: 'オーベルジン'
+    }]
+  })), /*#__PURE__*/React.createElement(window.TweakSection, {
+    title: "タイポグラフィ"
+  }, /*#__PURE__*/React.createElement(window.TweakSlider, {
+    label: "フォントサイズ",
+    value: tweaks.fontSize,
+    onChange: v => setTweak('fontSize', v),
+    min: 13,
+    max: 19,
+    step: 1,
+    suffix: "px"
+  }), /*#__PURE__*/React.createElement(window.TweakSlider, {
+    label: "行間",
+    value: tweaks.lineHeight,
+    onChange: v => setTweak('lineHeight', v),
+    min: 1.5,
+    max: 2.2,
+    step: 0.05
+  }))));
+};
+ReactDOM.createRoot(document.getElementById('root')).render(/*#__PURE__*/React.createElement(App, null));
+</script>
+  <script>
 /* built from kikai-page-induction.jsx — 直接編集しない。正(SoT)は kikai-page-induction.jsx。編集後に build-kikai-wiki.py を実行する */
 /* page-induction.jsx */
 /* ============================================================
@@ -17607,8 +18413,9 @@ const InductionMachinePage = ({
     label: "関連単元",
     value: "同期機 / パワエレ / 電動機応用"
   }]
-}), /*#__PURE__*/React.createElement("div", {
-  className: "content"
+}), /*#__PURE__*/React.createElement(LazySections, {
+  className: "content",
+  pageId: "induction-machine"
 }, /*#__PURE__*/React.createElement(BoxLegend, null), /*#__PURE__*/React.createElement(InductionMachineLayers, null), /*#__PURE__*/React.createElement(ConceptQuiz, {
   pageId: "induction-machine",
   pageTitle: "三相誘導電動機"
@@ -21751,8 +22558,9 @@ const DCMachinePage = ({
     label: "難易度",
     value: "★★★☆☆"
   }]
-}), /*#__PURE__*/React.createElement("div", {
-  className: "content"
+}), /*#__PURE__*/React.createElement(LazySections, {
+  className: "content",
+  pageId: "dc-machine"
 }, /*#__PURE__*/React.createElement(DCMachineLayers, null), /*#__PURE__*/React.createElement(ConceptQuiz, {
   pageId: "dc-machine",
   pageTitle: "直流機"
@@ -26916,8 +27724,9 @@ const SynchronousPage = ({
     label: "難易度",
     value: "★★★★☆"
   }]
-}), /*#__PURE__*/React.createElement("div", {
-  className: "content"
+}), /*#__PURE__*/React.createElement(LazySections, {
+  className: "content",
+  pageId: "synchronous"
 }, /*#__PURE__*/React.createElement(BoxLegend, null), /*#__PURE__*/React.createElement(SynchronousLayers, null), /*#__PURE__*/React.createElement(ConceptQuiz, {
   pageId: "synchronous",
   pageTitle: "同期機"
@@ -44091,8 +44900,9 @@ const PowerElecPage = ({
     label: "難易度",
     value: "★★★★☆"
   }]
-}), /*#__PURE__*/React.createElement("div", {
-  className: "content"
+}), /*#__PURE__*/React.createElement(LazySections, {
+  className: "content",
+  pageId: "power-elec"
 }, /*#__PURE__*/React.createElement(PowerElecLayers, null), /*#__PURE__*/React.createElement(ConceptQuiz, {
   pageId: "power-elec",
   pageTitle: "パワーエレクトロニクス"
@@ -49576,8 +50386,9 @@ const AutoControlPage = ({
     label: "難易度",
     value: "★★★★☆"
   }]
-}), /*#__PURE__*/React.createElement("div", {
-  className: "content"
+}), /*#__PURE__*/React.createElement(LazySections, {
+  className: "content",
+  pageId: "auto-control"
 }, /*#__PURE__*/React.createElement(AutoControlLayers, null), /*#__PURE__*/React.createElement(ConceptQuiz, {
   pageId: "auto-control",
   pageTitle: "自動制御"
@@ -53637,6 +54448,8 @@ const LoadTypeFig = () => /*#__PURE__*/React.createElement(FigBox, {
    これを入れる前は、この形の5ページ（情報・照明・電熱・電気化学・電動機応用）だけ
    理解度を記録できず、忘却曲線の対象からも外れていた。
    id を渡さないと localStorage のキーが作れないので、渡っていなければ何も出さない。 */
+/* lazy: 長いページだけ本文を節ごとに遅延マウントする（LazySections。監査 M10）。
+   LazySections は直下の h2 で節を区切るので、節を Fragment で包まず平らに並べる（描かれる DOM は同じ）。 */
 const StubPage = ({
   id,
   title,
@@ -53648,56 +54461,63 @@ const StubPage = ({
   conclusion,
   onNav,
   prev,
-  next
-}) => /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(Crumbs, {
-  items: [{
-    id: "home",
-    label: "ホーム"
-  }, {
-    label: title
-  }],
-  onNav: onNav
-}), /*#__PURE__*/React.createElement(PageHeader, {
-  eyebrow: eyebrow,
-  title: title,
-  deck: deck,
-  meta: kakomonFreqMeta(id, freqNote)
-}), /*#__PURE__*/React.createElement("div", {
-  className: "content"
-}, id && /*#__PURE__*/React.createElement(ConceptQuiz, {
-  pageId: id,
-  pageTitle: title
-}), conclusion && /*#__PURE__*/React.createElement(ConclusionBox, {
-  items: conclusion.items,
-  note: conclusion.note
-}), sections.map((s, i) => /*#__PURE__*/React.createElement(React.Fragment, {
-  key: i
-}, /*#__PURE__*/React.createElement("h2", {
-  id: s.id
-}, /*#__PURE__*/React.createElement("span", {
-  className: "h-num"
-}, i + 1, "."), s.heading), s.body, id && /*#__PURE__*/React.createElement(SectionCheck, {
-  pageId: id,
-  sectionId: s.id
-}))), id && traps && traps.length > 0 && /*#__PURE__*/React.createElement(TrapTable, {
-  pageId: id,
-  pageTitle: title,
-  traps: traps
-}), id && /*#__PURE__*/React.createElement(TopicHistorySection, {
-  topicId: id,
-  onNav: onNav
-}), id && /*#__PURE__*/React.createElement(SectionCheckSummary, {
-  pageId: id,
-  sections: sections.map((s, i) => ({
-    id: s.id,
-    label: `${i + 1}. ${s.heading}`
-  })),
-  onJump: sectionId => onNav(id, sectionId)
-})), /*#__PURE__*/React.createElement(PageNav, {
-  prev: prev,
-  next: next,
-  onNav: onNav
-}));
+  next,
+  lazy
+}) => {
+  const Body = lazy ? LazySections : 'div';
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(Crumbs, {
+    items: [{
+      id: "home",
+      label: "ホーム"
+    }, {
+      label: title
+    }],
+    onNav: onNav
+  }), /*#__PURE__*/React.createElement(PageHeader, {
+    eyebrow: eyebrow,
+    title: title,
+    deck: deck,
+    meta: kakomonFreqMeta(id, freqNote)
+  }), /*#__PURE__*/React.createElement(Body, _extends({
+    className: "content"
+  }, lazy ? {
+    pageId: id
+  } : {}), id && /*#__PURE__*/React.createElement(ConceptQuiz, {
+    pageId: id,
+    pageTitle: title
+  }), conclusion && /*#__PURE__*/React.createElement(ConclusionBox, {
+    items: conclusion.items,
+    note: conclusion.note
+  }), sections.flatMap((s, i) => [/*#__PURE__*/React.createElement("h2", {
+    key: 'h' + i,
+    id: s.id
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "h-num"
+  }, i + 1, "."), s.heading), /*#__PURE__*/React.createElement(React.Fragment, {
+    key: 'b' + i
+  }, s.body, id && /*#__PURE__*/React.createElement(SectionCheck, {
+    pageId: id,
+    sectionId: s.id
+  }))]), id && traps && traps.length > 0 && /*#__PURE__*/React.createElement(TrapTable, {
+    pageId: id,
+    pageTitle: title,
+    traps: traps
+  }), id && /*#__PURE__*/React.createElement(TopicHistorySection, {
+    topicId: id,
+    onNav: onNav
+  }), id && /*#__PURE__*/React.createElement(SectionCheckSummary, {
+    pageId: id,
+    sections: sections.map((s, i) => ({
+      id: s.id,
+      label: `${i + 1}. ${s.heading}`
+    })),
+    onJump: sectionId => onNav(id, sectionId)
+  })), /*#__PURE__*/React.createElement(PageNav, {
+    prev: prev,
+    next: next,
+    onNav: onNav
+  }));
+};
 
 /* プログラム問題のコード表示。既存 CSS に pre 用クラスが無いためここで持つ。
    長い行はブロック内で横スクロールさせる（本文を横に伸ばさない）。 */
@@ -53725,6 +54545,7 @@ const InfoElecPage = ({
 }) => /*#__PURE__*/React.createElement(StubPage, {
   id: "info-elec",
   title: "情報・電子回路",
+  lazy: true,
   conclusion: {
     items: [{
       t: "積和と和積",
@@ -63703,746 +64524,6 @@ Object.assign(window, {
   GuidePage,
   OutputMapPage
 });
-</script>
-  <script>
-/* built from kikai-app.jsx — 直接編集しない。正(SoT)は kikai-app.jsx。編集後に build-kikai-wiki.py を実行する */
-function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
-/* app.jsx */
-/* ============================================================
-   App shell — sidebar nav, main router, search, TOC, Tweaks
-   ============================================================ */
-
-const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
-  "theme": "light",
-  "accent": "indigo",
-  "fontSize": 15,
-  "lineHeight": 1.85
-} /*EDITMODE-END*/;
-
-/* ---------- テーマ（dark/light） ----------
-   CSS 側には [data-theme="dark"] のトークンが最初から揃っていたのに、
-   切り替える手段が無く到達できなかった。
-   TWEAK_DEFAULTS.theme は Tweaks パネル（開発時のみ host が開く）用の値で、
-   利用者には届かない。ここは利用者が触れる側として別に持つ。
-
-   初期値は kikai-head-template.html の早期適用スクリプトが
-   localStorage → OS 設定 の順で解決して data-theme に入れてある。
-   二重に解決すると両者がずれるので、ここは DOM の結果を読むだけにする。 */
-const useKikaiTheme = () => {
-  const [theme, setThemeState] = useState(() => {
-    try {
-      return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
-    } catch (e) {
-      return 'light';
-    }
-  });
-  const setTheme = next => {
-    setThemeState(next);
-    try {
-      document.documentElement.setAttribute('data-theme', next);
-      localStorage.setItem('kikai_theme', next); // 明示選択は OS 設定より優先する
-    } catch (e) {/* localStorage 不可でもその場の切替は効く */}
-  };
-
-  // 開いている最中の OS 設定変更には追従しない。追従を足すと
-  // matchMedia の change を実ブラウザで発火させる必要があるが、
-  // 手元の検証環境（Browser pane の colorScheme エミュレーション）では
-  // change イベントが飛ばず、実装を検証できないまま出すことになる。
-  // 読み込み時の解決（上の早期適用スクリプト）で夜に開けば暗い、は満たせている。
-
-  return [theme, setTheme];
-};
-const ThemeToggle = ({
-  theme,
-  onToggle
-}) => /*#__PURE__*/React.createElement("button", {
-  type: "button",
-  className: "theme-toggle",
-  onClick: e => {
-    e.stopPropagation();
-    onToggle(theme === 'dark' ? 'light' : 'dark');
-  },
-  "aria-label": theme === 'dark' ? 'ライトテーマに切り替える' : 'ダークテーマに切り替える',
-  title: theme === 'dark' ? 'ライトテーマに切り替える' : 'ダークテーマに切り替える'
-}, theme === 'dark' ? /*#__PURE__*/React.createElement("svg", {
-  width: "15",
-  height: "15",
-  viewBox: "0 0 24 24",
-  fill: "none",
-  stroke: "currentColor",
-  strokeWidth: "2",
-  "aria-hidden": true
-}, /*#__PURE__*/React.createElement("circle", {
-  cx: "12",
-  cy: "12",
-  r: "4"
-}), /*#__PURE__*/React.createElement("path", {
-  d: "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
-})) : /*#__PURE__*/React.createElement("svg", {
-  width: "15",
-  height: "15",
-  viewBox: "0 0 24 24",
-  fill: "none",
-  stroke: "currentColor",
-  strokeWidth: "2",
-  "aria-hidden": true
-}, /*#__PURE__*/React.createElement("path", {
-  d: "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"
-})));
-
-/* ---------- Sidebar ---------- */
-const Sidebar = ({
-  chapters,
-  currentPage,
-  onNav,
-  mobileOpen,
-  onCloseMobile,
-  searchQuery,
-  onSearchChange,
-  searchResults,
-  onSearchSelect,
-  theme,
-  onThemeChange
-}) => {
-  const [openChapters, setOpenChapters] = useState(() => Object.fromEntries(chapters.map(c => [c.id, true])));
-  const toggle = id => setOpenChapters(s => ({
-    ...s,
-    [id]: !s[id]
-  }));
-  const inputRef = useRef(null);
-  useEffect(() => {
-    const k = e => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-        e.preventDefault();
-        inputRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, []);
-  return /*#__PURE__*/React.createElement("aside", {
-    className: `sidebar${mobileOpen ? ' mobile-open' : ''}`
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "brand",
-    onClick: () => {
-      onNav("home");
-      onCloseMobile?.();
-    },
-    style: {
-      cursor: 'pointer'
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "brand-mark"
-  }, "電"), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
-    className: "brand-title"
-  }, "機械Wiki"), /*#__PURE__*/React.createElement("div", {
-    className: "brand-sub"
-  }, "DENKEN-3 / MACHINERY")), /*#__PURE__*/React.createElement(ThemeToggle, {
-    theme: theme,
-    onToggle: onThemeChange
-  })), /*#__PURE__*/React.createElement("div", {
-    className: "search"
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "search-icon",
-    "aria-hidden": true
-  }, /*#__PURE__*/React.createElement("svg", {
-    width: "14",
-    height: "14",
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: "2"
-  }, /*#__PURE__*/React.createElement("circle", {
-    cx: "11",
-    cy: "11",
-    r: "7"
-  }), /*#__PURE__*/React.createElement("path", {
-    d: "m20 20-3-3"
-  }))), /*#__PURE__*/React.createElement("input", {
-    ref: inputRef,
-    type: "text",
-    placeholder: "検索（ページ・用語）",
-    value: searchQuery,
-    onChange: e => onSearchChange(e.target.value)
-  }), !searchQuery && /*#__PURE__*/React.createElement("span", {
-    className: "search-kbd"
-  }, "⌘K"), searchQuery && searchResults.length > 0 && /*#__PURE__*/React.createElement("div", {
-    className: "search-results"
-  }, searchResults.map((r, i) => /*#__PURE__*/React.createElement("div", {
-    key: i,
-    className: "search-result",
-    onClick: () => {
-      onSearchSelect(r);
-      onCloseMobile?.();
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "search-result-title",
-    dangerouslySetInnerHTML: {
-      __html: r.titleHtml
-    }
-  }), /*#__PURE__*/React.createElement("div", {
-    className: "search-result-meta"
-  }, r.kind, " — ", r.context)))), searchQuery && searchResults.length === 0 && /*#__PURE__*/React.createElement("div", {
-    className: "search-results"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "search-result"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "search-result-meta"
-  }, "該当なし")))), chapters.map(ch => /*#__PURE__*/React.createElement("div", {
-    key: ch.id,
-    className: "nav-group"
-  }, /*#__PURE__*/React.createElement("button", {
-    className: "nav-chapter",
-    "data-open": openChapters[ch.id],
-    onClick: () => toggle(ch.id)
-  }, /*#__PURE__*/React.createElement("svg", {
-    className: "nav-chapter-caret",
-    viewBox: "0 0 12 12",
-    fill: "currentColor"
-  }, /*#__PURE__*/React.createElement("path", {
-    d: "M3 4l3 4 3-4z"
-  })), ch.title, /*#__PURE__*/React.createElement("span", {
-    className: "nav-chapter-num"
-  }, ch.num)), /*#__PURE__*/React.createElement("ul", {
-    className: "nav-items",
-    "data-open": openChapters[ch.id]
-  }, ch.pages.map(p => /*#__PURE__*/React.createElement("li", {
-    key: p.id,
-    className: `nav-item${currentPage === p.id ? ' active' : ''}`,
-    onClick: () => {
-      onNav(p.id);
-      onCloseMobile?.();
-    }
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "nav-item-num"
-  }, p.num), /*#__PURE__*/React.createElement("span", {
-    style: {
-      flex: 1
-    }
-  }, p.title), p.featured && /*#__PURE__*/React.createElement("span", {
-    className: "nav-badge"
-  }, "★")))))), /*#__PURE__*/React.createElement("a", {
-    href: `denken3-kikai-3d.html${['transformer', 'dc-machine', 'induction-machine', 'synchronous', 'power-elec', 'drive-mech'].includes(currentPage) ? '#' + currentPage : ''}`,
-    target: "_blank",
-    rel: "noopener",
-    style: {
-      display: 'block',
-      textAlign: 'center',
-      padding: '0.6rem 0',
-      margin: '0.75rem 0.75rem 0.25rem',
-      borderRadius: '6px',
-      background: 'var(--accent-soft)',
-      color: 'var(--accent-ink)',
-      textDecoration: 'none',
-      fontSize: '0.78rem',
-      letterSpacing: '0.02em',
-      fontWeight: 600
-    }
-  }, "3D工場で見る ↗"), /*#__PURE__*/React.createElement("a", {
-    href: "https://kfurufuru.github.io/secretary-portal-public/",
-    style: {
-      display: 'block',
-      textAlign: 'center',
-      padding: '0.6rem 0',
-      margin: '0.5rem 0.75rem',
-      borderRadius: '6px',
-      background: 'var(--bg-sunken)',
-      color: 'var(--ink-mute)',
-      textDecoration: 'none',
-      fontSize: '0.78rem',
-      letterSpacing: '0.02em'
-    }
-  }, "← ポータルに戻る"), /*#__PURE__*/React.createElement("div", {
-    className: "sidebar-footer"
-  }, "本Wikiは電験3種「機械」科目の独習用にまとめた教材集である。掲載する出題傾向データは編集者の集計によるものであり、本試験を保証するものではない。"));
-};
-
-/* ---------- TOC (right rail) ---------- */
-const TOC = ({
-  page
-}) => {
-  const [items, setItems] = useState([]);
-  const [active, setActive] = useState(null);
-  useEffect(() => {
-    let cancelled = false;
-    const update = () => {
-      if (cancelled) return;
-      // タブ型ページは本文が .content の外（.page-tabs-container の下）に出るため
-      // .main まで広げる（.main にサイドバーと右レールは含まれない）。
-      // 非表示タブの見出しを拾わないよう、可視のものだけに絞る。
-      const heads = [...document.querySelectorAll('.main h2[id], .main h3[id]')].filter(h => h.offsetParent !== null);
-      const next = [...heads].map(h => ({
-        id: h.id,
-        // 見出しに添えた出典（.h-src）は目次に出さない
-        text: [...h.childNodes].filter(n => !(n.classList && n.classList.contains('h-src'))).map(n => n.textContent).join('').replace(/^§\d+\s*/, '').trim(),
-        level: h.tagName === 'H2' ? 2 : 3
-      }));
-      setItems(prev => {
-        if (prev.length === next.length && prev.every((p, i) => p.id === next[i].id)) return prev;
-        return next;
-      });
-    };
-    update();
-    const t = setTimeout(update, 200);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [page]);
-  /* スクロール追従は rAF で間引き、見出しの集合は上の items を使い回す。
-     以前は scroll イベントが来るたびに .main 配下（変圧器ページでは 66,584 ノード）を
-     querySelectorAll で走査し直していた。変圧器ページで実測 9.7ms/回・throttle 無しで、
-     60fps の予算 16ms をこれだけで食い潰していた（スクロールのカクつきの実体）。
-     見出しの「どれがあるか」は items が既に持っているので、走査をやめて id 引きにする。
-     座標はキャッシュしない——details の開閉・KaTeX の後着描画・文字サイズの変更で
-     見出しの位置は動くので、持つと必ず狂う。レイアウトが確定していれば 60 回の
-     getBoundingClientRect は軽い（9.7ms のうち支配的なのは走査側）。
-     offsetParent の判定は残す（タブ型ページで非表示タブの見出しを拾わないため）。 */
-  useEffect(() => {
-    let raf = 0;
-    let cancelled = false;
-    const measure = () => {
-      raf = 0;
-      if (cancelled) return;
-      let cur = null;
-      for (const it of items) {
-        const h = document.getElementById(it.id);
-        if (!h || h.offsetParent === null) continue;
-        if (h.getBoundingClientRect().top < 80) cur = it.id;
-      }
-      setActive(prev => prev === cur ? prev : cur);
-    };
-    const onScroll = () => {
-      if (!raf) raf = requestAnimationFrame(measure);
-    };
-    window.addEventListener('scroll', onScroll, {
-      passive: true
-    });
-    measure();
-    return () => {
-      cancelled = true;
-      if (raf) cancelAnimationFrame(raf);
-      window.removeEventListener('scroll', onScroll);
-    };
-  }, [items]);
-  if (items.length === 0) return /*#__PURE__*/React.createElement("aside", {
-    className: "toc"
-  });
-
-  /* h2 の下に h3 をぶら下げ、いま読んでいる h2 の中だけ開く。
-     h3 を常時並べると変圧器ページで 50 行・1858px になり、右レールが
-     独自スクロールを持って本文のスクロールを奪っていた（節の一覧を
-     見渡すのにも右レール自体をスクロールする必要があった）。
-     h2 は常時表示なので「どの節があるか」は畳んでも失われない。 */
-  const groups = [];
-  for (const it of items) {
-    if (it.level === 2) groups.push({
-      ...it,
-      children: []
-    });else if (groups.length) groups[groups.length - 1].children.push(it);
-  }
-  // active が h3 のときはその親 h2 を開く。まだスクロールしていない（active が
-  // null の）ときは先頭の節を開く。
-  const openId = (groups.find(g => g.id === active || g.children.some(c => c.id === active)) || groups[0] || {}).id;
-  return /*#__PURE__*/React.createElement("aside", {
-    className: "toc"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "toc-label"
-  }, "On this page"), /*#__PURE__*/React.createElement("ul", null, groups.map(g => {
-    // 見出し先頭の節番号を分けて等幅で置く（番号が縦に揃うと拾いやすい）
-    const m = g.text.match(/^(\d+)\.\s*(.*)$/);
-    // 末尾の丸括弧は TOC では落とす。「短絡試験（インピーダンス試験）」の
-    // ような副題は行を折り返させる割に一覧では効かない。落としても本体が
-    // 4文字以上残るときだけ（「(通し)」だけの見出しを消さないため）。
-    const trim = t => {
-      const s = t.replace(/（[^（）]*）\s*$/, '').trim();
-      return s.length >= 4 ? s : t;
-    };
-    const cls = active === g.id ? 'active' : g.id === openId ? 'cur' : '';
-    return /*#__PURE__*/React.createElement("li", {
-      key: g.id
-    }, /*#__PURE__*/React.createElement("a", {
-      href: `#${page}/${g.id}`,
-      className: cls
-    }, m ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("span", {
-      className: "toc-n"
-    }, m[1]), trim(m[2])) : trim(g.text)), g.id === openId && g.children.length > 0 && /*#__PURE__*/React.createElement("ul", {
-      className: "toc-sub"
-    }, g.children.map(c => /*#__PURE__*/React.createElement("li", {
-      key: c.id
-    }, /*#__PURE__*/React.createElement("a", {
-      href: `#${page}/${c.id}`,
-      className: active === c.id ? 'active' : ''
-    }, c.text)))));
-  })));
-};
-
-/* ---------- Search index ----------
-   ページ名・用語に加えて **本文セクション見出し** も索引に載せる。
-   anchor を持つ項目は選択時に #<pageId>/<anchor> へ直接着地する。 */
-function buildSearchIndex(data) {
-  const items = [];
-  data.chapters.forEach(ch => {
-    ch.pages.forEach(p => {
-      items.push({
-        kind: "ページ",
-        title: p.title,
-        id: p.id,
-        context: `${ch.title} / ${p.num}`,
-        terms: `${p.title} ${p.num}`
-      });
-    });
-  });
-  (data.sections || []).forEach(s => {
-    items.push({
-      kind: "セクション",
-      title: s.title,
-      id: s.page,
-      anchor: s.anchor,
-      context: `${s.pageTitle} — ${s.desc}`,
-      terms: `${s.title} ${s.desc} ${s.keywords || ''} ${s.pageTitle}`
-    });
-  });
-  data.glossary.forEach(g => {
-    items.push({
-      kind: "用語",
-      title: g.term,
-      id: "glossary",
-      anchor: "gl-" + g.term,
-      context: g.def.slice(0, 40) + "…",
-      terms: `${g.term} ${g.reading} ${g.gist || ''} ${g.def}`
-    });
-  });
-  return items;
-}
-function searchIndex(idx, q) {
-  if (!q || !q.trim()) return [];
-  const lower = q.toLowerCase();
-  return idx.filter(i => i.terms.toLowerCase().includes(lower)).slice(0, 12).map(i => {
-    const re = new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'i');
-    return {
-      ...i,
-      titleHtml: i.title.replace(re, '<mark>$1</mark>')
-    };
-  });
-}
-
-/* ---------- Hash routing ----------
-   ハッシュは `#<pageId>` または `#<pageId>/<セクションid>` の2形式。
-   ページ内アンカーを `#loss` のような素の id にすると、再読み込み時に
-   pageIds に無いため home へ落ちる（＝深いリンクが壊れる）。ページIDを
-   必ず先頭に持たせることで、リロード・戻る/進む・直リンクすべてで
-   同じ見出しに着地する。既存の `#transformer` 単独形も従来どおり動く。 */
-function parseHash() {
-  const raw = (location.hash || '').replace(/^#/, '');
-  if (!raw) return {
-    page: null,
-    anchor: null
-  };
-  const i = raw.indexOf('/');
-  if (i === -1) return {
-    page: raw,
-    anchor: null
-  };
-  // 用語アンカー（gl-同期速度 等）は日本語を含むため percent-encoding されうる。
-  // decode 失敗（不正な % 列）は生文字列のまま扱う（fail-open）。
-  let anchor = raw.slice(i + 1) || null;
-  if (anchor) {
-    try {
-      anchor = decodeURIComponent(anchor);
-    } catch (e) {/* keep raw */}
-  }
-  return {
-    page: raw.slice(0, i),
-    anchor
-  };
-}
-
-/* ---------- App ---------- */
-const App = () => {
-  const data = window.WIKI_DATA;
-  const [tweaks, setTweak] = window.useTweaks ? window.useTweaks(TWEAK_DEFAULTS) : [TWEAK_DEFAULTS, () => {}];
-  const [theme, setTheme] = useKikaiTheme();
-  const [page, setPage] = useState(() => {
-    const {
-      page: p
-    } = parseHash();
-    return p && pageIds().includes(p) ? p : 'home';
-  });
-  // 着地させたいセクションid。ページ描画（KaTeX含む）完了後に scrollIntoView する。
-  const [anchor, setAnchor] = useState(() => parseHash().anchor);
-  const [mobileOpen, setMobileOpen] = useState(false);
-  // スマホ幅の「📓 復習」ボタンに出す件数。ホームの「今日やる」と同じ kikaiWikiDue で数え、数え方を二重に持たない。
-  // 更新の合図もホームと同じ（記録の変更 section-check-changed・別タブの storage）。
-  // 件数は state に持たず、ホーム（WikiReviewToday）と同じく描画のたびに数え直す。state に持つと、
-  // 日付が変わった後の再描画でホームだけが新しくなり、バッジとずれる（壊す側の検証で再現した）。
-  const [, bumpReviewDue] = useState(0);
-  useEffect(() => {
-    const on = () => bumpReviewDue(n => n + 1);
-    window.addEventListener('section-check-changed', on);
-    window.addEventListener('storage', on);
-    return () => {
-      window.removeEventListener('section-check-changed', on);
-      window.removeEventListener('storage', on);
-    };
-  }, []);
-  let reviewDueN = 0;
-  try {
-    reviewDueN = window.kikaiWikiDue ? window.kikaiWikiDue().length : 0;
-  } catch (e) {
-    reviewDueN = 0;
-  }
-  const [searchQuery, setSearchQuery] = useState('');
-  // 検索結果から用語集の特定語へ着地させるための対象。tick を持たせることで
-  // 同じ語を続けて選択しても effect が再発火する（hash 経由だと再発火しない）。
-  const [glossaryFocus, setGlossaryFocus] = useState(null);
-  const searchIdx = useMemo(() => buildSearchIndex(data), [data]);
-  const searchResults = useMemo(() => searchIndex(searchIdx, searchQuery), [searchIdx, searchQuery]);
-
-  // Apply tweaks to root
-  // theme はここで触らない。利用者の切替（useKikaiTheme）と Tweaks パネルの
-  // 両方が data-theme を書くと、再描画のたびに Tweaks 側の既定値 "light" が
-  // 利用者の選択を上書きしてしまう。theme の所有者は useKikaiTheme 一本にする。
-  useEffect(() => {
-    document.documentElement.dataset.accent = tweaks.accent;
-    document.documentElement.style.setProperty('--fs-base', tweaks.fontSize + 'px');
-    document.documentElement.style.setProperty('--lh-base', tweaks.lineHeight);
-  }, [tweaks]);
-
-  // navigate('transformer') / navigate('transformer', 'loss') の両方を受ける。
-  const navigate = (id, sectionId) => {
-    setPage(id);
-    setAnchor(sectionId || null);
-    // 日本語アンカー（gl-同期速度 等）はエンコードして格納（reload 時は parseHash が decode）
-    location.hash = sectionId ? `${id}/${encodeURIComponent(sectionId)}` : id;
-    if (!sectionId) window.scrollTo({
-      top: 0,
-      behavior: 'auto'
-    });
-  };
-  useEffect(() => {
-    const onHash = () => {
-      const {
-        page: p,
-        anchor: a
-      } = parseHash();
-      if (p && pageIds().includes(p)) {
-        setPage(p);
-        setAnchor(a);
-        if (!a) window.scrollTo({
-          top: 0,
-          behavior: 'auto'
-        });
-      }
-    };
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, []);
-
-  // アンカーへの着地。KaTeX の描画でレイアウトが動くため、要素が現れるまで
-  // 短い間隔でリトライする（最大 2 秒）。見つからなければ何もしない（fail-open）。
-  useEffect(() => {
-    if (!anchor) return;
-    let tries = 0;
-    const timer = setInterval(() => {
-      const el = document.getElementById(anchor);
-      if (el) {
-        el.scrollIntoView({
-          block: 'start',
-          behavior: 'auto'
-        });
-        clearInterval(timer);
-      } else if (++tries > 40) {
-        clearInterval(timer);
-      }
-    }, 50);
-    return () => clearInterval(timer);
-  }, [page, anchor]);
-  function pageIds() {
-    return ['home', ...data.chapters.flatMap(c => c.pages.map(p => p.id))];
-  }
-  const renderPage = () => {
-    const props = {
-      data,
-      onNav: navigate
-    };
-    switch (page) {
-      case 'home':
-        return /*#__PURE__*/React.createElement(HomePage, props);
-      case 'dc-machine':
-        return /*#__PURE__*/React.createElement(DCMachinePage, props);
-      case 'induction-machine':
-        return /*#__PURE__*/React.createElement(InductionMachinePage, props);
-      case 'synchronous':
-        return /*#__PURE__*/React.createElement(SynchronousPage, props);
-      case 'single-phase-im':
-        return /*#__PURE__*/React.createElement(SinglePhaseIMPage, props);
-      case 'transformer':
-        return /*#__PURE__*/React.createElement(TransformerPage, props);
-      case 'power-elec':
-        return /*#__PURE__*/React.createElement(PowerElecPage, props);
-      case 'keiki-yo-henseiki':
-        return /*#__PURE__*/React.createElement(KeikiYoHenseikiPage, props);
-      case 'yougo-konzai':
-        return /*#__PURE__*/React.createElement(YougoKonzaiPage, props);
-      case 'auto-control':
-        return /*#__PURE__*/React.createElement(AutoControlPage, props);
-      case 'info-elec':
-        return /*#__PURE__*/React.createElement(InfoElecPage, props);
-      case 'lighting':
-        return /*#__PURE__*/React.createElement(LightingPage, props);
-      case 'heat':
-        return /*#__PURE__*/React.createElement(HeatPage, props);
-      case 'chemistry':
-        return /*#__PURE__*/React.createElement(ChemPage, props);
-      case 'drive-mech':
-        return /*#__PURE__*/React.createElement(DriveMechPage, props);
-      case 'denki-kakou':
-        return /*#__PURE__*/React.createElement(DenkiKakouPage, props);
-      case 'mechatronics':
-        return /*#__PURE__*/React.createElement(MechatronicsPage, props);
-      case 'trends':
-        return /*#__PURE__*/React.createElement(TrendsPage, props);
-      case 'glossary':
-        return /*#__PURE__*/React.createElement(GlossaryPage, _extends({}, props, {
-          focus: glossaryFocus
-        }));
-      case 'guide':
-        return /*#__PURE__*/React.createElement(GuidePage, props);
-      case 'study-log':
-        return /*#__PURE__*/React.createElement(StudyLogPage, props);
-      case 'output-map':
-        return /*#__PURE__*/React.createElement(OutputMapPage, props);
-      default:
-        return /*#__PURE__*/React.createElement(HomePage, props);
-    }
-  };
-  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
-    className: "app"
-  }, /*#__PURE__*/React.createElement(Sidebar, {
-    chapters: data.chapters,
-    currentPage: page,
-    onNav: navigate,
-    mobileOpen: mobileOpen,
-    onCloseMobile: () => setMobileOpen(false),
-    searchQuery: searchQuery,
-    onSearchChange: setSearchQuery,
-    searchResults: searchResults,
-    onSearchSelect: r => {
-      if (r.id === 'glossary' && r.anchor) setGlossaryFocus({
-        term: r.title,
-        tick: Date.now()
-      });
-      navigate(r.id, r.anchor);
-      setSearchQuery('');
-    },
-    theme: theme,
-    onThemeChange: setTheme
-  }), /*#__PURE__*/React.createElement("main", {
-    className: "main",
-    key: page
-  }, renderPage()), /*#__PURE__*/React.createElement(TOC, {
-    key: `toc-${page}`,
-    page: page
-  })), /*#__PURE__*/React.createElement("button", {
-    className: "mobile-review-btn",
-    "data-note-target": "",
-    "aria-label": reviewDueN > 0 ? `復習（今日やる ${reviewDueN} 件）` : '復習（今日やる）',
-    onClick: () => {
-      setMobileOpen(false);
-      // ホーム表示中は page も anchor も変わらず着地処理が走らないので、直接スクロールする
-      const el = page === 'home' && document.getElementById('review-today');
-      if (el) el.scrollIntoView({
-        block: 'start',
-        behavior: 'auto'
-      });else navigate('home', 'review-today');
-    }
-  }, /*#__PURE__*/React.createElement("span", {
-    className: "icon",
-    "aria-hidden": "true"
-  }, "📓"), /*#__PURE__*/React.createElement("span", {
-    className: "lbl"
-  }, "復習"), reviewDueN > 0 && /*#__PURE__*/React.createElement("span", {
-    className: "review-badge",
-    "aria-hidden": "true"
-  }, reviewDueN > 99 ? '99+' : reviewDueN)), /*#__PURE__*/React.createElement("button", {
-    className: "mobile-menu-btn",
-    onClick: () => setMobileOpen(o => !o),
-    "aria-label": "メニュー"
-  }, /*#__PURE__*/React.createElement("svg", {
-    width: "20",
-    height: "20",
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: "2"
-  }, /*#__PURE__*/React.createElement("line", {
-    x1: "3",
-    y1: "6",
-    x2: "21",
-    y2: "6"
-  }), /*#__PURE__*/React.createElement("line", {
-    x1: "3",
-    y1: "12",
-    x2: "21",
-    y2: "12"
-  }), /*#__PURE__*/React.createElement("line", {
-    x1: "3",
-    y1: "18",
-    x2: "21",
-    y2: "18"
-  }))), window.TweaksPanel && /*#__PURE__*/React.createElement(window.TweaksPanel, {
-    title: "Tweaks"
-  }, /*#__PURE__*/React.createElement(window.TweakSection, {
-    title: "表示"
-  }, /*#__PURE__*/React.createElement(window.TweakRadio, {
-    label: "テーマ",
-    value: tweaks.theme,
-    onChange: v => setTweak('theme', v),
-    options: [{
-      value: 'light',
-      label: 'ライト'
-    }, {
-      value: 'dark',
-      label: 'ダーク'
-    }]
-  }), /*#__PURE__*/React.createElement(window.TweakRadio, {
-    label: "アクセント",
-    value: tweaks.accent,
-    onChange: v => setTweak('accent', v),
-    options: [{
-      value: 'indigo',
-      label: 'インディゴ'
-    }, {
-      value: 'forest',
-      label: 'フォレスト'
-    }, {
-      value: 'rust',
-      label: 'ラスト'
-    }, {
-      value: 'aubergine',
-      label: 'オーベルジン'
-    }]
-  })), /*#__PURE__*/React.createElement(window.TweakSection, {
-    title: "タイポグラフィ"
-  }, /*#__PURE__*/React.createElement(window.TweakSlider, {
-    label: "フォントサイズ",
-    value: tweaks.fontSize,
-    onChange: v => setTweak('fontSize', v),
-    min: 13,
-    max: 19,
-    step: 1,
-    suffix: "px"
-  }), /*#__PURE__*/React.createElement(window.TweakSlider, {
-    label: "行間",
-    value: tweaks.lineHeight,
-    onChange: v => setTweak('lineHeight', v),
-    min: 1.5,
-    max: 2.2,
-    step: 0.05
-  }))));
-};
-ReactDOM.createRoot(document.getElementById('root')).render(/*#__PURE__*/React.createElement(App, null));
 </script>
 </body>
 </html>
