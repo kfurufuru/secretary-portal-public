@@ -35672,7 +35672,8 @@ const Sidebar = ({
   searchQuery,
   onSearchChange,
   searchResults,
-  onSearchSelect
+  onSearchSelect,
+  onSearchFocus
 }) => {
   const [openChapters, setOpenChapters] = useState(() => Object.fromEntries(chapters.map(c => [c.id, true])));
   const toggle = id => setOpenChapters(s => ({
@@ -35728,9 +35729,10 @@ const Sidebar = ({
   }))), /*#__PURE__*/React.createElement("input", {
     ref: inputRef,
     type: "text",
-    placeholder: "検索（ページ・用語）",
+    placeholder: "検索（ページ・用語・本文）",
     value: searchQuery,
-    onChange: e => onSearchChange(e.target.value)
+    onChange: e => onSearchChange(e.target.value),
+    onFocus: onSearchFocus
   }), !searchQuery && /*#__PURE__*/React.createElement("span", {
     className: "search-kbd"
   }, "⌘K"), searchQuery && searchResults.length > 0 && /*#__PURE__*/React.createElement("div", {
@@ -35747,7 +35749,13 @@ const Sidebar = ({
     dangerouslySetInnerHTML: {
       __html: r.titleHtml
     }
-  }), /*#__PURE__*/React.createElement("div", {
+  }), r.contextHtml ? /*#__PURE__*/React.createElement("div", {
+    className: "search-result-meta"
+  }, r.kind, " — ", /*#__PURE__*/React.createElement("span", {
+    dangerouslySetInnerHTML: {
+      __html: r.contextHtml
+    }
+  })) : /*#__PURE__*/React.createElement("div", {
     className: "search-result-meta"
   }, r.kind, " — ", r.context)))), searchQuery && searchResults.length === 0 && /*#__PURE__*/React.createElement("div", {
     className: "search-results"
@@ -35974,16 +35982,363 @@ function buildSearchIndex(data) {
   });
   return items;
 }
-function searchIndex(idx, q) {
+
+/* ---------- 本文の索引 ----------
+   上の索引はページ名と用語集しか引かない。本文にしか無い語（力率角・相差角など）は「該当なし」になっていた。
+   本文の文言は、ページの部品のコードとして既にこの HTML に載っている。そこで、読み込み済みの <script>
+   （build-denryoku-wiki.py の「built from …」の印がある塊）から、日本語を含む文字列を拾ってページごとに束ねる。
+   別に本文の写しを埋めると転送量が増える（試算で +755KB・gzip +247KB）ので埋めない。
+   - ページと部品の対応は、下の renderPage の振り分け（ページ id ごとに部品を返す行）を、変換後のコードから読む。
+     振り分けを正(SoT)にするので、ページを足しても索引の側を直す必要は無い。
+   - 部品の文言は、そのページだけから届く部品に限って入れる。2ページ以上から届く共有の部品（ConclusionBox など）は、
+     見出しの決まり文句がどのページにも当たって結果を埋めるので入れない。
+   - <details>（とそれを描く部品 Solution など）の中と、正誤判定表（SeigoTable）の判定・理由の列は、
+     「折りたたみの中」として別に持つ。当たっても抜粋は出さない。
+     解き方と答えを先に見せない（wiki-philosophy 柱4「問題=open／解答=closed」）。
+   - 数式のソース（\frac・\text{…} などを含む文字列）は入れない。画面には数式として出るので、英字の検索が命令名に当たる。
+   - 過去問の題名と問われ方（WIKI_DATA.kakomon・kakomonAsk.ask）は、単元ページの一覧に出るので、そのページに入れる。
+     解答（ans）は入れない。用語集ページは入れない（用語は上の索引が引く）。
+   字句の分け方は、vendor の Babel 7.29 の構文木と、日本語を含む文字列 13,972 件が一致することを確かめた（2026-12-16照合）。
+   初回の検索（入力欄に入ったとき）に1回だけ作る。作れなかったら console.error で知らせ、
+   ページ名・用語の検索はそのまま動く。 */
+const BODY_MAX = 8; /* 本文の結果は、ページ名・用語（最大12件・従来どおり）の後に、最大8ページ */
+const BODY_CJK = /[぀-ヿ㐀-鿿！-～]/;
+const BODY_TEX = /\\(?:[A-Za-z]{2,}|[{}\\,;!])/; /* 数式のソース（\frac・\text{…} など）。画面には数式として出るので本文に入れない */
+const BODY_REGEX_PREV = '(,=:[!&|?{};+-*%<>~^';
+
+/* JS の文字列エスケープを戻す。改行・タブは空白にする */
+function bodyUnescape(s) {
+  return s.replace(/\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|\r\n|[\s\S])/g, (m, e) => {
+    if (e[0] === 'u' && e.length > 1) return String.fromCodePoint(parseInt(e[1] === '{' ? e.slice(2, -1) : e.slice(1), 16));
+    if (e[0] === 'x' && e.length === 3) return String.fromCharCode(parseInt(e.slice(1), 16));
+    if ('nrtbfv'.includes(e)) return ' ';
+    if (e === '0') return '';
+    if (e === '\n' || e === '\r\n' || e === '\r') return '';
+    return e;
+  });
+}
+
+/* 変換後のコードを字句に分け、日本語を含む文字列を [文字列, 折りたたみの中か] で返す。
+   hiders: 中身を最初は閉じて見せる部品の名前（"details" と、それを描く部品）。その呼び出しの括弧の中は折りたたみとみなす。
+   コメント・正規表現リテラルは読み飛ばす。テンプレート文字列は ${…} の入れ子を追う。 */
+function bodyLiterals(code, hiders) {
+  const out = [];
+  const n = code.length;
+  const parens = []; /* 開いている ( の印。h: 折りたたみの部品の呼び出し・tag: createElement の第1引数・seigo: 正誤判定表の中 */
+  const tpl = []; /* テンプレートの ${ の中で開いている { の数 */
+  let hidden = 0;
+  let prev = ''; /* 直前の意味のある文字（/ を正規表現か割り算か見分ける） */
+  let i = 0;
+  const emit = raw => {
+    const s = bodyUnescape(raw).replace(/\s+/g, ' ').trim();
+    if (s && BODY_CJK.test(s) && !BODY_TEX.test(s)) out.push([s, hidden > 0]);
+  };
+  const readTemplate = () => {
+    /* i は ` か } の次。テンプレートの文字部分を読み、` で閉じるか ${ で式へ入る */
+    let start = i;
+    while (i < n) {
+      const c = code[i];
+      if (c === '\\') {
+        i += 2;
+        continue;
+      }
+      if (c === '`') {
+        emit(code.slice(start, i));
+        i++;
+        prev = 'a';
+        return;
+      }
+      if (c === '$' && code[i + 1] === '{') {
+        emit(code.slice(start, i));
+        i += 2;
+        tpl.push(0);
+        prev = '{';
+        return;
+      }
+      i++;
+    }
+  };
+  const SPECIAL = /["'`\/(){}]/g;
+  while (i < n) {
+    /* 文字列・括弧・コメント以外は読み飛ばす。飛ばした区間の最後の空白でない文字を prev に残す */
+    SPECIAL.lastIndex = i;
+    const sm = SPECIAL.exec(code);
+    if (!sm) break;
+    if (sm.index > i) {
+      let k = sm.index - 1;
+      while (k >= i && (code[k] === ' ' || code[k] === '\n' || code[k] === '\t' || code[k] === '\r')) k--;
+      if (k >= i) prev = code[k];
+      i = sm.index;
+    }
+    const c = code[i];
+    if (c === '/' && code[i + 1] === '/') {
+      const e = code.indexOf('\n', i);
+      i = e < 0 ? n : e;
+      continue;
+    }
+    if (c === '/' && code[i + 1] === '*') {
+      const e = code.indexOf('*/', i + 2);
+      i = e < 0 ? n : e + 2;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < n && code[j] !== c && code[j] !== '\n') j += code[j] === '\\' ? 2 : 1;
+      emit(code.slice(i + 1, j));
+      i = j + 1;
+      prev = 'a';
+      continue;
+    }
+    if (c === '`') {
+      i++;
+      readTemplate();
+      continue;
+    }
+    if (c === '/' && (prev === '' || BODY_REGEX_PREV.includes(prev) || /(?:return|typeof|case|in|of)$/.test(code.slice(Math.max(0, i - 8), i).trimEnd()))) {
+      let j = i + 1,
+        cls = false;
+      while (j < n && code[j] !== '\n') {
+        const d = code[j];
+        if (d === '\\') {
+          j += 2;
+          continue;
+        }
+        if (d === '[') cls = true;else if (d === ']') cls = false;else if (d === '/' && !cls) break;
+        j++;
+      }
+      i = j + 1;
+      while (i < n && /[a-z]/.test(code[i])) i++;
+      prev = 'a';
+      continue;
+    }
+    if (c === '{' && tpl.length) {
+      tpl[tpl.length - 1]++;
+    }
+    if (c === '}' && tpl.length) {
+      if (tpl[tpl.length - 1] === 0) {
+        tpl.pop();
+        i++;
+        readTemplate();
+        continue;
+      }
+      tpl[tpl.length - 1]--;
+    }
+    if (c === '(') {
+      let h = false,
+        tag = '';
+      if (code.slice(Math.max(0, i - 13), i) === 'createElement') {
+        const m = /^\s*(?:"([\w-]+)"|([A-Za-z_$][\w$.]*))/.exec(code.slice(i + 1, i + 80));
+        tag = m ? m[1] || m[2] : '';
+        h = hiders.has(tag);
+        /* <details open> と書いて最初から開いているものは隠さない */
+        if (tag === 'details' && /^\s*"details"\s*,\s*\{[^{}]*\bopen:\s*true\b/.test(code.slice(i + 1, i + 300))) h = false;
+        /* 正誤判定表は、行の1列目（命題）だけを見せ、2列目から（判定・理由）は押すまで出さない */
+        const up = parens[parens.length - 1];
+        if (tag === 'td' && up && up.tag === 'tr' && up.seigo && ++up.tds > 1) h = true;
+      }
+      const seigo = tag === 'SeigoTable' || parens.length > 0 && parens[parens.length - 1].seigo;
+      parens.push({
+        h,
+        tag,
+        seigo,
+        tds: 0
+      });
+      if (h) hidden++;
+    } else if (c === ')') {
+      const e = parens.pop();
+      if (e && e.h) hidden--;
+    }
+    prev = c;
+    i++;
+  }
+  return out;
+}
+
+/* トップレベルの定義ごとに切り分ける。定義でない文（Object.assign(window, …) など）でも区切る。
+   区切らないと、最後の定義が後ろの文まで抱え込み、そこに並ぶ全部の部品へ届いてしまう */
+function bodyDefs(code) {
+  const defs = Object.create(null);
+  const re = /^(?:(?:const|let|var|function) ([A-Za-z_$][\w$]*)|[A-Za-z_$])/gm;
+  const pos = [];
+  let m;
+  while (m = re.exec(code)) pos.push([m.index, m[1]]);
+  pos.forEach(([s, nm], k) => {
+    if (nm) defs[nm] = code.slice(s, k + 1 < pos.length ? pos[k + 1][0] : code.length);
+  });
+  return defs;
+}
+
+/* 定義の中の createElement("details", …) の括弧の中に children があるか（受け取った中身を閉じて見せる部品か） */
+function bodyWrapsChildren(def) {
+  const re = /createElement\(\s*"details"/g;
+  let m;
+  while (m = re.exec(def)) {
+    let depth = 0,
+      j = m.index + 13;
+    for (; j < def.length; j++) {
+      const c = def[j];
+      if (c === '"' || c === "'" || c === '`') {
+        j++;
+        while (j < def.length && def[j] !== c) j += def[j] === '\\' ? 2 : 1;
+        continue;
+      }
+      if (c === '(') depth++;else if (c === ')' && --depth === 0) break;
+    }
+    if (/\bchildren\b/.test(def.slice(m.index, j))) return true;
+  }
+  return false;
+}
+function buildBodyIndex(code, pageComp, data) {
+  const defs = bodyDefs(code);
+  /* 中身を閉じて見せる部品: 受け取った children を <details> の中に置く部品（Solution など）。その呼び出しの中は折りたたみ。
+     部品の定義の中の <details> は、字句解析が createElement("details" で見分ける（定義の残りは見える側）。
+     LayersFold は除く: 初めて開いたページでは開いて見せる全体像で、答えではない（壊す側監査 #2683 で、
+     初回に見えている文を「折りたたみの中」と出していた）。 */
+  const hiders = new Set(['details']);
+  Object.keys(defs).forEach(nm => {
+    if (nm !== 'LayersFold' && bodyWrapsChildren(defs[nm])) hiders.add(nm);
+  });
+  const refsOf = Object.create(null);
+  const refs = nm => refsOf[nm] || (refsOf[nm] = Array.from(new Set((defs[nm].match(/[A-Za-z_$][\w$]*/g) || []).filter(x => x !== nm && defs[x]))));
+  const reach = {};
+  Object.keys(pageComp).forEach(pid => {
+    const c = pageComp[pid];
+    if (pid === 'glossary' || !defs[c]) return;
+    const seen = new Set([c]);
+    const q = [c];
+    while (q.length) refs(q.shift()).forEach(r => {
+      if (!seen.has(r)) {
+        seen.add(r);
+        q.push(r);
+      }
+    });
+    reach[pid] = seen;
+  });
+  const count = Object.create(null);
+  Object.values(reach).forEach(s => s.forEach(nm => {
+    count[nm] = (count[nm] || 0) + 1;
+  }));
+  const kakomon = data.kakomon || [];
+  const ask = data.kakomonAsk || {};
+  const plain = s => String(s).replace(/\[\[|\]\]/g, '');
+  const idx = {};
+  Object.keys(reach).forEach(pid => {
+    const vis = [],
+      hid = [];
+    reach[pid].forEach(nm => {
+      if (nm !== pageComp[pid] && count[nm] !== 1) return;
+      bodyLiterals(defs[nm], hiders).forEach(([s, h]) => (h ? hid : vis).push(s));
+    });
+    kakomon.forEach(k => {
+      if (k.f !== pid) return;
+      vis.push(plain(k.t));
+      const a = ask[`${k.y}-${k.q}`];
+      if (a && a.ask) [].concat(a.ask).forEach(s => vis.push(plain(s)));
+    });
+    const text = vis.join(' '),
+      htext = hid.join(' ');
+    if (text || htext) idx[pid] = {
+      text,
+      lower: text.toLowerCase(),
+      hlower: htext.toLowerCase()
+    };
+  });
+  return idx;
+}
+let BODY_INDEX = null;
+function getBodyIndex(data) {
+  if (BODY_INDEX) return BODY_INDEX;
+  BODY_INDEX = {};
+  try {
+    const texts = Array.from(document.scripts).map(s => (s.textContent || '').replace(/^\s+/, ''));
+    const pick = name => texts.filter(t => t.startsWith(`/* built from ${name} `)).join('\n');
+    const code = pick('denryoku-pages-core.jsx') + '\n' + pick('denryoku-page-stubs.jsx');
+    const pageComp = {};
+    const route = /page === '([^']+)'\) return (?:\/\*#__PURE__\*\/)?React\.createElement\(([A-Za-z_$][\w$]*)/g;
+    let m;
+    const app = pick('denryoku-app.jsx');
+    while (m = route.exec(app)) pageComp[m[1]] = m[2];
+    BODY_INDEX = buildBodyIndex(code, pageComp, data);
+    if (!Object.keys(BODY_INDEX).length) console.error('[電力Wiki] 本文検索の索引が空（build の「built from」の印か、振り分けの形が変わった）');
+  } catch (e) {
+    console.error('[電力Wiki] 本文検索の索引を作れなかった', e);
+  }
+  return BODY_INDEX;
+}
+const escapeHtml = s => s.replace(/[&<>"']/g, c => ({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;'
+})[c]);
+function searchIndex(idx, q, data) {
   if (!q || !q.trim()) return [];
   const lower = q.toLowerCase();
-  return idx.filter(i => i.terms.toLowerCase().includes(lower)).slice(0, 12).map(i => {
-    const re = new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'i');
+  const re = new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'i');
+  const head = idx.filter(i => i.terms.toLowerCase().includes(lower)).slice(0, 12).map(i => {
     return {
       ...i,
       titleHtml: i.title.replace(re, '<mark>$1</mark>')
     };
   });
+  /* 英数字1文字（a・( など）は本文のほぼ全ページに当たるので、本文は引かない */
+  if (!data || q.trim().length < 2 && !BODY_CJK.test(q)) return head;
+  /* 本文: ページ名で既に出したページは除く。コード上で当たった回数の多い順、同数は目次の順。
+     回数は並べ替えにだけ使い、画面には出さない（繰り返し描く部品や共有の部品があり、画面の回数と一致しない） */
+  const shown = new Set(head.filter(i => i.kind === "ページ").map(i => i.id));
+  const body = getBodyIndex(data);
+  const order = ['home', ...data.chapters.flatMap(c => c.pages.map(p => p.id))];
+  const titleOf = Object.fromEntries(data.chapters.flatMap(c => c.pages.map(p => [p.id, `${p.num} ${p.title}`])));
+  titleOf.home = 'ホーム';
+  const hits = [];
+  order.forEach((pid, rank) => {
+    const b = body[pid];
+    if (!b || shown.has(pid)) return;
+    const countIn = txt => {
+      let k = 0,
+        at = txt.indexOf(lower);
+      while (at >= 0) {
+        k++;
+        at = txt.indexOf(lower, at + lower.length);
+      }
+      return k;
+    };
+    const n = countIn(b.lower) + countIn(b.hlower);
+    if (!n) return;
+    hits.push({
+      pid,
+      rank,
+      n,
+      first: b.lower.indexOf(lower)
+    });
+  });
+  hits.sort((a, b) => b.n - a.n || a.rank - b.rank);
+  return head.concat(hits.slice(0, BODY_MAX).map(h => {
+    const t = body[h.pid].text;
+    if (h.first < 0) {
+      /* 折りたたみ（解き方と答え・判定など）の中だけに当たった。中身は見せず、場所だけ伝える */
+      return {
+        kind: "本文",
+        title: titleOf[h.pid] || h.pid,
+        id: h.pid,
+        titleHtml: escapeHtml(titleOf[h.pid] || h.pid),
+        context: '',
+        contextHtml: '折りたたみの中にある（ページで開くと読める）'
+      };
+    }
+    const s = Math.max(0, h.first - 20),
+      e = Math.min(t.length, h.first + lower.length + 30);
+    const snip = (s > 0 ? '…' : '') + t.slice(s, h.first) + '\u0000' + t.slice(h.first, h.first + lower.length) + '\u0001' + t.slice(h.first + lower.length, e) + (e < t.length ? '…' : '');
+    return {
+      kind: "本文",
+      title: titleOf[h.pid] || h.pid,
+      id: h.pid,
+      titleHtml: escapeHtml(titleOf[h.pid] || h.pid),
+      context: '',
+      contextHtml: escapeHtml(snip).replace('\u0000', '<mark>').replace('\u0001', '</mark>')
+    };
+  }));
 }
 
 /* ---------- App ---------- */
@@ -36013,7 +36368,7 @@ const App = () => {
     };
   });
   const searchIdx = useMemo(() => buildSearchIndex(data), [data]);
-  const searchResults = useMemo(() => searchIndex(searchIdx, searchQuery), [searchIdx, searchQuery]);
+  const searchResults = useMemo(() => searchIndex(searchIdx, searchQuery, data), [searchIdx, searchQuery, data]);
 
   // Apply tweaks to root
   useEffect(() => {
@@ -36210,6 +36565,7 @@ const App = () => {
     searchQuery: searchQuery,
     onSearchChange: setSearchQuery,
     searchResults: searchResults,
+    onSearchFocus: () => setTimeout(() => getBodyIndex(data), 0),
     onSearchSelect: r => {
       if (r.anchor) {
         navigate(r.id, r.anchor);
