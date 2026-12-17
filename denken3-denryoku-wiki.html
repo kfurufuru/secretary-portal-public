@@ -1370,6 +1370,548 @@ table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--b
   <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z" crossorigin="anonymous"></script>
   <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1" crossorigin="anonymous"></script>
   <script>
+/* built from wiki-body-search.js — 直接編集しない。正(SoT)は wiki-body-search.js。編集後に build-denryoku-wiki.py を実行する */
+/* wiki-body-search.js — 理論・機械・電力Wiki の検索で、本文にしか無い語も引く（共通部品）
+   ------------------------------------------------------------------------------------------
+   各科目の検索はページ名と用語集しか引かず、本文にしか無い語（力率角・相差角など）は「該当なし」になっていた。
+   本文の文言は、ページの部品の JS として既に HTML に載っている。そこで、読み込み済みの <script>
+   （build-*-wiki.py の「built from …」の印がある塊）から、日本語を含む文字列を拾ってページごとに束ねる。
+   別に本文の写しを埋めると転送量が増える（電力で試算 +755KB・gzip +247KB）ので埋めない。
+   電力で先に入れ（#2683）、効果を測ってから理論・機械へ広げるときにこのファイルへ移した。
+   - ページと部品の対応は、各科目の renderPage の振り分け（ページ id ごとに部品を返す行）を、変換後の JS から読む。
+     振り分けを正(SoT)にするので、ページを足しても索引の側を直す必要は無い。
+   - 部品の文言は、そのページだけから届く部品に限って入れる。2ページ以上から届く共有の部品（ConclusionBox など）は、
+     見出しの決まり文句がどのページにも当たって結果を埋めるので入れない。
+   - <details>（とそれを描く部品 Solution など）の中と、正誤判定表（SeigoTable）の判定・理由の列は、
+     「折りたたみの中」として別に持つ。当たっても抜粋は出さない。
+     解き方と答えを先に見せない（wiki-philosophy 柱4「問題=open／解答=closed」）。
+   - 押すまで中身を出さない部品（穴埋めの空欄など。cfg.hiders）の中と、押すまで出ない答え・理由を持つデータの項目
+     （ひっかけ表の正しくは・理由など。cfg.hideKeys の名前の値）も、折りたたみの側に入れる。
+   - 数式のソース（\frac・\text{…} などを含む文字列）は入れない。画面には数式として出るので、英字の検索が命令名に当たる。
+   字句の分け方は、vendor の Babel 7.29 の構文木と、日本語を含む文字列が一致することを科目ごとに確かめた（PR 本文）。
+   初回の検索（入力欄に入ったとき）に1回だけ作る。作れなかったら console.error で知らせ、
+   ページ名・用語の検索はそのまま動く。
+
+   使い方（各科目の *-app.jsx）:
+     const BODY_SEARCH = WikiBodySearch.make({ label, pageSources: [...], appSource, ... });
+     入力欄の onFocus で BODY_SEARCH.warm(data)、検索で BODY_SEARCH.search(head, q, data)。 */
+/* 語の位置へ飛ぶ処理（下の jump）がタブを押したあと、そのページの「前回のタブ」の記録（denken_tab::<id>）を
+   押す前の値に戻す。学習の記録ではない（開いているタブの記録を、学習者が選んだ値に戻すだけ）。
+   saved: { キー: 押す前の値 | null（無かった） } */
+function WikiBodyJumpTabRestore(saved) {
+  if (!saved) return;
+  try { Object.keys(saved).forEach(k => { if (saved[k] === null) localStorage.removeItem(k); else localStorage.setItem(k, saved[k]); }); } catch (e) { /* noop */ }
+}
+
+(function () {
+  const BODY_CJK = /[぀-ヿ㐀-鿿！-～]/;
+  const BODY_TEX = /\\(?:[A-Za-z]{2,}|[{}\\,;!])/;
+  const BODY_REGEX_PREV = '(,=:[!&|?{};+-*%<>~^';
+  /* 押した後にだけ描く条件の名前（答え合わせ・解説を出す state）。! の付いたもの（答える前に出す側）は含めない */
+  const KEY_TAIL = /(?:^|[\s,{])([A-Za-z_$][\w$]*)\s*:(?!:)[^,;:]*$/;
+  const GATE = /(?:^|[^!\w$.])(?:revealed|reveal|done|answered|judged|submitted|graded|checked|isCorrect|showAnswer|showAns|showExplanation|showWhy|flipped)\s*&&\s*(?:React\.createElement)?\s*$/;
+
+  /* JS の文字列エスケープを戻す。改行・タブは空白にする */
+  function unescape(s) {
+    return s.replace(/\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|\r\n|[\s\S])/g, (m, e) => {
+      if (e[0] === 'u' && e.length > 1) return String.fromCodePoint(parseInt(e[1] === '{' ? e.slice(2, -1) : e.slice(1), 16));
+      if (e[0] === 'x' && e.length === 3) return String.fromCharCode(parseInt(e.slice(1), 16));
+      if ('nrtbfv'.includes(e)) return ' ';
+      if (e === '0') return '';
+      if (e === '\n' || e === '\r\n' || e === '\r') return '';
+      return e;
+    });
+  }
+
+  /* 変換後の JS を字句に分け、日本語を含む文字列を [文字列, 折りたたみの中か] で返す。
+     hiders: 中身を最初は閉じて見せる部品の名前（"details" と、それを描く部品）。その呼び出しの括弧の中は折りたたみとみなす。
+     hideKey: 値を折りたたみの側に入れるデータの項目名（答え・理由）を見分ける正規表現。null なら使わない。
+     コメント・正規表現リテラルは読み飛ばす。テンプレート文字列は ${…} の入れ子を追う。 */
+  function literals(code, hiders, hideKey, seigoTag, hprops) {
+    const out = [];
+    const uses = [];        /* この中で呼ぶ部品と、その呼び出しが閉じた側か: [名前, 閉じた側か] */
+    out.uses = uses;
+    const n = code.length;
+    const parens = [];      /* 開いている ( の印。h: 折りたたみの部品の呼び出し・tag: createElement の第1引数・seigo: 正誤判定表の中 */
+    const braces = [];      /* 開いている { の印（h: 答えの項目の値として開いた { か） */
+    const tpl = [];         /* テンプレートの ${ の中で開いている { の数 */
+    let hidden = 0;
+    let prev = '';          /* 直前の意味のある文字（/ を正規表現か割り算か見分ける） */
+    let i = 0;
+    let keyHide = false;    /* 「答えの項目名:」の値の中にいる（値を折りたたみ側に入れる） */
+    let keyDepth = -1;      /* その項目名があった括弧の深さ。この深さで , か ; が来るか、括弧が閉じて浅くなったら値が終わる */
+    let bracket = 0;        /* 開いている [ の数 */
+    let gate = false;       /* 直前が「revealed &&」など、押した後にだけ描く条件だった（次の createElement を折りたたみ側に入れる） */
+    const depthNow = () => parens.length + braces.length + bracket;
+    const emit = (raw, h) => {
+      /* 文字列に書いた <sub>・<strong> などのタグ（ページでは renderSubSup などで描く）は抜粋に出さず、検索でも語を切らない */
+      const s = unescape(raw).replace(/<\/?(?:sub|sup|br|strong|b|i|em|span|small|u|mark|code)\b[^<>]*>/gi, '').replace(/\s+/g, ' ').trim();
+      if (s && BODY_CJK.test(s) && !BODY_TEX.test(s)) out.push([s, hidden > 0 || h]);
+    };
+    const readTemplate = (h) => {   /* i は ` か } の次。テンプレートの文字部分を読み、` で閉じるか ${ で式へ入る */
+      const start = i;
+      while (i < n) {
+        const c = code[i];
+        if (c === '\\') { i += 2; continue; }
+        if (c === '`') { emit(code.slice(start, i), h); i++; prev = 'a'; return; }
+        if (c === '$' && code[i + 1] === '{') { emit(code.slice(start, i), h); i += 2; tpl.push({ n: 0, h }); prev = '{'; return; }
+        i++;
+      }
+    };
+    const SPECIAL = /["'`\/(){}\[\]]/g;
+    while (i < n) {
+      SPECIAL.lastIndex = i;
+      const sm = SPECIAL.exec(code);
+      if (!sm) break;
+      if (sm.index > i) {
+        const seg = code.slice(i, sm.index);
+        let k = sm.index - 1;
+        while (k >= i && (code[k] === ' ' || code[k] === '\n' || code[k] === '\t' || code[k] === '\r')) k--;
+        if (k >= i) prev = code[k];
+        /* 「答えの項目名:」の直後か（hideKey）、閉じた側に出す引数へ渡す値か（hprops）。値の途中の , で項目が終わる */
+        /* 「項目名:」のあとに、値の始め（条件式の ? ・関数名など）が続いていてもよい。, か ; が来たら別の項目 */
+        const km = KEY_TAIL.exec(seg);
+        const top = parens[parens.length - 1];
+        const d0 = depthNow();
+        /* 値の終わり: 項目名と同じ深さの , か ; */
+        if (keyHide && d0 === keyDepth && /[,;]/.test(seg.replace(KEY_TAIL, ''))) keyHide = false;
+        /* 押した後にだけ描く条件（revealed && … など）。! の付いた条件（答える前）は対象外 */
+        if (GATE.test(seg)) gate = true;
+        else if (!/^\s*(?:React\.createElement)?\s*$/.test(seg)) gate = false;
+        /* 折りたたみの部品は、3つ目の引数（children）から閉じた側。1つ目（部品名）と2つ目（props）は見える側のまま
+           （<details> の <summary> や Fold の label は閉じていても見える） */
+        if (top && top.hh && !top.on && braces.length === top.bd && bracket === top.bk && tpl.length === top.tl) {
+          const commas = (seg.match(/,/g) || []).length;
+          if (commas) { top.arg += commas; if (top.arg >= 2) { top.on = true; hidden++; } }
+        }
+        if (!keyHide && km && ((hideKey && hideKey.test(km[1] + ':')) || (top && top.hp && braces.length === top.bd + 1 && top.hp.has(km[1])))) { keyHide = true; keyDepth = d0; }
+        i = sm.index;
+      }
+      const c = code[i];
+      if (c === '/' && code[i + 1] === '/') { const e = code.indexOf('\n', i); i = e < 0 ? n : e; continue; }
+      if (c === '/' && code[i + 1] === '*') { const e = code.indexOf('*/', i + 2); i = e < 0 ? n : e + 2; continue; }
+      const hv = keyHide;
+      if (c === '"' || c === "'") {
+        let j = i + 1;
+        while (j < n && code[j] !== c && code[j] !== '\n') j += code[j] === '\\' ? 2 : 1;
+        const raw = code.slice(i + 1, j);
+        emit(raw, hv); i = j + 1; prev = 'a';
+        /* 引用符付きの項目名（"why": …） */
+        if (!keyHide && hideKey && /^\s*:/.test(code.slice(i, i + 4)) && hideKey.test(' ' + raw + ':')) { keyHide = true; keyDepth = depthNow(); }
+        continue;
+      }
+      if (c === '`') { i++; readTemplate(hv); continue; }
+      if (c === '/' && (prev === '' || BODY_REGEX_PREV.includes(prev) || /(?:^|[^\w$])(?:return|typeof|case|in|of)$/.test(code.slice(Math.max(0, i - 9), i).trimEnd()))) {
+        let j = i + 1, cls = false;
+        while (j < n && code[j] !== '\n') {
+          const d = code[j];
+          if (d === '\\') { j += 2; continue; }
+          if (d === '[') cls = true; else if (d === ']') cls = false; else if (d === '/' && !cls) break;
+          j++;
+        }
+        i = j + 1; while (i < n && /[a-z]/.test(code[i])) i++;
+        prev = 'a'; continue;
+      }
+      if (c === '{' && tpl.length) { tpl[tpl.length - 1].n++; }
+      if (c === '}' && tpl.length) {
+        /* ${…} を閉じてテンプレートの文字部分へ戻る。折りたたみ側かは、テンプレートに入ったときの値を引き継ぐ */
+        if (tpl[tpl.length - 1].n === 0) { const t = tpl.pop(); i++; readTemplate(t.h || keyHide); continue; }
+        tpl[tpl.length - 1].n--;
+      }
+      if (c === '[') bracket++;
+      else if (c === ']') { bracket--; }
+      else if (c === '{') braces.push(1);
+      else if (c === '}') braces.pop();
+      else if (c === '(') {
+        let h = false, hh = false, unh = false, tag = '', hp = null;
+        const up = parens[parens.length - 1];
+        if (code.slice(Math.max(0, i - 13), i) === 'createElement') {
+          const m = /^\s*(?:"([\w-]+)"|([A-Za-z_$][\w$.]*))/.exec(code.slice(i + 1, i + 80));
+          tag = m ? (m[1] || m[2]) : '';
+          hh = hiders.has(tag);
+          if (gate) { h = true; gate = false; }
+          if (hprops && hprops[tag]) hp = hprops[tag];
+          if (m && m[2]) uses.push([m[2], hidden > 0 || keyHide || h]);
+          /* <details open> と書いて最初から開いているものは隠さない */
+          if (tag === 'details' && /^\s*"details"\s*,\s*\{[^{}]*\bopen:\s*true\b/.test(code.slice(i + 1, i + 300))) hh = false;
+          /* 閉じた <details> の <summary> は見える */
+          if (tag === 'summary' && up && up.tag === 'details' && up.on) unh = true;
+          /* 正誤判定表は、行の1列目（命題）だけを見せ、2列目から（判定・理由）は押すまで出さない */
+          if (tag === 'td' && up && up.tag === 'tr' && up.seigo && ++up.tds > 1) h = true;
+        }
+        const seigo = (seigoTag && tag === seigoTag) || (parens.length > 0 && parens[parens.length - 1].seigo);
+        parens.push({ h, hh, on: false, arg: 0, unh, tag, seigo, tds: 0, hp, bd: braces.length, bk: bracket, tl: tpl.length });
+        if (h) hidden++;
+        if (unh) hidden--;
+      } else if (c === ')') {
+        const e = parens.pop();
+        if (e) { if (e.h) hidden--; if (e.on) hidden--; if (e.unh) hidden++; }
+      }
+      if ((c === ']' || c === '}' || c === ')') && keyHide && depthNow() < keyDepth) keyHide = false;
+      prev = c;
+      i++;
+    }
+    return out;
+  }
+
+  /* トップレベルの定義ごとに切り分ける。定義でない文（Object.assign(window, …) など）でも区切る。
+     区切らないと、最後の定義が後ろの文まで抱え込み、そこに並ぶ全部の部品へ届いてしまう */
+  function defsOf(code) {
+    const defs = Object.create(null);
+    const re = /^(?:(?:const|let|var|function) ([A-Za-z_$][\w$]*)|[A-Za-z_$])/gm;
+    const pos = [];
+    let m;
+    while ((m = re.exec(code))) pos.push([m.index, m[1]]);
+    pos.forEach(([s, nm], k) => { if (nm && !defs[nm]) defs[nm] = code.slice(s, k + 1 < pos.length ? pos[k + 1][0] : code.length); });
+    return defs;
+  }
+
+  /* 部品の定義の最初の引数の名前（({ a, b = 1, ...rest }) なら a・b）。引数が props 1つなら null */
+  function paramsOf(def) {
+    const m = /^(?:const|let|var)\s+[\w$]+\s*=\s*(?:function\s*[\w$]*\s*)?\(\s*\{|^function\s+[\w$]+\s*\(\s*\{/.exec(def);
+    if (!m) return null;
+    let depth = 1, j = m.index + m[0].length;
+    const start = j;
+    for (; j < def.length && depth; j++) { const c = def[j]; if (c === '{' || c === '(' || c === '[') depth++; else if (c === '}' || c === ')' || c === ']') depth--; }
+    const names = new Set();
+    let d = 0, piece = '';
+    for (const c of def.slice(start, j - 1) + ',') {
+      if (c === '{' || c === '(' || c === '[') d++; else if (c === '}' || c === ')' || c === ']') d--;
+      if (c === ',' && d === 0) { const k = /^\s*(?:\.\.\.)?([A-Za-z_$][\w$]*)/.exec(piece); if (k) names.add(k[1]); piece = ''; } else piece += c;
+    }
+    return names;
+  }
+
+  /* 定義の中の、最初は閉じている createElement("details", …) の括弧の中で使う引数の名前。
+     children があれば、受け取った中身を閉じて見せる部品（Solution など）。ほかの名前は、その部品へ渡す値が閉じた側に出る
+     （ExamAnswer の correct・explanations など。壊す側監査で、理論の正答が抜粋に出ていた） */
+  function detailsProps(def) {
+    const params = paramsOf(def);
+    const used = new Set();
+    const re = /createElement\(\s*"details"/g;
+    let m;
+    while ((m = re.exec(def))) {
+      let depth = 0, j = m.index + 13;
+      for (; j < def.length; j++) {
+        const c = def[j];
+        if (c === '"' || c === "'" || c === '`') { j++; while (j < def.length && def[j] !== c) j += def[j] === '\\' ? 2 : 1; continue; }
+        if (c === '(') depth++;
+        else if (c === ')' && --depth === 0) break;
+      }
+      let inner = def.slice(m.index, j);
+      if (/^createElement\(\s*"details"\s*,\s*\{[^{}]*\bopen:\s*true\b/.test(inner)) continue;
+      /* <summary> の中は閉じていても見えるので、そこで使う引数（Fold の label など）は数えない */
+      for (let k = inner.search(/createElement\(\s*"summary"/); k >= 0; k = inner.search(/createElement\(\s*"summary"/)) {
+        let d = 0, e = k + 13;
+        for (; e < inner.length; e++) { const ch = inner[e]; if (ch === '(') d++; else if (ch === ')' && --d === 0) break; }
+        inner = inner.slice(0, k) + inner.slice(e + 1);
+      }
+      (inner.match(/[A-Za-z_$][\w$]*/g) || []).forEach(w => { if (w === 'children' || (params && params.has(w))) used.add(w); });
+      (inner.match(/\bprops\.([A-Za-z_$][\w$]*)/g) || []).forEach(w => used.add(w.slice(6)));
+    }
+    return used;
+  }
+
+  /* 振り分けの行: page === 'x') return …createElement(X  と  case 'x': return …createElement(X  の両方を読む */
+  const ROUTE = /(?:page === '([^']+)'\)|case '([^']+)':)\s*return (?:\/\*#__PURE__\*\/)?React\.createElement\(([A-Za-z_$][\w$]*)/g;
+  function routesOf(app) {
+    const pageComp = {};
+    let m;
+    ROUTE.lastIndex = 0;
+    while ((m = ROUTE.exec(app))) { const pid = m[1] || m[2]; if (!pageComp[pid]) pageComp[pid] = m[3]; }
+    return pageComp;
+  }
+
+  function build(code, pageComp, data, cfg) {
+    const defs = defsOf(code);
+    /* LayersFold（森・ミクロ・マクロの全体像）は、初めて開いたページでは開いて見せる。答えではないので隠さない（壊す側監査 #2683） */
+    const noHide = new Set(['LayersFold', ...(cfg.noHide || [])]);
+    const hiders = new Set(['details', ...(cfg.hiders || [])]);
+    const hprops = Object.create(null);
+    Object.keys(defs).forEach(nm => {
+      if (noHide.has(nm)) return;
+      const used = detailsProps(defs[nm]);
+      if (used.has('children')) hiders.add(nm);
+      used.delete('children');
+      if (used.size) hprops[nm] = used;
+    });
+    /* details を使わずに、押すまで描かない部品（useState と早期 return で隠す）は自動では見分けられない。科目の cfg.hideProps で名指しする */
+    Object.keys(cfg.hideProps || {}).forEach(nm => {
+      const s = hprops[nm] || (hprops[nm] = new Set());
+      cfg.hideProps[nm].forEach(k => s.add(k));
+    });
+    const hideKey = cfg.hideKeys && cfg.hideKeys.length ? new RegExp(`(?:^|[\\s,{])(?:${cfg.hideKeys.join('|')})\\s*:\\s*$`) : null;
+    const skip = new Set(cfg.skipPages || ['glossary']);
+    const refsOf = Object.create(null);
+    const refs = (nm) => refsOf[nm] || (refsOf[nm] = Array.from(new Set((defs[nm].match(/[A-Za-z_$][\w$]*/g) || []).filter(x => x !== nm && defs[x]))));
+    /* たどるのは、そのページの部品から届く定義。ほかのページの部品と、2ページ以上の部品を呼ぶ定義（App などの振り分け役）
+       の先へは進まない。識別子は文字列・コメントの中の語も拾うので、「App」と書いただけの部品から全ページへ届いてしまう（理論で実測） */
+    const routed = new Set(Object.values(pageComp));
+    const hubOf = Object.create(null);
+    const hub = (nm) => (nm in hubOf) ? hubOf[nm] : (hubOf[nm] = !routed.has(nm) && refs(nm).filter(r => routed.has(r)).length >= 2);
+    const reach = {};
+    Object.keys(pageComp).forEach(pid => {
+      const c = pageComp[pid];
+      if (skip.has(pid) || !defs[c]) return;
+      const seen = new Set([c]);
+      const q = [c];
+      while (q.length) refs(q.shift()).forEach(r => {
+        if (seen.has(r) || (routed.has(r) && r !== c) || hub(r)) return;
+        seen.add(r); q.push(r);
+      });
+      reach[pid] = seen;
+    });
+    const count = Object.create(null);
+    Object.values(reach).forEach(s => s.forEach(nm => { count[nm] = (count[nm] || 0) + 1; }));
+    const lit = Object.create(null);
+    const litOf = (nm) => lit[nm] || (lit[nm] = literals(defs[nm], hiders, hideKey, cfg.seigoTag || 'SeigoTable', hprops));
+    /* 閉じた側でしか呼ばれない部品（Fold の中だけに置く図・計算器など）は、部品の定義の文言も閉じた側に入れる。
+       呼ぶ側が閉じた側でしか呼ばれないなら、その先も同じ（機械で、閉じた details の中の図の説明が見える側に入っていた） */
+    const usedBy = Object.create(null);   /* 部品名 → [[呼ぶ定義, 閉じた側か], …] */
+    Object.keys(defs).forEach(nm => litOf(nm).uses.forEach(([t, h]) => { if (defs[t] && t !== nm) (usedBy[t] = usedBy[t] || []).push([nm, h]); }));
+    const hiddenOnly = Object.create(null);
+    for (let changed = true; changed;) {
+      changed = false;
+      Object.keys(usedBy).forEach(t => {
+        if (hiddenOnly[t] || routed.has(t)) return;
+        if (usedBy[t].every(([by, h]) => h || hiddenOnly[by])) { hiddenOnly[t] = true; changed = true; }
+      });
+    }
+    const fold = cfg.fold || (s => s);
+    const idx = {};
+    Object.keys(reach).forEach(pid => {
+      const vis = [], hid = [];
+      reach[pid].forEach(nm => {
+        if (nm !== pageComp[pid] && count[nm] !== 1) return;
+        litOf(nm).forEach(([s, h]) => (h || hiddenOnly[nm] ? hid : vis).push(s));
+      });
+      if (cfg.extra) cfg.extra(pid, data).forEach(s => vis.push(s));
+      /* fold で長さの変わる文字（全角英数など）を先に畳んでおく。抜粋は畳んだ後の文から切るので、位置がずれない */
+      const text = fold(vis.join(' ')), htext = fold(hid.join(' '));
+      if (text || htext) idx[pid] = { text, lower: text.toLowerCase(), hlower: htext.toLowerCase() };
+    });
+    return idx;
+  }
+
+
+  /* ---------- 語の位置へ飛ぶ ----------
+     本文の結果を押したら、ページを開いたあと、その語が最初に出る位置までスクロール し、数秒だけ目立たせる。
+     - 見える場所を先に探す。無ければ閉じた <details> の中を探し、その祖先の details だけを開く
+       （飛んだときだけ開く。ほかの解答・解説は閉じたまま＝初期状態の設計は変えない。柱4）。
+     - 機械は節を遅れてマウントする（LazySections）。探す前に 'wiki-mount-all' で全節をマウントさせる。
+     - 理論はタブ（公式・解説・学習）の中身を、開いているタブしか描かない。見つからなければ残りのタブを順に押して探す。
+     - 語は表示中の文字で探す。数式（KaTeX）の読み上げ用の写しは除く。SVG の <text> は、図の枠を目立たせる。
+     - 印は CSS Custom Highlight（::highlight）で付け、DOM は書き換えない（React の管理する木を壊さない）。
+       使えない端末では、語を含む要素に枠を付ける。 */
+  const JUMP_STYLE_ID = 'wiki-body-jump-style';
+  function jumpStyle() {
+    if (document.getElementById(JUMP_STYLE_ID)) return;
+    const st = document.createElement('style');
+    st.id = JUMP_STYLE_ID;
+    st.textContent = '::highlight(wiki-body-hit){background:var(--mark-bg,#fde68a);color:var(--mark-ink,inherit)}'
+      + '.wiki-body-flash{outline:3px solid var(--accent,#d97706);outline-offset:3px;border-radius:4px;transition:outline-color 1.2s}';
+    document.head.appendChild(st);
+  }
+  /* main の文字を、畳み方（fold・小文字化）をそろえ、空白を抜いた1本の列にする。各文字が元のどのノードの何文字目かを持つ。
+     空白を抜くのは、索引（字句を空白でつないだもの）と画面（改行・字下げを含む）で空白の入り方が違うため */
+  function textMap(root, fold) {
+    const nodes = [], parts = [], pos = [];
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: (t) => {
+        const e = t.parentElement;
+        if (!e || e.closest('script,style,.katex-mathml,annotation')) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    let t;
+    while ((t = w.nextNode())) {
+      const v = t.nodeValue;
+      for (let k = 0; k < v.length; k++) {
+        const f = fold(v[k]).toLowerCase().replace(/\s+/g, '');
+        for (let x = 0; x < f.length; x++) pos.push(nodes.length, k);
+        if (f) parts.push(f);
+      }
+      nodes.push(t);
+    }
+    return { text: parts.join(''), nodes, pos };
+  }
+  const closedDetails = (n) => { const out = []; for (let e = n.parentElement; e; e = e.parentElement) if (e.tagName === 'DETAILS' && !e.open) out.push(e); return out; };
+  const shown = (n) => { const e = n.parentElement; return !!(e && (e.offsetParent || e.getClientRects().length)); };
+  const squash = (s, fold) => fold(String(s || '')).toLowerCase().replace(/\s+/g, '');
+  /* 語の出る位置を全部拾い、点の高い順に1つ選ぶ。
+     点: 結果に出した前後の文字（ctx）と何文字そろうか（多いほど、押した結果の文の位置）→ 見えている文 → 図（SVG）→ 閉じた details の中。
+     どれでもない（タブの外・押すまで描かない部品の中など、開けない場所）は選ばない */
+  function findHit(root, needle, fold, ctx) {
+    const m = textMap(root, fold);
+    const before = ctx ? squash(ctx.before, fold) : '', after = ctx ? squash(ctx.after, fold) : '';
+    let best = null, bestScore = -1;
+    for (let at = m.text.indexOf(needle); at >= 0; at = m.text.indexOf(needle, at + 1)) {
+      const a = at * 2, b = (at + needle.length - 1) * 2;
+      const hit = { sn: m.nodes[m.pos[a]], so: m.pos[a + 1], en: m.nodes[m.pos[b]], eo: m.pos[b + 1] + 1 };
+      const cd = closedDetails(hit.sn);
+      const inSvg = !!(hit.sn.parentElement && hit.sn.parentElement.closest('svg'));
+      let place;
+      if (!cd.length && shown(hit.sn)) place = inSvg ? 2 : 3;
+      else if (cd.length) place = 1;
+      else continue;
+      let k = 0;
+      while (k < before.length && at - 1 - k >= 0 && m.text[at - 1 - k] === before[before.length - 1 - k]) k++;
+      let r = 0;
+      const e = at + needle.length;
+      while (r < after.length && e + r < m.text.length && m.text[e + r] === after[r]) r++;
+      const near = k + r >= 4 ? k + r : 0;      /* 3文字以下の一致は偶然とみなす */
+      const score = near * 10 + place;
+      if (score > bestScore) { best = hit; bestScore = score; }
+    }
+    return best;
+  }
+  function land(hit) {
+    closedDetails(hit.sn).forEach(d => { d.open = true; });
+    const range = document.createRange();
+    range.setStart(hit.sn, hit.so);
+    range.setEnd(hit.en, Math.min(hit.eo, hit.en.nodeValue.length));
+    const el = hit.sn.parentElement;
+    const box = (el.closest && el.closest('svg')) || el;
+    box.scrollIntoView({ block: 'center', behavior: 'auto' });
+    jumpStyle();
+    let hl = false;
+    try {
+      if (window.CSS && CSS.highlights && typeof Highlight !== 'undefined' && !el.closest('svg')) {
+        CSS.highlights.set('wiki-body-hit', new Highlight(range));
+        hl = true;
+      }
+    } catch (e) { hl = false; }
+    if (!hl) box.classList.add('wiki-body-flash');
+    setTimeout(() => {
+      try { if (CSS.highlights) CSS.highlights.delete('wiki-body-hit'); } catch (e) {}
+      box.classList.remove('wiki-body-flash');
+    }, 4000);
+    return true;
+  }
+  /* q: 検索語・fold: その科目の畳み方。ページの切り替えのあとに呼ぶ。見つからなければ何もしない（ページ先頭のまま） */
+  /* 今のページ id（ハッシュの先頭。理論・電力は #id:タブ、機械は #id/節） */
+  const pageOfHash = () => (location.hash || '').replace(/^#/, '').split(/[:/]/)[0] || 'home';
+  let jumpSeq = 0;
+  /* q: 検索語・fold: その科目の畳み方・ctx: 結果に出した前後の文字・pid: 飛んだ先のページ id。
+     ページを切り替えたあとに呼ぶ。見つからなければ何もしない（ページ先頭のまま） */
+  function jump(q, fold, ctx, pid) {
+    fold = fold || (s => s);
+    const needle = squash(String(q || '').trim(), fold);
+    if (!needle) return;
+    const seq = ++jumpSeq;                 /* 新しい検索で飛んだら、前の飛ぶ処理は止める */
+    const until = Date.now() + 8000;
+    let tabIdx = 0, startTab = null, startHash = '', saved = null, n = 0;
+    /* タブを押すと、そのページの「前回のタブ」の記録（denken_tab::<id>）が書き換わる。飛ぶ処理で押したタブは
+       学習者が選んだものではないので、終わったら記録を戻す（PageTabs の「既定タブは変えない」） */
+    const restoreTabs = () => { WikiBodyJumpTabRestore(saved); saved = null; };
+    const step = () => {
+      if (seq !== jumpSeq) { restoreTabs(); return; }
+      /* 学習者が別のページへ移ったら止める（移った先のタブを押さない） */
+      if (pid && pageOfHash() !== pid) { restoreTabs(); return; }
+      /* 機械の節は遅れてマウントする。探す前に全節を描かせ、場所取り（.lazy-ph）が消えてから探す。
+         描かせずに飛ぶと、飛んだ先で上の節がマウントされて語が下へ押し出された（同期機ページで 16,000px）。
+         ページの部品が受け取る前に送ると届かないので、毎回送る */
+      window.dispatchEvent(new CustomEvent('wiki-mount-all'));
+      const main = document.querySelector('main');
+      if (main && (!main.querySelector('.lazy-ph') || n > 8)) {
+        const hit = findHit(main, needle, fold, ctx);
+        if (hit) { land(hit); restoreTabs(); return; }
+        const tabs = Array.from(main.querySelectorAll('[role=tab]'));
+        if (startTab === null) {
+          startTab = tabs.findIndex(t => t.getAttribute('aria-selected') === 'true');
+          startHash = location.hash;
+          try {
+            saved = {};
+            for (let k = 0; k < localStorage.length; k++) { const key = localStorage.key(k); if (key && key.startsWith('denken_tab::')) saved[key] = localStorage.getItem(key); }
+            if (pid && !(('denken_tab::' + pid) in saved)) saved['denken_tab::' + pid] = null;
+          } catch (e) { saved = null; }
+        }
+        while (tabIdx < tabs.length && tabIdx === startTab) tabIdx++;
+        if (tabIdx < tabs.length) { tabs[tabIdx++].click(); }
+        else if (tabs.length && startTab >= 0 && tabIdx === tabs.length) {
+          /* どのタブにも無い（押すまで描かない答えの中など）。元のタブへ戻し、タブ切り替えが書き換えた URL と記録も戻す */
+          tabIdx++; tabs[startTab].click();
+          try { history.replaceState(null, '', startHash); } catch (e) { /* noop */ }
+          restoreTabs();
+          return;
+        }
+      }
+      n++;
+      if (Date.now() < until) setTimeout(step, 250); else restoreTabs();
+    };
+    setTimeout(step, 250);
+  }
+
+  const escapeHtml = (s) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /* cfg: label（console に出す科目名）・pageSources（ページ部品を持つ source の名前）・appSource（振り分けを持つ source）・
+          hiders（押すまで children を出さない部品）・noHide（children を details に入れるが最初は開いている部品）・hideKeys（答え・理由の項目名）・
+          hideProps（details を使わず押すまで描かない部品と、その引数名: { 部品名: [引数名, …] }）・
+          extra(pid, data)（そのページに足す文言）・fold（ページ名の検索と同じ畳み方。理論は NFKC。既定は無し）・max（本文の最大ページ数） */
+  function make(cfg) {
+    let cache = null;
+    const max = cfg.max || 8;
+    const fold = cfg.fold || (s => s);
+    function get(data) {
+      if (cache) return cache;
+      try {
+        const texts = Array.from(document.scripts).map(s => (s.textContent || '').replace(/^\s+/, ''));
+        const pick = (name) => texts.filter(t => t.startsWith(`/* built from ${name} `)).join('\n');
+        const parts = cfg.pageSources.map(pick);
+        /* 機械はページの部品がアプリより後に届く。まだ届いていなければ覚えずに空を返し、次の検索で作り直す */
+        if (parts.some(p => !p)) return {};
+        const pageComp = routesOf(pick(cfg.appSource));
+        cache = build(parts.join('\n'), pageComp, data, cfg);
+        if (!Object.keys(cache).length) console.error(`[${cfg.label}] 本文検索の索引が空（build の「built from」の印か、振り分けの形が変わった）`);
+      } catch (e) {
+        cache = {};
+        console.error(`[${cfg.label}] 本文検索の索引を作れなかった`, e);
+      }
+      return cache;
+    }
+    /* head: ページ名・用語などの従来の結果（件数と並びは変えない）。本文の結果はその後ろに足す */
+    function search(head, q, data) {
+      /* 英数字1文字（a・( など）は本文のほぼ全ページに当たるので、本文は引かない */
+      /* 判定は畳んだ後の語で行う（全角の「Ａ」は NFKC で「a」になる） */
+      const fq = q ? fold(q.trim()) : '';
+      if (!fq || !data || (fq.length < 2 && !/[぀-ヿ㐀-鿿]/.test(fq))) return head;
+      const lower = fold(q).toLowerCase();
+      /* 本文: ページ名で既に出したページは除く。JS の上で当たった回数の多い順、同数は目次の順。
+         回数は並べ替えにだけ使い、画面には出さない（繰り返し描く部品や共有の部品があり、画面の回数と一致しない） */
+      const shown = new Set(head.filter(i => i.kind === "ページ").map(i => i.id));
+      const body = get(data);
+      const order = ['home', ...data.chapters.flatMap(c => c.pages.map(p => p.id))];
+      const titleOf = Object.fromEntries(data.chapters.flatMap(c => c.pages.map(p => [p.id, `${p.num} ${p.title}`])));
+      titleOf.home = 'ホーム';
+      const countIn = (txt) => { let k = 0, at = txt.indexOf(lower); while (at >= 0) { k++; at = txt.indexOf(lower, at + lower.length); } return k; };
+      const hits = [];
+      order.forEach((pid, rank) => {
+        const b = body[pid];
+        if (!b || shown.has(pid)) return;
+        const n = countIn(b.lower) + countIn(b.hlower);
+        if (n) hits.push({ pid, rank, n, first: b.lower.indexOf(lower) });
+      });
+      hits.sort((a, b) => b.n - a.n || a.rank - b.rank);
+      return head.concat(hits.slice(0, max).map(h => {
+        const title = titleOf[h.pid] || h.pid;
+        const base = { kind: "本文", title, id: h.pid, titleHtml: escapeHtml(title), context: '', q };
+        /* 折りたたみ（解き方と答え・判定など）の中だけに当たった。中身は見せず、場所だけ伝える */
+        if (h.first < 0) return { ...base, contextHtml: '折りたたみの中にある（ページで開くと読める）' };
+        const t = body[h.pid].text;
+        const at = h.first, len = lower.length;
+        base.ctx = { before: t.slice(Math.max(0, at - 12), at), after: t.slice(at + len, at + len + 12) };
+        const s = Math.max(0, at - 20), e = Math.min(t.length, at + len + 30);
+        const snip = (s > 0 ? '…' : '') + t.slice(s, at) + '\u0000' + t.slice(at, at + len) + '\u0001' + t.slice(at + len, e) + (e < t.length ? '…' : '');
+        return { ...base, contextHtml: escapeHtml(snip).replace('\u0000', '<mark>').replace('\u0001', '</mark>') };
+      }));
+    }
+    return { get, search, warm: (data) => setTimeout(() => get(data), 0), jump: (r) => jump(r.q, cfg.fold, r.ctx, r.id) };
+  }
+
+  window.WikiBodySearch = { make, jump, _test: { findHit, textMap, literals, defsOf, detailsProps, paramsOf, routesOf, build, unescape } };
+})();
+</script>
+  <script>
 /* built from denryoku-data.js — 直接編集しない。正(SoT)は denryoku-data.js。編集後に build-denryoku-wiki.py を実行する */
 /* data.js */
 /* ============================================================
@@ -2151,7 +2693,7 @@ window.WIKI_DATA = {
     "tanraku-ocr:gyakusan": "2.1.2 短絡電流・OCR 3節 短絡電流から %Z を逆算", "tanraku-ocr:ohm": "2.1.2 短絡電流・OCR 4節 Ω で解く（短絡時の母線電圧）",
     "tanraku-ocr:ocr": "2.1.2 短絡電流・OCR 5節 OCR の動作時間",
     "keiki-hensei:intro": "2.3 計器用変成器 1節 VT と CT の役割", "keiki-hensei:setsubi": "2.3 計器用変成器 2節 つなぎ方と二次の禁則",
-    "keiki-hensei:shurui": "2.3 計器用変成器 3節 種類（ZCT・EVT）",
+    "keiki-hensei:shurui": "2.3 計器用変成器 3節 種類（ZCT・EVT・ZPD）",
     "kaihei-hogo:setsubi": "2.6 開閉装置 3節 機器の比較（DS・CB・LBS と消弧媒体）",
     "denki-zairyou:handouden": "5.1 電気材料 5節 ZnO 素子（避雷器）",
     "hogo-keiden:tokusei": "2.5 保護継電器 4節 動作特性（定限時・反限時）",
@@ -3879,7 +4421,7 @@ window.WIKI_DATA = {
     { term: "核分裂性物質", reading: "かくぶんれつせいぶっしつ", def: "中性子を吸収して核分裂し、連鎖反応を続けられる物質。U-235・Pu-239 など。中性子を吸収してこれに変わる U-238・Th-232 は親物質（R02 問4）。関連テーマ: 原子力発電" },
     { term: "親物質", reading: "おやぶっしつ", def: "中性子を吸収すると核分裂性物質に変わる物質。U-238 は Pu-239 に、Th-232 は U-233 に変わる（R02 問4）。関連テーマ: 原子力発電" },
     { term: "再循環流量", reading: "さいじゅんかんりゅうりょう", def: "沸騰水型原子炉（BWR）で、再循環ポンプが炉心に送る冷却材の流量。増やすと炉心の泡（ボイド）が減って減速がよく効き、出力が上がる。BWR は制御棒とこの流量で出力を調整する。関連テーマ: 原子力発電" },
-    { term: "天然ウラン", reading: "てんねんうらん", def: "濃縮していないウラン。核分裂しやすい U-235 を約0.7%しか含まない。軽水炉は軽水が中性子を吸うので、U-235 を2〜5%に濃縮した燃料が要る。減速材が中性子をほとんど吸わなければ、天然ウランのままでも臨界を保てる。重水（中性子の吸収が軽水の数百分の1）を使う CANDU 炉がその例。関連テーマ: 原子力発電" },
+    { term: "天然ウラン", reading: "てんねんうらん", def: "濃縮していないウラン。核分裂しやすい U-235 を約0.7%しか含まない。軽水炉は軽水が中性子を吸うので、U-235 を3〜5%程度に濃縮した燃料（低濃縮ウラン）が要る（R02 問4）。減速材が中性子をほとんど吸わなければ、天然ウランのままでも臨界を保てる。重水（中性子の吸収が軽水の数百分の1）を使う CANDU 炉がその例。関連テーマ: 原子力発電" },
     { term: "高速増殖炉", reading: "こうそくぞうしょくろ", def: "速い中性子（高速中性子）を使う原子炉。中性子を減速させないので減速材を使わず、冷却材には液体ナトリウムを使う。U-238 が中性子を吸収して Pu-239 に転換される反応は軽水炉でも起き、使用済み燃料に Pu が含まれるのはこのため。高速増殖炉は、U-238 が高速中性子を吸収して、消費した Pu-239 より多くの Pu-239 ができる（増殖）点が違う。R07下 問4 では「U-238 が速度の遅い熱中性子を吸収して核分裂を起こし」が誤り。高速増殖炉の説明としては「熱中性子」だけでなく「核分裂を起こし」も誤りで、U-238 が Pu-239 に変わる過程は中性子の捕獲であって、核分裂ではない。関連テーマ: 原子力発電" },
     { term: "太陽電池", reading: "たいようでんち", def: "pn接合半導体の光起電力効果で、光エネルギーを直接直流電力に変換する素子。可動部がなく保守が容易。関連テーマ: 新エネルギー" },
     { term: "太陽光発電", reading: "たいようこうはつでん", def: "太陽電池の直流出力をパワーコンディショナで交流に変換して利用する発電。出力は日射量に左右され、余剰は逆潮流で系統へ送る。関連テーマ: 新エネルギー" },
@@ -3987,7 +4529,7 @@ window.WIKI_DATA = {
     { term: "導電材料", reading: "どうでんざいりょう", def: "電流を通すための材料。電線では銅・アルミニウムなどを、導電率・比重・強さなどで比べて選ぶ。関連テーマ: 電気材料" },
     { term: "絶縁材料", reading: "ぜつえんざいりょう", def: "電気を通さず、電路を絶縁するための材料。耐えられる最高温度で耐熱クラスに分ける。関連テーマ: 電気材料" },
     { term: "絶縁耐力試験", reading: "ぜつえんたいりょくしけん", def: "電路や機器に規定の試験電圧を規定の時間加え、絶縁が壊れないことを確かめる試験。電技省令第5条の要求を満たす具体値として、試験電圧の倍率と時間（連続して10分間）を電技解釈第15条・第16条が定める。関連テーマ: 絶縁破壊・絶縁協調" },
-    { term: "位相変位", reading: "いそうへんい", def: "三相変圧器の一次と二次の、対応する電圧の位相の差（角変位）。Y-Y・Δ-Δ は 0°、標準結線（Yd1／Dy11）では、一次と二次の線間電圧どうしを比べて Y-Δ は二次が 30° 遅れ、Δ-Y は 30° 進む（符号は巻線の組み方で決まる）。角変位が異なる変圧器は並行運転できない。関連テーマ: 変圧器" },
+    { term: "位相変位", reading: "いそうへんい", def: "三相変圧器の一次と二次の、対応する電圧の位相の差（角変位）。Y-Y・Δ-Δ は 0°、標準結線（Yd1／Dy11）では、一次と二次の線間電圧どうしを比べて Y-Δ は二次が 30° 遅れ、Δ-Y は 30° 進む（符号は巻線の組み方で決まる）。結線記号は高圧側を大文字で先に書き、数字は低圧側の遅れ（30°単位）を表すので、Dy11 は高圧側が Δ の結線。発電所の昇圧用 Δ-Y（低圧側が Δ・高圧側が Y）のうち、二次（高圧側）が30°進むように組んだものは Yd1（中性点を出せば YNd1）になる。角変位が異なる変圧器は並行運転できない。関連テーマ: 変圧器" },
     { term: "進み電流", reading: "すすみでんりゅう", def: "電圧より位相が進んだ電流。静電容量（コンデンサ・ケーブル）に流れる電流が代表例で、長い送電線や地中ケーブルでは軽負荷のときに受電端の電圧を上げる（フェランチ効果）。関連テーマ: 電力系統・需給運用" },
     { term: "遮蔽線", reading: "しゃへいせん", def: "送電線による誘導障害を減らすために設け、接地する導線。誘導を遮蔽線の側に肩代わりさせるので、静電誘導・電磁誘導の両方に効き、1線地絡のときにも効く（ねん架が減らすのは平常時の配置の非対称の分だけ）。架空送電線路では、架空地線がこの役目を兼ねる（用語集「架空地線」）。関連テーマ: 架空送電線路" },
     { term: "対称配置", reading: "たいしょうはいち", def: "送電線の各相の導体を、通信線に対して幾何的に対称に配置すること。各相と通信線の静電容量（Ca＝Cb＝Cc）がそろい、平常時の静電誘導電圧を打ち消す。相互インダクタンスもそろうので平常時の電磁誘導の打ち消しにも働くが、地絡時の零相分は残る。関連テーマ: 架空送電線路" },
@@ -6208,12 +6750,22 @@ const LayersFold = ({
 };
 
 /* 正誤判定表。命題だけを見せ、判定と理由は行ごとに開く（先に自分で正か誤かを決める）。
-   中身は従来の表と同じく <thead> と <tbody><tr><td>命題</td><td>判定</td><td>理由</td></tr></tbody> で書く。 */
+   中身は従来の表と同じく <thead> と <tbody><tr><td>命題</td><td>判定</td><td>理由</td></tr></tbody> で書く。
+   ?mountall=1（検査スクリプト用の「全部描く」印。AI 可読ミラー gen_riron_mirror.py が付けて描く）のときは
+   最初から全行を開く。閉じた行の判定と理由は DOM に無く、headless の --dump-dom はボタンを押せないので、
+   開かないとミラーの判定・理由の列が空欄になる（2026-12 に20ページ177行で空欄だった）。 */
+const seigoMountAll = () => {
+  try {
+    return /[?&]mountall=1(&|$)/.test(window.location.search || '');
+  } catch (e) {
+    return false;
+  }
+};
 const SeigoTable = ({
   children
 }) => {
   const [opened, setOpened] = useState({});
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(seigoMountAll);
   let row = 0;
   const sections = React.Children.map(children, sec => {
     if (!React.isValidElement(sec) || sec.type !== 'tbody') return sec;
@@ -7823,7 +8375,24 @@ const HomePage = ({
       e.preventDefault();
       onNav("kakomon-wave");
     }
-  }, "K3 出題波予測"), " の6節の表に従う（P1 は配電・水力・火力・短絡の計算と、問14 の電気材料）。"), /*#__PURE__*/React.createElement("li", null, "電気材料・原子力・新エネは論説中心。直前期に知識を詰めて得点源にする。"))), /*#__PURE__*/React.createElement(Box, {
+  }, "K3 出題波予測"), " の6節の表に従う（P1 は配電・水力・火力・短絡の計算と、問14 の電気材料）。"), /*#__PURE__*/React.createElement("li", null, "電気材料・原子力・新エネは論説中心。直前期に知識を詰めて得点源にする。"), /*#__PURE__*/React.createElement("li", null, "試験の3日前からは ", /*#__PURE__*/React.createElement("a", {
+    href: "#",
+    onClick: e => {
+      e.preventDefault();
+      onNav("strategy-last3days");
+    }
+  }, "S1 試験直前3日チェックリスト"), " の順に見直す。")), /*#__PURE__*/React.createElement("p", {
+    style: {
+      margin: "6px 0 0",
+      fontSize: 13
+    }
+  }, "本文の囲みや見出しに付く絵文字（🏭 現場では など）の意味は ", /*#__PURE__*/React.createElement("a", {
+    href: "#",
+    onClick: e => {
+      e.preventDefault();
+      onNav("emoji-legend");
+    }
+  }, "R4 絵文字マーカー凡例"), " にある。")), /*#__PURE__*/React.createElement(Box, {
     kind: "warn",
     label: "陥りやすい罠"
   }, /*#__PURE__*/React.createElement("ul", null, /*#__PURE__*/React.createElement("li", null, "力率改善のコンデンサ容量で、改善前後の無効電力の差を取り違える"), /*#__PURE__*/React.createElement("li", null, "送電線の ", /*#__PURE__*/React.createElement(Eq, {
@@ -8287,10 +8856,10 @@ Object.assign(window, {
 /* built from denryoku-page-stubs.jsx — 直接編集しない。正(SoT)は denryoku-page-stubs.jsx。編集後に build-denryoku-wiki.py を実行する */
 /* page-stubs.jsx */
 /* ============================================================
-   電力Wiki — 単元ページ（移行シェル）
-   機械Wikiと同じテンプレへ移行中。全単元は現在「準備中スタブ」で、
-   本文はテーマ単位で順次移植する。移植時は renderPage() の switch に
-   case を追加して専用 component を割り当てる（UnitStubPage がフォールバック）。
+   電力Wiki — 単元ページ
+   単元ごとに専用 component（HenatsukiPage など）を持ち、denryoku-app.jsx の
+   renderPage() がページ id ごとに割り当てる。専用 component の無い id だけが
+   UnitStubPage（準備中スタブ）にフォールバックする。
    ============================================================ */
 
 const StubPage = ({
@@ -11628,7 +12197,13 @@ const HaidenPage = ({
     e.preventDefault();
     onNav("henatsuki");
   }
-}, "2.1 変圧器（基礎ハブ）"), " — 柱上変圧器の本体（変圧比・結線・損失）"))), /*#__PURE__*/React.createElement("h2", {
+}, "2.1 変圧器（基礎ハブ）"), " — 柱上変圧器の本体（変圧比・結線・損失）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("scale-ladder");
+  }
+}, "R5 規模感（桁のはしご）"), " — 配電の電圧・電流・容量の桁を確かめる"))), /*#__PURE__*/React.createElement("h2", {
   id: "self-check"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -11734,10 +12309,16 @@ const JikayouChirakuPage = ({
 }, "2."), "設備を歩く（地絡保護の骨格）"), /*#__PURE__*/React.createElement(Box, {
   kind: "tip",
   label: "高圧受電設備の主要機器"
-}, /*#__PURE__*/React.createElement("ul", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "PAS（区分開閉器）"), " — 電柱上の引込口に設置。GR 付 PAS／DGR 付 PAS とし、構内地絡時に自動で開放して系統への波及を防ぐ。PAS は遮断器ではないが、通常の6.6kV非接地系の地絡電流は", /*#__PURE__*/React.createElement(Term, null, "短絡電流"), "より十分小さく PAS の地絡遮断定格内のため", /*#__PURE__*/React.createElement("strong", null, "地絡時は検出後ただちに開放できる（G動作）"), "。開放できないのは", /*#__PURE__*/React.createElement("strong", null, "短絡電流"), "で、過電流を検出したら開放せずロック（蓄勢）し、", /*#__PURE__*/React.createElement("strong", null, "配電用変電所の遮断器が動作して高圧側が無電圧になってから開放する（SO動作）"), "。地絡と過電流が同時に発生した場合も SO動作が優先する。この2つを合わせて SOG 動作という。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "ZCT（零相変流器）"), " — 三相一括で鉄心を通し、零相電流 I₀（地絡電流相当）を検出。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "EVT／ZPD（接地形計器用変圧器・零相電圧検出器）"), " — 零相電圧 V₀ を検出。DGR の方向判定の基準位相を与える。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "VCB（真空遮断器）"), " — 受電用遮断器。継電器の指令で実際に電流を遮断する実行側。"))), /*#__PURE__*/React.createElement(Box, {
+}, /*#__PURE__*/React.createElement("ul", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "PAS（区分開閉器）"), " — 電柱上の引込口に設置。GR 付 PAS／DGR 付 PAS とし、構内地絡時に自動で開放して系統への波及を防ぐ。PAS は遮断器ではないが、通常の6.6kV非接地系の地絡電流は", /*#__PURE__*/React.createElement(Term, null, "短絡電流"), "より十分小さく PAS の地絡遮断定格内のため", /*#__PURE__*/React.createElement("strong", null, "地絡時は検出後ただちに開放できる（G動作）"), "。開放できないのは", /*#__PURE__*/React.createElement("strong", null, "短絡電流"), "で、過電流を検出したら開放せずロック（蓄勢）し、", /*#__PURE__*/React.createElement("strong", null, "配電用変電所の遮断器が動作して高圧側が無電圧になってから開放する（SO動作）"), "。地絡と過電流が同時に発生した場合も SO動作が優先する。この2つを合わせて SOG 動作という。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "ZCT（零相変流器）"), " — 三相一括で鉄心を通し、零相電流 I₀（地絡電流相当）を検出。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "ZPD（零相電圧検出器）"), " — 零相電圧 V₀ を検出し、DGR の方向判定の基準位相を与える。高圧需要家の受電用（PAS 付き DGR・キュービクル）ではコンデンサ形の ZPD を使うのが通常（零相電圧を採る機器は、配電用変電所側なら EVT＝接地形計器用変圧器）。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "VCB（真空遮断器）"), " — 受電用遮断器。継電器の指令で実際に電流を遮断する実行側。"))), /*#__PURE__*/React.createElement(Box, {
   kind: "warn",
   label: "GR と DGR の入力の違い（見分けの第一歩）"
-}, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "GR（地絡過電流継電器）＝ ZCT のみ"), "（I₀ の大きさだけ）。", /*#__PURE__*/React.createElement("strong", null, "DGR（地絡方向継電器）＝ ZCT ＋ 零相電圧センサ"), "（I₀ の大きさ ＋ V₀ との位相関係）。", /*#__PURE__*/React.createElement("strong", null, "零相電圧を採っているか否か"), "が GR と DGR の見分けの第一歩。その零相電圧センサは", /*#__PURE__*/React.createElement("strong", null, "設置場所で呼び名が変わる"), "——", /*#__PURE__*/React.createElement("strong", null, "配電用変電所側は EVT"), "（接地形計器用変圧器）、", /*#__PURE__*/React.createElement("strong", null, "高圧需要家のキュービクル・PAS 内蔵 DGR は ZPD"), "（零相電圧検出器・コンデンサ形）が通常。「需要家に EVT」と覚えると機器名の穴埋で外す。DGR は「① I₀ が整定値以上」「② V₀ が整定値以上」「③ V₀ に対する I₀ の位相が構内方向」の3条件を満たすときトリップする。")), /*#__PURE__*/React.createElement(Box, {
+}, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "GR（地絡過電流継電器）＝ ZCT のみ"), "（I₀ の大きさだけ）。", /*#__PURE__*/React.createElement("strong", null, "DGR（地絡方向継電器）＝ ZCT ＋ 零相電圧センサ"), "（I₀ の大きさ ＋ V₀ との位相関係）。", /*#__PURE__*/React.createElement("strong", null, "零相電圧を採っているか否か"), "が GR と DGR の見分けの第一歩。その零相電圧センサは", /*#__PURE__*/React.createElement("strong", null, "設置場所で呼び名が変わる"), "——", /*#__PURE__*/React.createElement("strong", null, "配電用変電所側は EVT"), "（接地形計器用変圧器）、", /*#__PURE__*/React.createElement("strong", null, "高圧需要家のキュービクル・PAS 内蔵 DGR は ZPD"), "（零相電圧検出器・コンデンサ形）が通常。「需要家に EVT」と覚えると機器名の穴埋で外す。DGR は「① I₀ が整定値以上」「② V₀ が整定値以上」「③ V₀ に対する I₀ の位相が構内方向」の3条件を満たすときトリップする。"), /*#__PURE__*/React.createElement("p", {
+  style: {
+    fontSize: 12,
+    color: "var(--ink-mute)",
+    margin: "6px 0 0"
+  }
+}, "出典: 保護継電器メーカーの DGR カタログ（高圧受電用の DGR は専用の ZCT と専用の零相電圧検出器 ZPD〔コンデンサー接地形〕と組み、構内高圧配電用の DGR は市販の EVT と組む、と書き分けている。2026-12-17照合）。JIS C 4609（高圧受電用地絡方向継電装置）の本文は未照合。")), /*#__PURE__*/React.createElement(Box, {
   kind: "example",
   label: "🏭 現場では：PAS は、付いていて、制御電源が生きているときだけ波及を止める"
 }, /*#__PURE__*/React.createElement("p", {
@@ -11771,7 +12352,7 @@ const JikayouChirakuPage = ({
   className: "table-wrap"
 }, /*#__PURE__*/React.createElement("table", {
   className: "data"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "項目"), /*#__PURE__*/React.createElement("th", null, "GR（地絡継電器）"), /*#__PURE__*/React.createElement("th", null, "DGR（地絡方向継電器・67G）"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "入力センサー")), /*#__PURE__*/React.createElement("td", null, "ZCT のみ"), /*#__PURE__*/React.createElement("td", null, "ZCT ＋ EVT／ZPD")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "判定要素")), /*#__PURE__*/React.createElement("td", null, "零相電流 I₀ の大きさだけ"), /*#__PURE__*/React.createElement("td", null, "I₀ の大きさ ＋ 位相（方向）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "構外地絡（系統側）")), /*#__PURE__*/React.createElement("td", null, "ケーブル充電電流で誤動作しうる"), /*#__PURE__*/React.createElement("td", null, "不動作（電流が構外方向と判定）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "構内地絡")), /*#__PURE__*/React.createElement("td", null, "動作"), /*#__PURE__*/React.createElement("td", null, "動作")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "もらい事故防止")), /*#__PURE__*/React.createElement("td", null, "×（できない）"), /*#__PURE__*/React.createElement("td", null, "○（方向判定で防ぐ）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "波及事故防止")), /*#__PURE__*/React.createElement("td", null, "○（構内地絡で動作し、受電側を切り離す）"), /*#__PURE__*/React.createElement("td", null, "○（同左）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "適用")), /*#__PURE__*/React.createElement("td", null, "構内ケーブルが短い小規模設備"), /*#__PURE__*/React.createElement("td", null, "ケーブルこう長が長い／対地静電容量が大きい設備")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "コスト")), /*#__PURE__*/React.createElement("td", null, "安い（EVT 不要）"), /*#__PURE__*/React.createElement("td", null, "高い（EVT／ZPD が必要）"))))), /*#__PURE__*/React.createElement(Box, {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "項目"), /*#__PURE__*/React.createElement("th", null, "GR（地絡継電器）"), /*#__PURE__*/React.createElement("th", null, "DGR（地絡方向継電器・67G）"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "入力センサー")), /*#__PURE__*/React.createElement("td", null, "ZCT のみ"), /*#__PURE__*/React.createElement("td", null, "ZCT ＋ 零相電圧センサ（需要家は ZPD。変電所側の DGR なら EVT）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "判定要素")), /*#__PURE__*/React.createElement("td", null, "零相電流 I₀ の大きさだけ"), /*#__PURE__*/React.createElement("td", null, "I₀ の大きさ ＋ 位相（方向）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "構外地絡（系統側）")), /*#__PURE__*/React.createElement("td", null, "ケーブル充電電流で誤動作しうる"), /*#__PURE__*/React.createElement("td", null, "不動作（電流が構外方向と判定）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "構内地絡")), /*#__PURE__*/React.createElement("td", null, "動作"), /*#__PURE__*/React.createElement("td", null, "動作")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "もらい事故防止")), /*#__PURE__*/React.createElement("td", null, "×（できない）"), /*#__PURE__*/React.createElement("td", null, "○（方向判定で防ぐ）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "波及事故防止")), /*#__PURE__*/React.createElement("td", null, "○（構内地絡で動作し、受電側を切り離す）"), /*#__PURE__*/React.createElement("td", null, "○（同左）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "適用")), /*#__PURE__*/React.createElement("td", null, "構内ケーブルが短い小規模設備"), /*#__PURE__*/React.createElement("td", null, "ケーブルこう長が長い／対地静電容量が大きい設備")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "コスト")), /*#__PURE__*/React.createElement("td", null, "安い（零相電圧センサ不要）"), /*#__PURE__*/React.createElement("td", null, "高い（ZPD が必要）"))))), /*#__PURE__*/React.createElement(Box, {
   kind: "warn",
   label: "出題の核心：なぜ DGR が必要か"
 }, /*#__PURE__*/React.createElement("p", null, "「構内の高圧ケーブルが長い（対地静電容量が大きい）ほど、構外地絡時に GR が誤動作しやすい」→ だから\xA0", /*#__PURE__*/React.createElement("strong", null, "方向判定する DGR"), "\xA0を用いる、という因果が穴埋・論説の頻出論点。")), /*#__PURE__*/React.createElement(SectionCheck, {
@@ -11812,7 +12393,7 @@ const JikayouChirakuPage = ({
   num: "03",
   name: "地絡電流の位相（零相電圧 V₀ に対する進み角）",
   eq: "\\theta = \\tan^{-1}\\!\\left(\\dfrac{I_{gc}}{I_{gr}}\\right)",
-  note: "抵抗分 I_gr が容量分 I_gc より十分大きいと位相 θ は小さく、DGR の方向判定が安定する。EVT 三次（開放Δ）に制限抵抗を入れて抵抗分を確保するのは、位相を安定させ DGR を確実に動作させるため。"
+  note: "抵抗分 I_gr が容量分 I_gc より十分大きいと位相 θ は小さく、DGR の方向判定が安定する。配電用変電所の EVT 三次（開放Δ）に制限抵抗を入れて抵抗分を確保するのは、位相を安定させ DGR を確実に動作させるため。"
 }), /*#__PURE__*/React.createElement(FormulaCard, {
   num: "04",
   name: "ケーブル1条あたりの対地静電容量（同軸近似）",
@@ -12158,7 +12739,7 @@ const JikayouChirakuPage = ({
 }, "7."), "解法パターン"), /*#__PURE__*/React.createElement(Box, {
   kind: "tip",
   label: "① GR と DGR を見分ける（零相電圧を採っているか）"
-}, /*#__PURE__*/React.createElement("p", null, "「零相電圧センサ（EVT／ZPD）があるか」「方向判定するか」「もらい事故を防げるか」の3点セットで判断する。EVT/ZPD なし・大きさのみ・もらい事故を防げない＝GR。EVT/ZPD あり・大きさ＋方向・もらい事故を防げる＝DGR。")), /*#__PURE__*/React.createElement(Box, {
+}, /*#__PURE__*/React.createElement("p", null, "「零相電圧センサ（需要家は ZPD、変電所側は EVT）があるか」「方向判定するか」「もらい事故を防げるか」の3点セットで判断する。零相電圧センサなし・大きさのみ・もらい事故を防げない＝GR。零相電圧センサあり・大きさ＋方向・もらい事故を防げる＝DGR。")), /*#__PURE__*/React.createElement(Box, {
   kind: "tip",
   label: "② もらい事故の因果を説明する（論説の模範筋道）"
 }, /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, "高圧ケーブルは対地静電容量が大きい"), /*#__PURE__*/React.createElement("li", null, "構外地絡時、零相電圧で充電電流が ZCT を流れる"), /*#__PURE__*/React.createElement("li", null, "GR は大きさだけ見て誤動作（もらい事故）"), /*#__PURE__*/React.createElement("li", null, "DGR は位相（方向）で構外地絡を除外できる"), /*#__PURE__*/React.createElement("li", null, "ゆえにケーブルこう長が長いほど DGR が必要"))), /*#__PURE__*/React.createElement(Box, {
@@ -12188,7 +12769,7 @@ const JikayouChirakuPage = ({
   className: "table-wrap"
 }, /*#__PURE__*/React.createElement("table", {
   className: "data"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "誤った記述"), /*#__PURE__*/React.createElement("th", null, "正しい記述"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "GR は構外地絡で誤動作せず、もらい事故を防げる"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "誤"), "：GR は大きさだけ。方向判定する DGR でないと防げない")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "DGR は ZCT の零相電流だけで方向を判定する"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "誤"), "：方向判定には EVT／ZPD の零相電圧 V₀ が基準として必要")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "構内の高圧ケーブルは架空電線より対地静電容量が小さいので地絡電流は小さい"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "誤"), "：ケーブルは導体–遮へい間が近く C が大きい → 地絡電流（容量分）は大きい")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "ケーブル遮へいの接地線は ZCT を通さずに最短で接地するのがよい"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "誤"), "：接地点が ZCT より負荷側の標準構成では、構外地絡時の充電電流を相殺するため ZCT に通し返してから接地する。通さないと もらい事故で誤動作する")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "GR 付 PAS は短絡電流も遮断できる遮断器である"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "誤"), "：PAS は負荷開閉器で短絡電流の遮断能力はない。短絡時は蓄勢ロックし無電圧確認後に開放（SO動作）。地絡電流（数A）は即時開放できる（G動作）"))))), /*#__PURE__*/React.createElement(SectionCheck, {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "誤った記述"), /*#__PURE__*/React.createElement("th", null, "正しい記述"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "GR は構外地絡で誤動作せず、もらい事故を防げる"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "誤"), "：GR は大きさだけ。方向判定する DGR でないと防げない")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "DGR は ZCT の零相電流だけで方向を判定する"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "誤"), "：方向判定には零相電圧 V₀（需要家は ZPD、変電所側は EVT で検出）が基準として必要")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "構内の高圧ケーブルは架空電線より対地静電容量が小さいので地絡電流は小さい"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "誤"), "：ケーブルは導体–遮へい間が近く C が大きい → 地絡電流（容量分）は大きい")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "ケーブル遮へいの接地線は ZCT を通さずに最短で接地するのがよい"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "誤"), "：接地点が ZCT より負荷側の標準構成では、構外地絡時の充電電流を相殺するため ZCT に通し返してから接地する。通さないと もらい事故で誤動作する")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "GR 付 PAS は短絡電流も遮断できる遮断器である"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "誤"), "：PAS は負荷開閉器で短絡電流の遮断能力はない。短絡時は蓄勢ロックし無電圧確認後に開放（SO動作）。地絡電流（数A）は即時開放できる（G動作）"))))), /*#__PURE__*/React.createElement(SectionCheck, {
   pageId: "jikayou-chiraku",
   sectionId: "trap"
 }), /*#__PURE__*/React.createElement("h2", {
@@ -12211,10 +12792,10 @@ const JikayouChirakuPage = ({
 }, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "年度"), /*#__PURE__*/React.createElement("th", null, "問"), /*#__PURE__*/React.createElement("th", null, "出題内容"), /*#__PURE__*/React.createElement("th", null, "形式"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R08上"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "配電線の一般的な保護"), /*#__PURE__*/React.createElement("td", null, "論説")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R08上"), /*#__PURE__*/React.createElement("td", null, "問9"), /*#__PURE__*/React.createElement("td", null, "非接地方式で1線地絡が発生した場合の現象"), /*#__PURE__*/React.createElement("td", null, "論説")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R07下"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "6.6kV非接地方式配電線及び高圧受電設備の保護"), /*#__PURE__*/React.createElement("td", null, "論説")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06下"), /*#__PURE__*/React.createElement("td", null, "問9"), /*#__PURE__*/React.createElement("td", null, "高低圧配電系統における保護"), /*#__PURE__*/React.createElement("td", null, "穴埋")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R03"), /*#__PURE__*/React.createElement("td", null, "問13"), /*#__PURE__*/React.createElement("td", null, "高低圧配電系統における保護"), /*#__PURE__*/React.createElement("td", null, "穴埋"))))), /*#__PURE__*/React.createElement("p", null, "自家用受電設備の地絡保護（GR／DGR・もらい事故）は、電力科目では", /*#__PURE__*/React.createElement("strong", null, "問7〜問9の配電保護枠"), "で問われ、法規の自家用電気工作物・保安管理とも重なる横断領域。R08上 で問7・問9 と2問続けて出ているのが直近の傾向。"), /*#__PURE__*/React.createElement(Box, {
   kind: "tip",
   label: "R08下期の予測"
-}, /*#__PURE__*/React.createElement("p", null, "R08上 で保護・地絡の論説が2問（問7 配電線の一般的な保護・問9 非接地方式の1線地絡。問9 は送電分類）出た直後なので R08下期 は反動で薄まる可能性もあるが、DGR の方向判定原理（ZCT＋零相電圧センサ EVT／ZPD）・もらい事故防止・高圧ケーブルの対地静電容量と地絡電流の関係は、問7〜問9 の論説枠で出題される可能性が高い。法規（自家用受電・保安）と合わせて横断学習すると得点効率が高い。")), /*#__PURE__*/React.createElement(Box, {
+}, /*#__PURE__*/React.createElement("p", null, "R08上 で保護・地絡の論説が2問（問7 配電線の一般的な保護・問9 非接地方式の1線地絡。問9 は送電分類）出た直後なので R08下期 は反動で薄まる可能性もあるが、DGR の方向判定原理（ZCT＋零相電圧センサ。需要家は ZPD、変電所側は EVT）・もらい事故防止・高圧ケーブルの対地静電容量と地絡電流の関係は、問7〜問9 の論説枠で出題される可能性が高い。法規（自家用受電・保安）と合わせて横断学習すると得点効率が高い。")), /*#__PURE__*/React.createElement(Box, {
   kind: "tip",
   label: "棲み分けマップ（関連ページ）"
-}, /*#__PURE__*/React.createElement("ul", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "保護継電器"), " — 継電器一般（OCR／DGR／87／21）の動作原理・整定。本ページはその応用編。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "計器用変成器（VT・CT）"), " — ZCT・EVT・残留回路などセンサーそのものの取扱い詳細。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "地中送電・電力ケーブル"), " — 対地静電容量が大きい理由（導体–遮へい間が近い）の母体。"))), /*#__PURE__*/React.createElement(KakomonHistory, {
+}, /*#__PURE__*/React.createElement("ul", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "保護継電器"), " — 継電器一般（OCR／DGR／87／21）の動作原理・整定。本ページはその応用編。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "計器用変成器（VT・CT）"), " — ZCT・EVT・ZPD・残留回路などセンサーそのものの取扱い詳細。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "地中送電・電力ケーブル"), " — 対地静電容量が大きい理由（導体–遮へい間が近い）の母体。"))), /*#__PURE__*/React.createElement(KakomonHistory, {
   c: "配",
   also: "R08上-9",
   onNav: onNav
@@ -12243,13 +12824,25 @@ const JikayouChirakuPage = ({
     e.preventDefault();
     onNav("keiki-hensei");
   }
-}, "2.3 計器用変成器（VT・CT）"), " — ZCT・EVT など零相検出センサーの本体解説"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+}, "2.3 計器用変成器（VT・CT）"), " — ZCT・EVT・ZPD など零相検出センサーの本体解説"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
   href: "#",
   onClick: e => {
     e.preventDefault();
     onNav("hogo-keiden");
   }
-}, "2.5 保護継電器"), " — GR・DGR を含む保護継電器の種類と整定の全体像"))), /*#__PURE__*/React.createElement("h2", {
+}, "2.5 保護継電器"), " — GR・DGR を含む保護継電器の種類と整定の全体像"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("denryoku-keitou", "chuseiten");
+  }
+}, "5.2 電力系統 6節 中性点接地方式"), " — 高圧配電を非接地にする理由と、消弧リアクトル接地で充電電流を打ち消す条件（2相分の充電電流は式01 と同じ形）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("yudo-shougai");
+  }
+}, "3.3 誘導障害（静電・電磁）"), " — 地絡電流（零相電流）が近くの通信線に起こす電磁誘導障害"))), /*#__PURE__*/React.createElement("h2", {
   id: "self-check"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -12631,7 +13224,7 @@ const KakuuSoudenPage = ({
   className: "table-wrap"
 }, /*#__PURE__*/React.createElement("table", {
   className: "data"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "機器"), /*#__PURE__*/React.createElement("th", null, "正式名・略称"), /*#__PURE__*/React.createElement("th", null, "役割"), /*#__PURE__*/React.createElement("th", null, "ポイント"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "導体"), /*#__PURE__*/React.createElement("td", null, "ACSR（鋼心アルミより線）"), /*#__PURE__*/React.createElement("td", null, "電流を流す"), /*#__PURE__*/React.createElement("td", null, "亜鉛めっきした鋼のより線を芯にし、その外側に硬アルミの素線を何層かより合わせた電線。アルミで軽くし、アルミだけでは足りない強度を鋼心で補う（鋼心で強度・外周アルミで導電）。電流は主に外周のアルミを流れる（鋼はアルミより電気を通しにくく、交流では電流が導体の外側に寄る表皮効果もはたらく）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "がいし"), /*#__PURE__*/React.createElement("td", null, "懸垂／耐張がいし"), /*#__PURE__*/React.createElement("td", null, "導体を絶縁し機械的に支持"), /*#__PURE__*/React.createElement("td", null, "電圧階級に応じ連結数が変わる（", /*#__PURE__*/React.createElement("strong", null, "1個あたり約10kV"), " が暗記目安。66kV では4〜6個を1連に連結する例が多いが、個数は雷・汚損・塩害・機械荷重でも変わる）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "鉄塔"), /*#__PURE__*/React.createElement("td", null, "自立型・引留型"), /*#__PURE__*/React.createElement("td", null, "送電線を空中に支持"), /*#__PURE__*/React.createElement("td", null, "耐風・耐雪設計")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "架空地線"), /*#__PURE__*/React.createElement("td", null, "GW（うち光ファイバ複合のものが OPGW）"), /*#__PURE__*/React.createElement("td", null, "直撃雷から導体を保護（OPGW は通信兼用）"), /*#__PURE__*/React.createElement("td", null, "鉄塔頂部に設置。遮蔽角を小さくするほど保護効果大。", /*#__PURE__*/React.createElement("strong", null, "架空地線＝すべて OPGW ではない"), "（裸の鋼より線・アルミ覆鋼線もある）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "アーマロッド"), /*#__PURE__*/React.createElement("td", null, "—"), /*#__PURE__*/React.createElement("td", null, "クランプ付近の電線に、電線と同じ材質の金属を巻き付ける"), /*#__PURE__*/React.createElement("td", null, "電線の", /*#__PURE__*/React.createElement("strong", null, "振動疲労"), "と、アークによる電線の損傷・溶断を防ぐ")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "トーショナルダンパ"), /*#__PURE__*/React.createElement("td", null, "—"), /*#__PURE__*/React.createElement("td", null, "電線に取り付けるダンパ"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "ギャロッピングを抑える"), "ためのもの。「着雪防止が目的」は誤り（R04下・R05下 問8 で同じ誤りの選択肢）"))))), /*#__PURE__*/React.createElement(Box, {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "機器"), /*#__PURE__*/React.createElement("th", null, "正式名・略称"), /*#__PURE__*/React.createElement("th", null, "役割"), /*#__PURE__*/React.createElement("th", null, "ポイント"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "導体"), /*#__PURE__*/React.createElement("td", null, "ACSR（鋼心アルミより線）"), /*#__PURE__*/React.createElement("td", null, "電流を流す"), /*#__PURE__*/React.createElement("td", null, "亜鉛めっきした鋼のより線を芯にし、その外側に硬アルミの素線を何層かより合わせた電線。アルミで軽くし、アルミだけでは足りない強度を鋼心で補う（鋼心で強度・外周アルミで導電）。電流は主に外周のアルミを流れる（鋼はアルミより電気を通しにくく、交流では電流が導体の外側に寄る表皮効果もはたらく）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "がいし"), /*#__PURE__*/React.createElement("td", null, "懸垂／耐張がいし"), /*#__PURE__*/React.createElement("td", null, "導体を絶縁し機械的に支持"), /*#__PURE__*/React.createElement("td", null, "電圧階級に応じ連結数が変わる（", /*#__PURE__*/React.createElement("strong", null, "対地電圧（相電圧）約10kV あたり1個"), " が暗記目安（線間電圧ではなく対地電圧で数える）。66kV の対地電圧は 66/√3 ≒ 38kV で、この目安で計算すると約4個に相当する。実際は4〜6個を1連に連結する例が多い。個数は雷・汚損・塩害・機械荷重でも変わる。この目安は教材で使われる値で、一次資料では確かめていない）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "鉄塔"), /*#__PURE__*/React.createElement("td", null, "自立型・引留型"), /*#__PURE__*/React.createElement("td", null, "送電線を空中に支持"), /*#__PURE__*/React.createElement("td", null, "耐風・耐雪設計")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "架空地線"), /*#__PURE__*/React.createElement("td", null, "GW（うち光ファイバ複合のものが OPGW）"), /*#__PURE__*/React.createElement("td", null, "直撃雷から導体を保護（OPGW は通信兼用）"), /*#__PURE__*/React.createElement("td", null, "鉄塔頂部に設置。遮蔽角を小さくするほど保護効果大。", /*#__PURE__*/React.createElement("strong", null, "架空地線＝すべて OPGW ではない"), "（裸の鋼より線・アルミ覆鋼線もある）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "アーマロッド"), /*#__PURE__*/React.createElement("td", null, "—"), /*#__PURE__*/React.createElement("td", null, "クランプ付近の電線に、電線と同じ材質の金属を巻き付ける"), /*#__PURE__*/React.createElement("td", null, "電線の", /*#__PURE__*/React.createElement("strong", null, "振動疲労"), "と、アークによる電線の損傷・溶断を防ぐ")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "トーショナルダンパ"), /*#__PURE__*/React.createElement("td", null, "—"), /*#__PURE__*/React.createElement("td", null, "電線に取り付けるダンパ"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "ギャロッピングを抑える"), "ためのもの。「着雪防止が目的」は誤り（R04下・R05下 問8 で同じ誤りの選択肢）"))))), /*#__PURE__*/React.createElement(Box, {
   kind: "tip",
   label: "電線の太さを決めるもの（R08上 問8）"
 }, /*#__PURE__*/React.createElement("p", null, "許容電流（温度上昇）、電圧降下、線路損失、機械的強度、コロナ放電の抑制で決める。", /*#__PURE__*/React.createElement("strong", null, "雷・開閉サージの波高"), "は、がいしや避雷器などの絶縁設計で扱う量で、ふつう電線の太さを決める要因にはしない（R08上 問8 の正答 (5)。試験センターの解答 PDF で確認）。")), /*#__PURE__*/React.createElement(Box, {
@@ -15614,7 +16207,13 @@ const KakuuSoudenPage = ({
     e.preventDefault();
     onNav("calc-patterns", "sakuin");
   }
-}, "R1 計算の型の索引"), " — 電力の計算問題を型から引き、解く節へ飛ぶ"))), /*#__PURE__*/React.createElement("h2", {
+}, "R1 計算の型の索引"), " — 電力の計算問題を型から引き、解く節へ飛ぶ"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("henatsuki", "chosou");
+  }
+}, "2.1 変圧器 調相設備"), " — フェランチ効果（軽負荷時の電圧上昇）を分路リアクトルで抑える変電所の側"))), /*#__PURE__*/React.createElement("h2", {
   id: "self-check"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -17863,7 +18462,12 @@ const HenatsukiPage = ({
   className: "table-wrap"
 }, /*#__PURE__*/React.createElement("table", {
   className: "data"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "結線"), /*#__PURE__*/React.createElement("th", null, "位相変位"), /*#__PURE__*/React.createElement("th", null, "第3高調波"), /*#__PURE__*/React.createElement("th", null, "特徴"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "Y-Y"), /*#__PURE__*/React.createElement("td", null, "0°"), /*#__PURE__*/React.createElement("td", null, "吸収先なし→歪む"), /*#__PURE__*/React.createElement("td", null, "配電にほぼ不使用・第三巻線(Δ)で対策")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "Δ-Δ"), /*#__PURE__*/React.createElement("td", null, "0°"), /*#__PURE__*/React.createElement("td", null, "Δループで循環吸収"), /*#__PURE__*/React.createElement("td", null, "中性点なし・1台故障でV結線運転可")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "Y-Δ"), /*#__PURE__*/React.createElement("td", null, "−30°(遅れ・標準結線 Yd1)"), /*#__PURE__*/React.createElement("td", null, "二次Δで吸収"), /*#__PURE__*/React.createElement("td", null, "降圧用（", /*#__PURE__*/React.createElement("strong", null, "受電端"), "の変電所）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "Δ-Y"), /*#__PURE__*/React.createElement("td", null, "+30°(進み・標準結線 Dy11)"), /*#__PURE__*/React.createElement("td", null, "一次Δで吸収"), /*#__PURE__*/React.createElement("td", null, "昇圧用（", /*#__PURE__*/React.createElement("strong", null, "送電端"), "＝発電所）"))))), /*#__PURE__*/React.createElement("p", {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "結線"), /*#__PURE__*/React.createElement("th", null, "位相変位"), /*#__PURE__*/React.createElement("th", null, "第3高調波"), /*#__PURE__*/React.createElement("th", null, "特徴"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "Y-Y"), /*#__PURE__*/React.createElement("td", null, "0°"), /*#__PURE__*/React.createElement("td", null, "吸収先なし→歪む"), /*#__PURE__*/React.createElement("td", null, "配電にほぼ不使用・第三巻線(Δ)で対策")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "Δ-Δ"), /*#__PURE__*/React.createElement("td", null, "0°"), /*#__PURE__*/React.createElement("td", null, "Δループで循環吸収"), /*#__PURE__*/React.createElement("td", null, "中性点なし・1台故障でV結線運転可")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "Y-Δ"), /*#__PURE__*/React.createElement("td", null, "−30°(遅れ・標準結線 Yd1)"), /*#__PURE__*/React.createElement("td", null, "二次Δで吸収"), /*#__PURE__*/React.createElement("td", null, "降圧用（", /*#__PURE__*/React.createElement("strong", null, "受電端"), "の変電所）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "Δ-Y"), /*#__PURE__*/React.createElement("td", null, "+30°(進み)"), /*#__PURE__*/React.createElement("td", null, "一次Δで吸収"), /*#__PURE__*/React.createElement("td", null, "昇圧用（", /*#__PURE__*/React.createElement("strong", null, "送電端"), "＝発電所）"))))), /*#__PURE__*/React.createElement("p", {
+  style: {
+    fontSize: 13,
+    color: "var(--ink-soft)"
+  }
+}, /*#__PURE__*/React.createElement("strong", null, "位相変位の列は「一次から見た二次」"), "。結線記号（Yd1・Dy11 など）は向きの決め方が違い、", /*#__PURE__*/React.createElement("strong", null, "高圧側を大文字で先に書き、数字は高圧側から見た低圧側の遅れ"), "（30°単位）を表す。下の図と囲みの Dy11 は、高圧側が Δ の Δ-Y（降圧に使うと二次＝低圧側が30°進む）。上の表の昇圧用 Δ-Y（低圧側が Δ・高圧側が Y で、二次＝高圧側が30°進む）は、高圧側から見ると低圧側が30°遅れるので、記号では Y-Δ と同じ ", /*#__PURE__*/React.createElement("strong", null, "Yd1"), "（中性点を出せば YNd1）になる。試験で問われるのは「30°ずれる」「昇圧は Δ-Y・降圧は Y-Δ」まで。"), /*#__PURE__*/React.createElement("p", {
   id: "ketsusen-yy"
 }, /*#__PURE__*/React.createElement("strong", null, "Y-Y 結線の利点と欠点"), "（R05下 問6・H29 問7）：中性点を接地できるので、", /*#__PURE__*/React.createElement("strong", null, "異常電圧を抑えられ"), "、地絡のときに", /*#__PURE__*/React.createElement("strong", null, "保護リレーを確実に動かせる"), "。欠点は、第3高調波の行き場が無く相電圧がひずむこと。中性点を接地すると、第3高調波の電流が線路と大地を流れ、近くの通信線に", /*#__PURE__*/React.createElement("strong", null, "電磁誘導障害"), "を起こす。対策が Δ 結線の三次巻線（Y-Y-Δ）である。"), /*#__PURE__*/React.createElement(Box, {
   kind: "example",
@@ -17876,7 +18480,7 @@ const HenatsukiPage = ({
   tex: "\\dfrac{S_V}{2S_n} = \\dfrac{\\sqrt{3}}{2} \\approx 0.866"
 }), "、容量効率 ", /*#__PURE__*/React.createElement(Eq, {
   tex: "\\dfrac{S_V}{3S_n} = \\dfrac{1}{\\sqrt{3}} \\approx 0.577"
-}), "。", /*#__PURE__*/React.createElement("strong", null, "0.866(2台基準)と0.577(Δ3台基準)を取り違えない"), "。並行運転の可否は", /*#__PURE__*/React.createElement("strong", null, "結線の名前ではなく角変位"), "で決まる。Yd1（二次30°遅れ）と Dy11（二次30°進み）は60°違うので並行運転できないが、Δ-Y も遅れ30°に組めば（Dy1）Yd1 と角変位が一致する。", /*#__PURE__*/React.createElement("strong", null, "不可の理由は「角変位が異なる」こと自体"), "で、60°が閾値ではない（Y-Y と Yd1 の30°差でも不可）。"), /*#__PURE__*/React.createElement("p", {
+}), "。", /*#__PURE__*/React.createElement("strong", null, "0.866(2台基準)と0.577(Δ3台基準)を取り違えない"), "。並行運転の可否は", /*#__PURE__*/React.createElement("strong", null, "結線の名前ではなく角変位"), "で決まる。高圧側を一次として比べると、Yd1（二次30°遅れ）と Dy11（二次30°進み）は60°違うので並行運転できないが、Δ-Y も遅れ30°に組めば（Dy1）Yd1 と角変位が一致する。", /*#__PURE__*/React.createElement("strong", null, "不可の理由は「角変位が異なる」こと自体"), "で、60°が閾値ではない（Y-Y と Yd1 の30°差でも不可）。"), /*#__PURE__*/React.createElement("p", {
   style: {
     margin: "8px 0 0"
   }
@@ -18660,7 +19264,7 @@ const HenatsukiPage = ({
   id: "kakomon"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
-}, "10."), "出題実績（変電所・変圧器の H18〜R07 は全34問・変電分野全体は50問）"), /*#__PURE__*/React.createElement("p", null, "計算は %Z（短絡電流と遮断器の選定・Ω からの換算）と並行運転の負荷分担が中心で、変圧器が1台故障したときの供給力も出る。効率・最大効率の計算は、H18〜R07 の「変」の34問には無い（損失・効率は 2.2 のページ）。論説と穴埋は、結線方式・計器用変成器・調相設備・変電所の機器。"), /*#__PURE__*/React.createElement("p", null, "H18〜R07 の34問の内訳は、", /*#__PURE__*/React.createElement("strong", null, "%Z の計算 7問"), "、", /*#__PURE__*/React.createElement("strong", null, "三相結線 5問"), "、", /*#__PURE__*/React.createElement("strong", null, "調相設備と力率改善 5問"), "、並行運転と変圧器の故障 4問、計器用変成器 4問、変電所の役割と機器 4問、中性点接地とリアクトル 2問、V 結線 2問、変圧器の保全 1問（H30）。ほぼ同じ文章の組が5つ（R06上 問16 と R04上 問16、R05上 問13 と H28 問6、R05下 問6 と H29 問7、R05上 問7 と R03 問7、R06下 問7 と H22 問9）と、数値だけを変えた計算の組が1つ（R04下 問6 と H20 問8）ある。H22 問16 も R06上・R04上 の問16 と同じ文章である（カードの組は1問に1つしか持てないので、ここに書く）。R03 問9 と H26 問6 は、変圧器が1台故障したときの計算で、求めるもの（他へ切り換える負荷の割合か、故障前の最大総負荷か）を入れ替えている。5節の例題（R08上 問12）も同じ型。"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "H18〜R07 の変電所・変圧器（略称「変」）の全34問"), "について、", /*#__PURE__*/React.createElement("strong", null, "何が問われたか"), "を1行に書き起こした。カードの「この節で解く」で該当の節へ飛び、読んだら各節の「ここが問われた過去問」から戻る。正答は閉じてあるので、先に自分で解く。", /*#__PURE__*/React.createElement("strong", null, "決め手まで分かるのは31問（印は○）"), "。このうち決め手が別のページ（2.3 計器用変成器・2.1.1 %Z・並行運転・4.1 配電線路）にある問は、カードの「この節で解く」にその節を挙げた。3問は手順や定義の一部がどのページにも無い（印は△）。足りないものは各カードに書いた。開閉装置（略称「開」）の問は、このページのカードには入れていない。"), /*#__PURE__*/React.createElement("p", {
+}, "10."), "出題実績（変電所・変圧器の H18〜R07 は全34問・変電分野全体は50問）"), /*#__PURE__*/React.createElement("p", null, "計算は %Z（短絡電流と遮断器の選定・Ω からの換算）と並行運転の負荷分担が中心で、変圧器が1台故障したときの供給力も出る。効率・最大効率の計算は、H18〜R07 の「変」の34問には無い（損失・効率は 2.2 のページ）。論説と穴埋は、結線方式・計器用変成器・調相設備・変電所の機器。"), /*#__PURE__*/React.createElement("p", null, "H18〜R07 の34問の内訳は、", /*#__PURE__*/React.createElement("strong", null, "%Z の計算 7問"), "、", /*#__PURE__*/React.createElement("strong", null, "三相結線 5問"), "、", /*#__PURE__*/React.createElement("strong", null, "調相設備と力率改善 5問"), "、並行運転と変圧器の故障 4問、計器用変成器 4問、変電所の役割と機器 4問、中性点接地とリアクトル 2問、V 結線 2問、変圧器の保全 1問（H30）。ほぼ同じ文章の組が5つ（R06上 問16 と R04上 問16、R05上 問13 と H28 問6、R05下 問6 と H29 問7、R05上 問7 と R03 問7、R06下 問7 と H22 問9）と、数値だけを変えた計算の組が1つ（R04下 問6 と H20 問8）ある。H22 問16 も R06上・R04上 の問16 と同じ文章である（カードの組は1問に1つしか持てないので、ここに書く）。R03 問9 と H26 問6 は、変圧器が1台故障したときの計算で、求めるもの（他へ切り換える負荷の割合か、故障前の最大総負荷か）を入れ替えている。5節の例題（R08上 問12）も同じ型。"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "H18〜R07 の変電所・変圧器（略称「変」）の全34問"), "について、", /*#__PURE__*/React.createElement("strong", null, "何が問われたか"), "を1行に書き起こした。カードの「この節で解く」で該当の節へ飛び、読んだら各節の「ここが問われた過去問」から戻る。正答は閉じてあるので、先に自分で解く。決め手まで分かる問は印が○、一部がどのページにも無い問は△で、数は表のすぐ下の「Wiki で解けるか」に出る（カードの印から数えるので、カードを直すと数も変わる）。決め手が別のページ（2.3 計器用変成器・2.1.1 %Z・並行運転・4.1 配電線路）にある問は、カードの「この節で解く」にその節を挙げた。足りないものがある問は、各カードに書いた。開閉装置（略称「開」）の問は、このページのカードには入れていない。"), /*#__PURE__*/React.createElement("p", {
   style: {
     fontSize: 13,
     color: "var(--ink-soft)"
@@ -18673,7 +19277,7 @@ const HenatsukiPage = ({
 }), /*#__PURE__*/React.createElement(Box, {
   kind: "tip",
   label: "R08下期の予測"
-}, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "R08上の答え合わせ"), "：", /*#__PURE__*/React.createElement("strong", null, "V結線は的中"), "（問6「変圧器のV結線方式」論説、H30 以来）。計算は問12「変圧器故障発生時を想定した供給可能な総負荷」で、これは並行運転・負荷分担の派生型。", /*#__PURE__*/React.createElement("strong", null, "効率・最大効率の単独計算は外れ"), "。"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "R08下期"), "：V結線は直前に出たので2回は続かない。", /*#__PURE__*/React.createElement("strong", null, "Y-Y結線（R05下以来）"), "と", /*#__PURE__*/React.createElement("strong", null, "結線方式の比較（R04下以来）"), "が入れ替わりの本命。計算は遮断器の定格遮断電流と負荷分担（R06上・R05上・R04上と問16で反復）が最有力。")), /*#__PURE__*/React.createElement(KakomonHistory, {
+}, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "R08上の答え合わせ"), "：", /*#__PURE__*/React.createElement("strong", null, "V結線は的中"), "（問6「変圧器のV結線方式」論説、H30 以来）。計算は問12「変圧器故障発生時を想定した供給可能な総負荷」で、これは並行運転・負荷分担の派生型。", /*#__PURE__*/React.createElement("strong", null, "効率・最大効率の単独計算は外れ"), "。"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "R08下期"), "：V結線は直前（R08上）に出たので、続けて出る見込みは低めに見る。ただし続かないとは言い切れない（同じ型が続いた例：配電線の負荷電力の計算が R07上 問13 と R07下 問16 で続いた）。", /*#__PURE__*/React.createElement("strong", null, "Y-Y結線（R05下以来）"), "と", /*#__PURE__*/React.createElement("strong", null, "結線方式の比較（R04下以来）"), "が入れ替わりの本命。計算は遮断器の定格遮断電流と負荷分担（R06上・R05上・R04上と問16で反復）が最有力。")), /*#__PURE__*/React.createElement(KakomonHistory, {
   f: "henatsuki",
   onNav: onNav
 }), /*#__PURE__*/React.createElement("h2", {
@@ -18719,7 +19323,13 @@ const HenatsukiPage = ({
     e.preventDefault();
     onNav("haiden");
   }
-}, "4.1 配電線路"), " — 柱上変圧器・単相3線式としての配電現場での使われ方"))), /*#__PURE__*/React.createElement("h2", {
+}, "4.1 配電線路"), " — 柱上変圧器・単相3線式としての配電現場での使われ方"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("scale-ladder", "impedance");
+  }
+}, "R5 規模感 5節"), " — %Z と Ω の桁の目安（計算の答えの桁を確かめる）"))), /*#__PURE__*/React.createElement("h2", {
   id: "self-check"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -19397,7 +20007,19 @@ const PzHeikouPage = ({
     e.preventDefault();
     onNav("calc-patterns", "henatsuki-pz");
   }
-}, "R1 頻出計算パターン集 6節"), " — %Z・短絡・並列運転の公式の一覧"))), /*#__PURE__*/React.createElement("h2", {
+}, "R1 頻出計算パターン集 6節"), " — %Z・短絡・並列運転の公式の一覧"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("tanraku-ocr", "gouse");
+  }
+}, "2.1.2 短絡電流・遮断器容量・OCR整定"), " — このページの %Z と基準容量の換算を使って、短絡電流と遮断器の定格を出す"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("kakuu-souden");
+  }
+}, "3.1 架空送電線路"), " — 送電線のリアクタンス [Ω] を % に換算して使う問（換算はこのページ1節）"))), /*#__PURE__*/React.createElement("h2", {
   id: "self-check"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -20458,7 +21080,19 @@ const TanrakuOcrPage = ({
     e.preventDefault();
     onNav("calc-patterns", "henatsuki-pz");
   }
-}, "R1 頻出計算パターン集 6節"), " — %Z・短絡・並列運転の公式の一覧"))), /*#__PURE__*/React.createElement("h2", {
+}, "R1 頻出計算パターン集 6節"), " — %Z・短絡・並列運転の公式の一覧"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("kakuu-souden");
+  }
+}, "3.1 架空送電線路"), " — %Z の要素になる送電線のリアクタンスの出どころ（線路定数）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("denryoku-keitou");
+  }
+}, "5.2 電力系統・需給運用"), " — 直列コンデンサの %X を線路の %X から引いてから回線どうしを並列に合成する例（1節の合成のしかたを使う）"))), /*#__PURE__*/React.createElement("h2", {
   id: "self-check"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -22532,7 +23166,7 @@ const DenkiZairyouPage = ({
   className: "h-num"
 }, "8."), "出題実績（電気材料の H18〜R07 は全25問・分野全体は26問）", /*#__PURE__*/React.createElement("span", {
   className: "h-src"
-}, "問14 は25回中24回")), /*#__PURE__*/React.createElement("p", null, "導電材料(銅/Al/ACSR)・絶縁材料(SF₆/絶縁油/気体固体)・磁性材料(鉄心/アモルファス)が問14で循環出題。論説が中心。"), /*#__PURE__*/React.createElement("p", null, "H18〜R07 の25問の内訳は、", /*#__PURE__*/React.createElement("strong", null, "導電材料（銅・アルミ・鋼心アルミより線）6問"), "、", /*#__PURE__*/React.createElement("strong", null, "絶縁材料の性質と劣化（気体・液体・固体・部分放電）6問"), "、", /*#__PURE__*/React.createElement("strong", null, "鉄心の材料と鉄損 5問"), "、", /*#__PURE__*/React.createElement("strong", null, "SF₆ ガス 4問"), "、", /*#__PURE__*/React.createElement("strong", null, "絶縁油 3問"), "、二次電池 1問（H26 問5）。同じ文章の組が2つ（R06上 問14 と R01 問14、R05下 問14 と H18 問11）、選択肢の多くが重なる似た文章の組が4つある（R07上 と H26、R06下 と H24、R03 と H28、R04下 と H22。SF₆ の H19 問14 も、R07上・H26 と選択肢の多くが重なる）。"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "H18〜R07 の電気材料（略称「材」）の全25問"), "について、", /*#__PURE__*/React.createElement("strong", null, "何が問われたか"), "を1行に書き起こした。カードの「この節で解く」で該当の節へ飛び、読んだら各節の「ここが問われた過去問」から戻る。正答は閉じてあるので、先に自分で解く。", /*#__PURE__*/React.createElement("strong", null, "決め手まで分かるのは24問（印は○）"), "。決め手は、2節の囲み（銅の種類と導電率）、3節の囲み（絶縁油・気体と固体・SF₆）、4節の囲み（鉄心材料）にある。1問（H26 問5 の二次電池の充電方式）は、どのページにも決め手が無い（印は×）。足りないものはカードに書いた。"), /*#__PURE__*/React.createElement("p", {
+}, "問14 は25回中24回")), /*#__PURE__*/React.createElement("p", null, "導電材料(銅/Al/ACSR)・絶縁材料(SF₆/絶縁油/気体固体)・磁性材料(鉄心/アモルファス)が問14で循環出題。論説が中心。"), /*#__PURE__*/React.createElement("p", null, "H18〜R07 の25問の内訳は、", /*#__PURE__*/React.createElement("strong", null, "導電材料（銅・アルミ・鋼心アルミより線）6問"), "、", /*#__PURE__*/React.createElement("strong", null, "絶縁材料の性質と劣化（気体・液体・固体・部分放電）6問"), "、", /*#__PURE__*/React.createElement("strong", null, "鉄心の材料と鉄損 5問"), "、", /*#__PURE__*/React.createElement("strong", null, "SF₆ ガス 4問"), "、", /*#__PURE__*/React.createElement("strong", null, "絶縁油 3問"), "、二次電池 1問（H26 問5）。同じ文章の組が2つ（R06上 問14 と R01 問14、R05下 問14 と H18 問11）、選択肢の多くが重なる似た文章の組が4つある（R07上 と H26、R06下 と H24、R03 と H28、R04下 と H22。SF₆ の H19 問14 も、R07上・H26 と選択肢の多くが重なる）。"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "H18〜R07 の電気材料（略称「材」）の全25問"), "について、", /*#__PURE__*/React.createElement("strong", null, "何が問われたか"), "を1行に書き起こした。カードの「この節で解く」で該当の節へ飛び、読んだら各節の「ここが問われた過去問」から戻る。正答は閉じてあるので、先に自分で解く。決め手は、2節の囲み（銅の種類と導電率）、3節の囲み（絶縁油・気体と固体・SF₆）、4節の囲み（鉄心材料）にある。○△×の数は表のすぐ下の「Wiki で解けるか」に出る（カードの印から数える）。H26 問5（二次電池の充電方式）は、浮動充電と無停電電源装置は 1.4 新エネ 5節にあるが、誤りの肢がなぜ誤りか（均等充電）がどのページにも無い（印は△。ほかの4つの肢が正しいと分かるので、消去で正答には届く）。足りないものはカードに書いた。"), /*#__PURE__*/React.createElement("p", {
   style: {
     fontSize: 13,
     color: "var(--ink-soft)"
@@ -22652,7 +23286,7 @@ const GenshiryokuLayers = ({
 }, /*#__PURE__*/React.createElement("svg", {
   viewBox: "0 0 480 170",
   role: "img",
-  "aria-label": "原子力発電の位置づけ：火力の蒸気サイクルを入口として、熱源が核分裂に置き換わった点だけを学び、電力系統のベース負荷運用へつながる俯瞰図",
+  "aria-label": "原子力発電の位置づけ：火力の蒸気サイクルを入口として、熱源が核分裂に置き換わった点と、そこから変わる蒸気の条件を学び、電力系統のベース負荷運用へつながる俯瞰図",
   style: {
     display: "block",
     width: "100%",
@@ -22801,7 +23435,7 @@ const GenshiryokuLayers = ({
   textAnchor: "middle",
   fontSize: "11",
   fill: "var(--ink-mute)"
-}, "問4 で1問（25回中23回）。違いは「熱源だけ」＝火力の蒸気側の知識がそのまま効く")), /*#__PURE__*/React.createElement("figcaption", {
+}, "問4 で1問（25回中23回）。熱源が核分裂で、蒸気の条件も火力と違う")), /*#__PURE__*/React.createElement("figcaption", {
   style: {
     fontSize: "12px",
     color: "var(--ink-mute)",
@@ -22809,7 +23443,7 @@ const GenshiryokuLayers = ({
     marginTop: "6px",
     lineHeight: 1.6
   }
-}, "森（俯瞰）：蒸気でタービンを回す点は火力（1.2）と全く同じで、違うのは熱源が燃焼でなく核分裂という1点。出力調整が燃料でなく制御棒になり、停止後も崩壊熱の冷却が要る。この特性がベース負荷運用（5.2）に直結する。")), /*#__PURE__*/React.createElement("div", {
+}, "森（俯瞰）：蒸気でタービンを回す点は火力（1.2）と同じ。違いの出発点は、熱源が燃焼でなく核分裂であること。そこから蒸気の条件（飽和蒸気・火力より低い圧力と温度）が変わり、出力調整が燃料でなく制御棒など（PWR はほう素濃度、BWR は再循環流量も）になり、停止後も崩壊熱の冷却が要る。この特性がベース負荷運用（5.2）に直結する。")), /*#__PURE__*/React.createElement("div", {
   className: "table-wrap"
 }, /*#__PURE__*/React.createElement("table", {
   className: "data"
@@ -22854,7 +23488,7 @@ const GenshiryokuPage = ({
   id: "intro"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
-}, "1."), "直感的理解 — 火力との違いは熱源だけ"), /*#__PURE__*/React.createElement("p", null, "蒸気→タービン→発電機は火力と同じ。違うのは熱源が ", /*#__PURE__*/React.createElement("strong", null, "核分裂"), " という1点。試験の核心は次の3つ。"), /*#__PURE__*/React.createElement("div", {
+}, "1."), "直感的理解 — 火力との違いは熱源から始まる"), /*#__PURE__*/React.createElement("p", null, "蒸気→タービン→発電機の流れは火力と同じ。違いの出発点は、熱源が ", /*#__PURE__*/React.createElement("strong", null, "核分裂"), " であること。そこから蒸気の条件も変わる。軽水炉の蒸気は", /*#__PURE__*/React.createElement("strong", null, "飽和蒸気"), "で、火力の過熱蒸気より圧力も温度も低い。そのため熱効率は低く、同じ出力に要る蒸気の量は多く、", /*#__PURE__*/React.createElement("strong", null, "湿分分離器"), "が要り、タービン（発電機と同じ軸）は 1 500／1 800 min⁻¹ で回す（H30 問4。6節の囲み「原子力の蒸気タービン」）。試験の核心は、熱源の違いから出る次の3つ。"), /*#__PURE__*/React.createElement("div", {
   className: "table-wrap"
 }, /*#__PURE__*/React.createElement("table", {
   className: "data"
@@ -22891,7 +23525,7 @@ const GenshiryokuPage = ({
   className: "table-wrap"
 }, /*#__PURE__*/React.createElement("table", {
   className: "data"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "項目"), /*#__PURE__*/React.createElement("th", null, "PWR(加圧水型)"), /*#__PURE__*/React.createElement("th", null, "BWR(沸騰水型)"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "減速・冷却材"), /*#__PURE__*/React.createElement("td", null, "軽水"), /*#__PURE__*/React.createElement("td", null, "軽水")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "冷却材圧力"), /*#__PURE__*/React.createElement("td", null, "約155 atm(高圧・沸騰させない)"), /*#__PURE__*/React.createElement("td", null, "約70 atm(炉内で直接沸騰)")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "冷却水系統"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "2系統"), "(一次/二次・蒸気発生器)"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "1系統"), "(直接サイクル)")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "タービン側蒸気"), /*#__PURE__*/React.createElement("td", null, "非放射性(二次側)"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "放射性"), "(直接)")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "燃料濃縮度"), /*#__PURE__*/React.createElement("td", null, "低濃縮(2〜5%)"), /*#__PURE__*/React.createElement("td", null, "低濃縮(2〜5%)")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "出力制御"), /*#__PURE__*/React.createElement("td", null, "制御棒＋", /*#__PURE__*/React.createElement("strong", null, "ほう素濃度"), "(ケミカルシム)"), /*#__PURE__*/React.createElement("td", null, "制御棒＋", /*#__PURE__*/React.createElement("strong", null, "再循環流量"), "(ボイド量を変える)")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "制御棒の入れ方"), /*#__PURE__*/React.createElement("td", null, "炉心の", /*#__PURE__*/React.createElement("strong", null, "上"), "から"), /*#__PURE__*/React.createElement("td", null, "炉心の", /*#__PURE__*/React.createElement("strong", null, "下"), "から（上部に気水分離器などがあるため。R04上 問4 で「炉心上部から」が誤り）"))))), /*#__PURE__*/React.createElement("figure", {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "項目"), /*#__PURE__*/React.createElement("th", null, "PWR(加圧水型)"), /*#__PURE__*/React.createElement("th", null, "BWR(沸騰水型)"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "減速・冷却材"), /*#__PURE__*/React.createElement("td", null, "軽水"), /*#__PURE__*/React.createElement("td", null, "軽水")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "冷却材圧力"), /*#__PURE__*/React.createElement("td", null, "約155 atm(高圧・沸騰させない)"), /*#__PURE__*/React.createElement("td", null, "約70 atm(炉内で直接沸騰)")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "冷却水系統"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "2系統"), "(一次/二次・蒸気発生器)"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "1系統"), "(直接サイクル)")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "タービン側蒸気"), /*#__PURE__*/React.createElement("td", null, "非放射性(二次側)"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "放射性"), "(直接)")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "燃料濃縮度"), /*#__PURE__*/React.createElement("td", null, "低濃縮(3〜5%程度)"), /*#__PURE__*/React.createElement("td", null, "低濃縮(3〜5%程度)")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "出力制御"), /*#__PURE__*/React.createElement("td", null, "制御棒＋", /*#__PURE__*/React.createElement("strong", null, "ほう素濃度"), "(ケミカルシム)"), /*#__PURE__*/React.createElement("td", null, "制御棒＋", /*#__PURE__*/React.createElement("strong", null, "再循環流量"), "(ボイド量を変える)")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "制御棒の入れ方"), /*#__PURE__*/React.createElement("td", null, "炉心の", /*#__PURE__*/React.createElement("strong", null, "上"), "から"), /*#__PURE__*/React.createElement("td", null, "炉心の", /*#__PURE__*/React.createElement("strong", null, "下"), "から（上部に気水分離器などがあるため。R04上 問4 で「炉心上部から」が誤り）"))))), /*#__PURE__*/React.createElement("figure", {
   style: {
     margin: "10px 0 14px",
     background: "var(--bg-elev)",
@@ -23337,7 +23971,7 @@ const GenshiryokuPage = ({
   kind: "tip",
   id: "gn-nenryo-box",
   label: "燃料の言葉 — 核分裂性物質・親物質・天然ウラン・結合エネルギー"
-}, /*#__PURE__*/React.createElement("ul", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "核分裂性物質"), "：中性子を吸収して核分裂し、連鎖反応を続けられる物質。U-235・Pu-239 など（下の Th-232 からできる U-233 も）。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "親物質"), "：中性子を吸収すると核分裂性物質に変わる物質。U-238 は Pu-239 に変わり（核燃料サイクルの表の「U-238 の変換」）、Th-232（トリウム）は U-233 に変わる。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "天然ウラン"), "の U-235 は約 ", /*#__PURE__*/React.createElement("strong", null, "0.7 %"), " で、残りのほとんどは核分裂しにくい U-238。U-235 の割合を天然より高めたものが濃縮ウランで、軽水炉は 3〜5 % 程度の", /*#__PURE__*/React.createElement("strong", null, "低濃縮ウラン"), "を燃料にする（3節の最初の表では、幅を広くとって 2〜5 % と書いている）。"), /*#__PURE__*/React.createElement("li", null, "自然界から取れる核燃料の原料は、", /*#__PURE__*/React.createElement("strong", null, "ウランとトリウム"), "。", /*#__PURE__*/React.createElement("strong", null, "プルトニウムは自然界にほとんど無く"), "、原子炉の中で U-238 が中性子を吸収してできる。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "結合エネルギー"), "：原子核を陽子と中性子にばらばらに分けるとき、外から加えなければならないエネルギー。原子核に中性子などが当たって、別の原子核に変わることを", /*#__PURE__*/React.createElement("strong", null, "核反応"), "という（核分裂もその1つ）。U-235 を 1 g 核分裂させたときのエネルギーは、5節の検算のとおり重油なら約 2 t 分、石炭（発熱量を 26 000 kJ/kg 程度とすると）なら約 3 t 分に当たる。"))), /*#__PURE__*/React.createElement(KakomonAskedHere, {
+}, /*#__PURE__*/React.createElement("ul", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "核分裂性物質"), "：中性子を吸収して核分裂し、連鎖反応を続けられる物質。U-235・Pu-239 など（下の Th-232 からできる U-233 も）。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "親物質"), "：中性子を吸収すると核分裂性物質に変わる物質。U-238 は Pu-239 に変わり（核燃料サイクルの表の「U-238 の変換」）、Th-232（トリウム）は U-233 に変わる。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "天然ウラン"), "の U-235 は約 ", /*#__PURE__*/React.createElement("strong", null, "0.7 %"), " で、残りのほとんどは核分裂しにくい U-238。U-235 の割合を天然より高めたものが濃縮ウランで、軽水炉は 3〜5 % 程度の", /*#__PURE__*/React.createElement("strong", null, "低濃縮ウラン"), "を燃料にする（R02 問4 の問題文も「濃縮度3%から5%程度」）。"), /*#__PURE__*/React.createElement("li", null, "自然界から取れる核燃料の原料は、", /*#__PURE__*/React.createElement("strong", null, "ウランとトリウム"), "。", /*#__PURE__*/React.createElement("strong", null, "プルトニウムは自然界にほとんど無く"), "、原子炉の中で U-238 が中性子を吸収してできる。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "結合エネルギー"), "：原子核を陽子と中性子にばらばらに分けるとき、外から加えなければならないエネルギー。原子核に中性子などが当たって、別の原子核に変わることを", /*#__PURE__*/React.createElement("strong", null, "核反応"), "という（核分裂もその1つ）。U-235 を 1 g 核分裂させたときのエネルギーは、5節の検算のとおり重油なら約 2 t 分、石炭（発熱量を 26 000 kJ/kg 程度とすると）なら約 3 t 分に当たる。"))), /*#__PURE__*/React.createElement(KakomonAskedHere, {
   id: "gn-nenryo-box",
   page: "genshiryoku",
   onNav: onNav
@@ -23532,7 +24166,13 @@ const GenshiryokuPage = ({
     e.preventDefault();
     onNav("shin-energy");
   }
-}, "1.4 新エネルギー発電"), " — 電源としての対比（変動電源側から見た出力一定電源）"))), /*#__PURE__*/React.createElement("h2", {
+}, "1.4 新エネルギー発電"), " — 電源としての対比（変動電源側から見た出力一定電源）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("denryoku-keitou", "jukyu");
+  }
+}, "5.2 電力系統 3節 需給運用"), " — 原子力は定格出力で一定に運転するので、出力を上げる余地（運転予備力）を持たない。需給運用の側から見る"))), /*#__PURE__*/React.createElement("h2", {
   id: "self-check"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -23540,7 +24180,7 @@ const GenshiryokuPage = ({
   pageId: "genshiryoku",
   sections: [{
     id: "intro",
-    label: "1. 直感的理解 — 火力との違いは熱源だけ"
+    label: "1. 直感的理解 — 火力との違いは熱源から始まる"
   }, {
     id: "yoso",
     label: "2. 原子炉の4要素"
@@ -24219,7 +24859,13 @@ const ShinEnergyPage = ({
     e.preventDefault();
     onNav("denryoku-keitou");
   }
-}, "5.2 電力系統・需給運用"), " — 再エネ大量連系時の周波数調整・単独運転防止の系統側"))), /*#__PURE__*/React.createElement("h2", {
+}, "5.2 電力系統・需給運用"), " — 再エネ大量連系時の周波数調整・単独運転防止の系統側"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("genshiryoku");
+  }
+}, "1.3 原子力発電"), " — 出力を一定にして運転する電源（変動する再エネの反対側）との対比"))), /*#__PURE__*/React.createElement("h2", {
   id: "self-check"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -24967,10 +25613,10 @@ const KeikiHenseiPage = ({
   className: "table-wrap"
 }, /*#__PURE__*/React.createElement("table", {
   className: "data"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "VT 種別"), /*#__PURE__*/React.createElement("th", null, "構造"), /*#__PURE__*/React.createElement("th", null, "主用途"), /*#__PURE__*/React.createElement("th", null, "特記"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "単相 VT"), /*#__PURE__*/React.createElement("td", null, "単相変圧器を1〜3台組合せ"), /*#__PURE__*/React.createElement("td", null, "一般配電・線間電圧測定"), /*#__PURE__*/React.createElement("td", null, "V結線（2台）・Y結線（3台）で運用")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "三相 VT"), /*#__PURE__*/React.createElement("td", null, "三相変圧器を1台で構成"), /*#__PURE__*/React.createElement("td", null, "中電圧配電・経済性重視"), /*#__PURE__*/React.createElement("td", null, "単台で済む")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "コンデンサ形 VT（CVT）"), /*#__PURE__*/React.createElement("td", null, "コンデンサ分圧＋誘導性結合"), /*#__PURE__*/React.createElement("td", null, "主に特別高圧（66 kV〜。高電圧ほど経済的）"), /*#__PURE__*/React.createElement("td", null, "鉄心 VT より絶縁設計が容易")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "接地形計器用変圧器（EVT / GPT）"), /*#__PURE__*/React.createElement("td", null, "三相 VT の中性点接地で零相電圧検出"), /*#__PURE__*/React.createElement("td", null, "非接地系の地絡検出"), /*#__PURE__*/React.createElement("td", null, "一次は Y 接地、", /*#__PURE__*/React.createElement("strong", null, "残留電圧用の巻線（通常は三次巻線）を開放Δ（ブロークンデルタ）"), "にして ", /*#__PURE__*/React.createElement("strong", null, "3V₀"), " を出力（残留回路の 3I₀ と対。計測用の二次 Y 巻線は別にある）"))))), /*#__PURE__*/React.createElement(Box, {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "VT 種別"), /*#__PURE__*/React.createElement("th", null, "構造"), /*#__PURE__*/React.createElement("th", null, "主用途"), /*#__PURE__*/React.createElement("th", null, "特記"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "単相 VT"), /*#__PURE__*/React.createElement("td", null, "単相変圧器を1〜3台組合せ"), /*#__PURE__*/React.createElement("td", null, "一般配電・線間電圧測定"), /*#__PURE__*/React.createElement("td", null, "V結線（2台）・Y結線（3台）で運用")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "三相 VT"), /*#__PURE__*/React.createElement("td", null, "三相変圧器を1台で構成"), /*#__PURE__*/React.createElement("td", null, "中電圧配電・経済性重視"), /*#__PURE__*/React.createElement("td", null, "単台で済む")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "コンデンサ形 VT（CVT）"), /*#__PURE__*/React.createElement("td", null, "コンデンサ分圧＋誘導性結合"), /*#__PURE__*/React.createElement("td", null, "主に特別高圧（66 kV〜。高電圧ほど経済的）"), /*#__PURE__*/React.createElement("td", null, "鉄心 VT より絶縁設計が容易")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "接地形計器用変圧器（EVT / GPT）"), /*#__PURE__*/React.createElement("td", null, "三相 VT の中性点接地で零相電圧検出"), /*#__PURE__*/React.createElement("td", null, "非接地系の地絡検出（配電用変電所の母線など）"), /*#__PURE__*/React.createElement("td", null, "一次は Y 接地、", /*#__PURE__*/React.createElement("strong", null, "残留電圧用の巻線（通常は三次巻線）を開放Δ（ブロークンデルタ）"), "にして ", /*#__PURE__*/React.createElement("strong", null, "3V₀"), " を出力（残留回路の 3I₀ と対。計測用の二次 Y 巻線は別にある）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "零相電圧検出器（ZPD）"), /*#__PURE__*/React.createElement("td", null, "コンデンサで分圧して零相電圧を検出"), /*#__PURE__*/React.createElement("td", null, "高圧需要家の DGR（PAS 付き DGR・キュービクル）"), /*#__PURE__*/React.createElement("td", null, "EVT の代わりに需要家側で使う（保護継電器メーカーのカタログは「コンデンサー接地形」の零相電圧検出器と書く）"))))), /*#__PURE__*/React.createElement(Box, {
   kind: "example",
   label: "ZCT と EVT の関係（因果理解）"
-}, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "ZCT"), " は", /*#__PURE__*/React.createElement("strong", null, "零相電流 I0"), " を、", /*#__PURE__*/React.createElement("strong", null, "EVT"), " は", /*#__PURE__*/React.createElement("strong", null, "零相電圧 V0"), " を検出する。非接地系（高圧配電のΔ系）では地絡時に I0 と V0 が同時に発生するため、両者を組み合わせて方向判定（DGR）に使う。地絡方向継電器の入力は ZCT＋EVT のセットが定石。")), /*#__PURE__*/React.createElement(KakomonAskedHere, {
+}, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "ZCT"), " は", /*#__PURE__*/React.createElement("strong", null, "零相電流 I0"), " を、", /*#__PURE__*/React.createElement("strong", null, "EVT"), " は", /*#__PURE__*/React.createElement("strong", null, "零相電圧 V0"), " を検出する。非接地系（高圧配電のΔ系）では地絡時に I0 と V0 が同時に発生するため、両者を組み合わせて方向判定（DGR）に使う。地絡方向継電器の入力は ZCT（零相電流）と零相電圧のセット。零相電圧を採る機器は", /*#__PURE__*/React.createElement("strong", null, "設置場所で違う"), "：配電用変電所側は EVT、高圧需要家（PAS 内蔵 DGR・キュービクル）は ZPD（零相電圧検出器・コンデンサ形）が通常。")), /*#__PURE__*/React.createElement(KakomonAskedHere, {
   id: "shurui",
   page: "keiki-hensei",
   onNav: onNav
@@ -25523,7 +26169,25 @@ const KeikiHenseiPage = ({
     e.preventDefault();
     onNav("kaihei-hogo");
   }
-}, "2.6 開閉装置・保護継電器（hub）"), " — センサー→判断→実行の3役割マップ（このページはセンサー担当）"))), /*#__PURE__*/React.createElement("h2", {
+}, "2.6 開閉装置・保護継電器（hub）"), " — センサー→判断→実行の3役割マップ（このページはセンサー担当）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("henatsuki", "kakomon");
+  }
+}, "2.1 変圧器 10節 出題実績"), " — 計器用変成器の過去問（略称「変」）のカードはこちらに並ぶ"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("shadanki");
+  }
+}, "2.4 遮断器・断路器"), " — CT・VT の信号を受けた継電器の指令で、実際に電流を切る実行側"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("tanraku-ocr", "ocr");
+  }
+}, "2.1.2 短絡電流 5節 OCR の動作時間"), " — CT の二次電流から OCR のタップ・タイムレバーで動作時間を出す計算"))), /*#__PURE__*/React.createElement("h2", {
   id: "self-check"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -26460,7 +27124,13 @@ const ShadankiPage = ({
     e.preventDefault();
     onNav("keiki-hensei");
   }
-}, "2.3 計器用変成器（VT・CT）"), " — 事故電流を検出して知らせるセンサー側"))), /*#__PURE__*/React.createElement("h2", {
+}, "2.3 計器用変成器（VT・CT）"), " — 事故電流を検出して知らせるセンサー側"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("zetsuen-hakai");
+  }
+}, "5.3 絶縁破壊・絶縁協調"), " — SF₆ ガスの絶縁耐力と GIS（遮断器で消弧に使うガスを、機器の絶縁にも使う）"))), /*#__PURE__*/React.createElement("h2", {
   id: "self-check"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -26549,7 +27219,7 @@ const HogoKeidenPage = ({
 }, "2."), "設備を歩く — CT/VT → 継電器 → CB"), /*#__PURE__*/React.createElement("p", null, "複数の継電器が同じ CT・VT の二次出力を共有することが多い（OCR・差動・電力計が同一 CT を、UVR・電圧計が同一 VT を共有等）。接続継電器の合計 VA である ", /*#__PURE__*/React.createElement("strong", null, "CT 負担"), "が定格を超えないよう注意する（詳細は計器用変成器ページ）。"), /*#__PURE__*/React.createElement(Box, {
   kind: "tip",
   label: "入力源と継電器の対応"
-}, /*#__PURE__*/React.createElement("ul", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "CT（電流センサー）"), " → OCR(51) / OCGR(51G) / 差動(87) 等の電流系継電器"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "VT（電圧センサー）"), " → UVR(27) / OVR(59) 等の電圧系継電器、距離継電器は CT+VT 両方"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "ZCT（零相電流）＋ EVT（零相電圧）"), " → DGR(67G) の方向判定セット"))), /*#__PURE__*/React.createElement(SectionCheck, {
+}, /*#__PURE__*/React.createElement("ul", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "CT（電流センサー）"), " → OCR(51) / OCGR(51G) / 差動(87) 等の電流系継電器"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "VT（電圧センサー）"), " → UVR(27) / OVR(59) 等の電圧系継電器、距離継電器は CT+VT 両方"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "ZCT（零相電流）＋ 零相電圧センサ（変電所側は EVT、需要家側は ZPD）"), " → DGR(67G) の方向判定セット"))), /*#__PURE__*/React.createElement(SectionCheck, {
   pageId: "hogo-keiden",
   sectionId: "setsubi"
 }), /*#__PURE__*/React.createElement("h2", {
@@ -27204,7 +27874,7 @@ const HogoKeidenPage = ({
   className: "table-wrap"
 }, /*#__PURE__*/React.createElement("table", {
   className: "data"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "地絡の場所"), /*#__PURE__*/React.createElement("th", null, "地絡電流の方向"), /*#__PURE__*/React.createElement("th", null, "DGRの動作"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "自構内の地絡"), /*#__PURE__*/React.createElement("td", null, "「構内向き」"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "動作"))), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "隣接回路の地絡"), /*#__PURE__*/React.createElement("td", null, "「構外向き」"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "不動作"), "（もらい事故防止）"))))), /*#__PURE__*/React.createElement("p", null, "DGR の入力は ", /*#__PURE__*/React.createElement("strong", null, "ZCT（零相電流）＋ EVT（零相電圧）"), " のセット（詳細は計器用変成器ページ）。"), /*#__PURE__*/React.createElement(KakomonAskedHere, {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "地絡の場所"), /*#__PURE__*/React.createElement("th", null, "地絡電流の方向"), /*#__PURE__*/React.createElement("th", null, "DGRの動作"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "自構内の地絡"), /*#__PURE__*/React.createElement("td", null, "「構内向き」"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "動作"))), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "隣接回路の地絡"), /*#__PURE__*/React.createElement("td", null, "「構外向き」"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "不動作"), "（もらい事故防止）"))))), /*#__PURE__*/React.createElement("p", null, "DGR の入力は ", /*#__PURE__*/React.createElement("strong", null, "ZCT（零相電流）＋ 零相電圧"), " のセット。零相電圧は、変電所側なら EVT、高圧需要家なら ZPD で採る（詳細は計器用変成器ページ）。"), /*#__PURE__*/React.createElement(KakomonAskedHere, {
   id: "tokusei",
   page: "hogo-keiden",
   onNav: onNav
@@ -27294,7 +27964,7 @@ const HogoKeidenPage = ({
   id: "seigo"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
-}, "8."), "正誤判定の急所"), /*#__PURE__*/React.createElement(SeigoTable, null, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "命題"), /*#__PURE__*/React.createElement("th", null, "判定"), /*#__PURE__*/React.createElement("th", null, "理由"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "差動継電器は変圧器の内部故障を検出する"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "正")), /*#__PURE__*/React.createElement("td", null, "87 が変圧器の巻線内部故障の主保護")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "OCR の反限時特性は電流が大きいほど短時間で動作する"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "正")), /*#__PURE__*/React.createElement("td", null, "重大事故ほど早期遮断の論理")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "距離継電器は事故点までのインピーダンスで動作する"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "正")), /*#__PURE__*/React.createElement("td", null, "事故点までの Z が整定値以下になると動作")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "地絡方向継電器（DGR）は電流の大きさだけで地絡を判定する"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "誤")), /*#__PURE__*/React.createElement("td", null, "大きさに加え方向（位相）も判定")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "OCR は地絡保護に用いる継電器である"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "誤")), /*#__PURE__*/React.createElement("td", null, "OCR は過電流（短絡）保護。地絡は OCGR / DGR")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "差動継電器は外部短絡でも誤動作する"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "誤")), /*#__PURE__*/React.createElement("td", null, "外部短絡では原理上は差が出ない。CT 飽和などで出る差電流は比率差動特性で抑えるので誤動作しない")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "UVR は電圧が整定値以下になったとき動作する"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "正")), /*#__PURE__*/React.createElement("td", null, "不足電圧継電器（27）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "OVR は電圧が整定値以上になったとき動作する"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "正")), /*#__PURE__*/React.createElement("td", null, "過電圧継電器（59）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "定限時特性は電流が大きいほど早く動作する"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "誤")), /*#__PURE__*/React.createElement("td", null, "定限時は一定時間。反限時の説明と混同")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "器具番号 87 は差動継電器である"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "正")), /*#__PURE__*/React.createElement("td", null, "ANSI/IEEE C37.2・JEM 1090 とも 87 は差動継電器。ただし両者の番号は全部が同じとは限らない（距離継電器は JEM 44・ANSI 21。3節の比較表の注）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "DGR の入力には ZCT と EVT を用いる"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "正")), /*#__PURE__*/React.createElement("td", null, "零相電流と零相電圧の両方で方向判定")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "OCR は時限協調により上流より下流を早く動作させる"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "正")), /*#__PURE__*/React.createElement("td", null, "下流先動作・上流バックアップが時限協調の原則")))), /*#__PURE__*/React.createElement(SectionCheck, {
+}, "8."), "正誤判定の急所"), /*#__PURE__*/React.createElement(SeigoTable, null, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "命題"), /*#__PURE__*/React.createElement("th", null, "判定"), /*#__PURE__*/React.createElement("th", null, "理由"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "差動継電器は変圧器の内部故障を検出する"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "正")), /*#__PURE__*/React.createElement("td", null, "87 が変圧器の巻線内部故障の主保護")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "OCR の反限時特性は電流が大きいほど短時間で動作する"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "正")), /*#__PURE__*/React.createElement("td", null, "重大事故ほど早期遮断の論理")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "距離継電器は事故点までのインピーダンスで動作する"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "正")), /*#__PURE__*/React.createElement("td", null, "事故点までの Z が整定値以下になると動作")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "地絡方向継電器（DGR）は電流の大きさだけで地絡を判定する"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "誤")), /*#__PURE__*/React.createElement("td", null, "大きさに加え方向（位相）も判定")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "OCR は地絡保護に用いる継電器である"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "誤")), /*#__PURE__*/React.createElement("td", null, "OCR は過電流（短絡）保護。地絡は OCGR / DGR")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "差動継電器は外部短絡でも誤動作する"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "誤")), /*#__PURE__*/React.createElement("td", null, "外部短絡では原理上は差が出ない。CT 飽和などで出る差電流は比率差動特性で抑えるので誤動作しない")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "UVR は電圧が整定値以下になったとき動作する"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "正")), /*#__PURE__*/React.createElement("td", null, "不足電圧継電器（27）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "OVR は電圧が整定値以上になったとき動作する"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "正")), /*#__PURE__*/React.createElement("td", null, "過電圧継電器（59）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "定限時特性は電流が大きいほど早く動作する"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "誤")), /*#__PURE__*/React.createElement("td", null, "定限時は一定時間。反限時の説明と混同")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "器具番号 87 は差動継電器である"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "正")), /*#__PURE__*/React.createElement("td", null, "ANSI/IEEE C37.2・JEM 1090 とも 87 は差動継電器。ただし両者の番号は全部が同じとは限らない（距離継電器は JEM 44・ANSI 21。3節の比較表の注）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "DGR の入力には ZCT と零相電圧センサを用いる"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "正")), /*#__PURE__*/React.createElement("td", null, "零相電流と零相電圧の両方で方向判定。零相電圧センサは変電所側なら EVT、高圧需要家なら ZPD")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "OCR は時限協調により上流より下流を早く動作させる"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "正")), /*#__PURE__*/React.createElement("td", null, "下流先動作・上流バックアップが時限協調の原則")))), /*#__PURE__*/React.createElement(SectionCheck, {
   pageId: "hogo-keiden",
   sectionId: "seigo"
 }), /*#__PURE__*/React.createElement("h2", {
@@ -27349,7 +28019,13 @@ const HogoKeidenPage = ({
     e.preventDefault();
     onNav("haiden", "hogo");
   }
-}, "4.1 配電線路 6節"), " — 配電用変電所の OCR・DGR・再閉路と、区分開閉器・高圧カットアウトの配置"))), /*#__PURE__*/React.createElement("h2", {
+}, "4.1 配電線路 6節"), " — 配電用変電所の OCR・DGR・再閉路と、区分開閉器・高圧カットアウトの配置"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("kaihei-hogo");
+  }
+}, "2.6 開閉装置・保護継電器（hub）"), " — センサー→判断→実行の3役割マップ（このページは判断担当）"))), /*#__PURE__*/React.createElement("h2", {
   id: "self-check"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -27581,7 +28257,7 @@ const KaiheiHogoPage = ({
   className: "table-wrap"
 }, /*#__PURE__*/React.createElement("table", {
   className: "data"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "役割"), /*#__PURE__*/React.createElement("th", null, "アナロジー"), /*#__PURE__*/React.createElement("th", null, "機能"), /*#__PURE__*/React.createElement("th", null, "代表機器"), /*#__PURE__*/React.createElement("th", null, "詳細ページ"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "センサー")), /*#__PURE__*/React.createElement("td", null, "監視カメラ"), /*#__PURE__*/React.createElement("td", null, "系統の電流・電圧を計器用に縮小"), /*#__PURE__*/React.createElement("td", null, "CT・VT・ZCT・EVT"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("a", {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "役割"), /*#__PURE__*/React.createElement("th", null, "アナロジー"), /*#__PURE__*/React.createElement("th", null, "機能"), /*#__PURE__*/React.createElement("th", null, "代表機器"), /*#__PURE__*/React.createElement("th", null, "詳細ページ"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "センサー")), /*#__PURE__*/React.createElement("td", null, "監視カメラ"), /*#__PURE__*/React.createElement("td", null, "系統の電流・電圧を計器用に縮小"), /*#__PURE__*/React.createElement("td", null, "CT・VT・ZCT・EVT・ZPD"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("a", {
   href: "#",
   onClick: e => {
     e.preventDefault();
@@ -27717,7 +28393,7 @@ const KaiheiHogoPage = ({
 }, "7."), "引っかけ・誤答ポイント"), /*#__PURE__*/React.createElement(Box, {
   kind: "warn",
   label: "3役割を横断するトラップ"
-}, /*#__PURE__*/React.createElement("ul", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "CT 二次開放を「過大電流で焼損」と誤認"), " — 一次電流が全量励磁電流化し鉄心が磁気飽和する。起きるのは2つで、①二次に異常高電圧（絶縁破壊・感電）、②磁束過大による鉄損の増大（発熱・焼損）。二次の過電流ではない（R06下 問7 の空欄は「電圧」と「鉄損」）。CT の禁則は開放 NG、VT は短絡 NG（左右対称で混同最多）。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "断路器(DS)で事故電流を切れると誤認"), " — DS はアーク消弧能力がなく、負荷電流が流れていないときの電路分離専用。投入は DS→CB、開放は CB→DS の順を逆にすると DS が焼損する。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "GIS は圧縮空気で絶縁と誤認"), " — GIS は SF6 ガス。圧縮空気を使うのは空気遮断器(ABB)。VCB は真空で消弧（SF6 ではない）。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "GIS の SF6 を「大気圧以下」と誤認"), " — 大気圧を超える圧力で封入する。R01 問6・R07上 問6 では「大気圧以下」が誤りの肢、R08上 問14(1) では「大気圧よりも高い圧力で使用」が正しい記述として出た。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "DGR を「大きさだけで判定」と誤認"), " — DGR は大きさに加え方向（位相）も判定し、自構内向きのみ動作して、構外地絡での不要動作（もらい事故）を防ぐ。入力は ZCT（零相電流）＋EVT（零相電圧）のセット。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "差動継電器(87)が外部短絡でも動作と誤認"), " — 87 は内部故障のみ動作。外部短絡では一次・二次の差が出ず誤動作しない（保護範囲が内部に限定）。"))), /*#__PURE__*/React.createElement(SectionCheck, {
+}, /*#__PURE__*/React.createElement("ul", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "CT 二次開放を「過大電流で焼損」と誤認"), " — 一次電流が全量励磁電流化し鉄心が磁気飽和する。起きるのは2つで、①二次に異常高電圧（絶縁破壊・感電）、②磁束過大による鉄損の増大（発熱・焼損）。二次の過電流ではない（R06下 問7 の空欄は「電圧」と「鉄損」）。CT の禁則は開放 NG、VT は短絡 NG（左右対称で混同最多）。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "断路器(DS)で事故電流を切れると誤認"), " — DS はアーク消弧能力がなく、負荷電流が流れていないときの電路分離専用。投入は DS→CB、開放は CB→DS の順を逆にすると DS が焼損する。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "GIS は圧縮空気で絶縁と誤認"), " — GIS は SF6 ガス。圧縮空気を使うのは空気遮断器(ABB)。VCB は真空で消弧（SF6 ではない）。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "GIS の SF6 を「大気圧以下」と誤認"), " — 大気圧を超える圧力で封入する。R01 問6・R07上 問6 では「大気圧以下」が誤りの肢、R08上 問14(1) では「大気圧よりも高い圧力で使用」が正しい記述として出た。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "DGR を「大きさだけで判定」と誤認"), " — DGR は大きさに加え方向（位相）も判定し、自構内向きのみ動作して、構外地絡での不要動作（もらい事故）を防ぐ。入力は ZCT（零相電流）＋零相電圧のセット（零相電圧は変電所側なら EVT、高圧需要家なら ZPD で採る）。"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "差動継電器(87)が外部短絡でも動作と誤認"), " — 87 は内部故障のみ動作。外部短絡では一次・二次の差が出ず誤動作しない（保護範囲が内部に限定）。"))), /*#__PURE__*/React.createElement(SectionCheck, {
   pageId: "kaihei-hogo",
   sectionId: "trap"
 }), /*#__PURE__*/React.createElement("h2", {
@@ -27731,7 +28407,7 @@ const KaiheiHogoPage = ({
   id: "kakomon"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
-}, "9."), "出題実績（開閉装置・保護の H18〜R07 は全15問）"), /*#__PURE__*/React.createElement("p", null, "開閉装置・保護（略称「開」）の H18〜R07 の15問の内訳は、", /*#__PURE__*/React.createElement("strong", null, "GIS 5問"), "、", /*#__PURE__*/React.createElement("strong", null, "避雷器 4問"), "、開閉装置の働きと遮断器の種類 3問、過電流継電器 2問（限時特性の名前と、短絡電流から動作時間を出す計算の R01 問8）、保護リレーと再閉路 1問（H30 問6。分野は架空送電）。ほぼ同じ文章の組が2つ（避雷器の R07下 問6 と R02 問9、GIS の R07上 問6 と R01 問6）ある。計器用変成器の問（R06下 問7 ほか）は略称「変」なので、カードは 2.1 変圧器のページにある。真空遮断器の H25 問7 は略称「配」なので、カードは 4.1 配電線路のページにある。"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "H18〜R07 の開閉装置・保護（略称「開」）の全15問"), "について、", /*#__PURE__*/React.createElement("strong", null, "何が問われたか"), "を1行に書き起こした。カードの「この節で解く」で該当の節へ飛び、読んだら各節の「ここが問われた過去問」から戻る（決め手が別のページの節にある問も、その節の「ここが問われた過去問」から戻れる）。正答は閉じてあるので、先に自分で解く。", /*#__PURE__*/React.createElement("strong", null, "このページだけで決め手が分かるのは1問"), "。このページは3役割の地図で、機器ごとの決め手は機能別のページにあるので、14問は決め手が別のページ（2.4 遮断器・断路器・2.5 保護継電器・5.3 絶縁破壊・5.1 電気材料・2.1 変圧器・2.1.2 短絡電流・5.2 電力系統・3.1 架空送電・4.1 配電線路）にある。そのうち12問は別のページの節で決め手まで分かり（印は○）、2問は一部がどのページにも無い（印は△）。足りないものは各カードに書いた。"), /*#__PURE__*/React.createElement("p", {
+}, "9."), "出題実績（開閉装置・保護の H18〜R07 は全15問）"), /*#__PURE__*/React.createElement("p", null, "開閉装置・保護（略称「開」）の H18〜R07 の15問の内訳は、", /*#__PURE__*/React.createElement("strong", null, "GIS 5問"), "、", /*#__PURE__*/React.createElement("strong", null, "避雷器 4問"), "、開閉装置の働きと遮断器の種類 3問、過電流継電器 2問（限時特性の名前と、短絡電流から動作時間を出す計算の R01 問8）、保護リレーと再閉路 1問（H30 問6。分野は架空送電）。ほぼ同じ文章の組が2つ（避雷器の R07下 問6 と R02 問9、GIS の R07上 問6 と R01 問6）ある。計器用変成器の問（R06下 問7 ほか）は略称「変」なので、カードは 2.1 変圧器のページにある。真空遮断器の H25 問7 は略称「配」なので、カードは 4.1 配電線路のページにある。"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "H18〜R07 の開閉装置・保護（略称「開」）の全15問"), "について、", /*#__PURE__*/React.createElement("strong", null, "何が問われたか"), "を1行に書き起こした。カードの「この節で解く」で該当の節へ飛び、読んだら各節の「ここが問われた過去問」から戻る（決め手が別のページの節にある問も、その節の「ここが問われた過去問」から戻れる）。正答は閉じてあるので、先に自分で解く。", /*#__PURE__*/React.createElement("strong", null, "このページだけで決め手が分かるのは1問"), "。このページは3役割の地図で、機器ごとの決め手は機能別のページにあるので、14問は決め手が別のページ（2.4 遮断器・断路器・2.5 保護継電器・5.3 絶縁破壊・5.1 電気材料・2.1 変圧器・2.1.2 短絡電流・5.2 電力系統・3.1 架空送電・4.1 配電線路）にある。決め手まで分かる問は印が○、一部がどのページにも無い問は△で、数は表のすぐ下の「Wiki で解けるか」に出る（表は2つに分かれ、カードの印から数える）。足りないものがある問は、各カードに書いた。"), /*#__PURE__*/React.createElement("p", {
   style: {
     fontSize: 13,
     color: "var(--ink-soft)"
@@ -28844,7 +29520,19 @@ const ChichuuSoudenPage = ({
     e.preventDefault();
     onNav("zetsuen-hakai");
   }
-}, "5.3 絶縁破壊・絶縁協調"), " — 同軸構造の電界分担・水トリー・部分放電の機構"))), /*#__PURE__*/React.createElement("h2", {
+}, "5.3 絶縁破壊・絶縁協調"), " — 同軸構造の電界分担・水トリー・部分放電の機構"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("haiden");
+  }
+}, "4.1 配電線路"), " — 地中配電線の設備（布設方式の比べ方はこのページの7節）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("numbers");
+  }
+}, "R2 頻出数値暗記シート"), " — tanδ・充電電流などの数値をほかの分野とまとめて見直す"))), /*#__PURE__*/React.createElement("h2", {
   id: "self-check"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -30859,7 +31547,13 @@ const DenryokuKeitouPage = ({
   kind: "tip",
   label: "負荷持続曲線とベース・ミドル・ピーク",
   id: "fuka-jizoku"
-}, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "負荷持続曲線"), "は、年間8760時間を通じて各負荷レベルが何時間持続するかを表したグラフ。これを使って電源を割り当てる。"), /*#__PURE__*/React.createElement("ul", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "ベース負荷"), " — 年間ほぼ常時必要な最低限の電力。原子力・石炭火力・大型水力で賄う"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "ミドル負荷"), " — 昼間・平日に追加的に必要。LNG・石油火力で対応"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "ピーク負荷"), " — 夏の猛暑日・冬の厳寒日など年間数十〜数百時間のみ。揚水・ガスタービンで対応"))), /*#__PURE__*/React.createElement(KakomonAskedHere, {
+}, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "負荷持続曲線"), "は、年間8760時間を通じて各負荷レベルが何時間持続するかを表したグラフ。これを使って電源を割り当てる。"), /*#__PURE__*/React.createElement("ul", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "ベース負荷"), " — 年間ほぼ常時必要な最低限の電力。発電コストが低く、昼夜を問わず安定して運転できる電源（ベースロード電源）で賄う：原子力・石炭火力・", /*#__PURE__*/React.createElement("strong", null, "一般水力（流れ込み式）"), "・地熱"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "ミドル負荷"), " — 昼間・平日に追加的に必要。天然ガス（LNG）火力などで対応"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "ピーク負荷"), " — 負荷持続曲線の最上部で、1年のうち持続する時間が短い部分（夏の猛暑日・冬の厳寒日の昼間など）。発電コストは高いが出力を素早く変えられる石油火力・", /*#__PURE__*/React.createElement("strong", null, "揚水式水力"), "などで対応")), /*#__PURE__*/React.createElement("p", {
+  style: {
+    fontSize: 13,
+    color: "var(--ink-soft)",
+    margin: "4px 0 0"
+  }
+}, "電源の区分は第4次エネルギー基本計画（2014年4月）による。同じ水力でも、流れ込み式の一般水力はベース、揚水式はピークで、区分が分かれる。同計画では石炭はベースロード電源に区分され、ミドルには入れていない。石油は同計画で「ピーク電源及び調整電源」とされている（2026-12-17照合。原子力委員会の配布資料にある本文の写しによる）。")), /*#__PURE__*/React.createElement(KakomonAskedHere, {
   id: "fuka-jizoku",
   page: "denryoku-keitou",
   onNav: onNav
@@ -30967,7 +31661,25 @@ const DenryokuKeitouPage = ({
     e.preventDefault();
     onNav("haiden", "denatsu-chosei");
   }
-}, "4.1 配電線路 7節"), " — 電圧を適正範囲に保つ手段（LRT・SVR・柱上変圧器のタップ・太線化）"))), /*#__PURE__*/React.createElement("h2", {
+}, "4.1 配電線路 7節"), " — 電圧を適正範囲に保つ手段（LRT・SVR・柱上変圧器のタップ・太線化）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("henatsuki");
+  }
+}, "2.1 変圧器（基礎ハブ）"), " — 交直変換所・消弧リアクトルを置く変電所の機器と、変圧器の本体"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("pz-heikou");
+  }
+}, "2.1.1 %Z・基準容量換算・並行運転"), " — 変圧器の負荷分担（定格容量 ÷ 自己容量基準の %Z に比例）。3節の発電機の出力の変化分の分担（定格出力 ÷ 速度調定率に比例）と同じ形"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("zetsuen-hakai");
+  }
+}, "5.3 絶縁破壊・絶縁協調"), " — 6節の中性点接地方式で決まる異常電圧の大きさが、絶縁の設計に効く側"))), /*#__PURE__*/React.createElement("h2", {
   id: "self-check"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -32178,7 +32890,13 @@ const ZetsuenHakaiPage = ({
     e.preventDefault();
     onNav("denryoku-keitou");
   }
-}, "5.2 電力系統・需給運用"), " — 中性点接地方式と異常電圧のトレードオフ"))), /*#__PURE__*/React.createElement("h2", {
+}, "5.2 電力系統・需給運用"), " — 中性点接地方式と異常電圧のトレードオフ"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("henatsuki", "hozen");
+  }
+}, "2.1 変圧器 保全・診断"), " — 絶縁抵抗・tanδ の測定で巻線の絶縁の劣化を見る（H30 問7）"))), /*#__PURE__*/React.createElement("h2", {
   id: "self-check"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -33150,7 +33868,17 @@ const StrategyBMondaiPage = ({
 }, "5."), "計算ミス防止チェックリスト"), /*#__PURE__*/React.createElement("p", null, "問題を解き終えたら、提出前に以下を確認する:"), /*#__PURE__*/React.createElement(Box, {
   kind: "warn",
   label: "提出前チェック"
-}, /*#__PURE__*/React.createElement("ul", null, /*#__PURE__*/React.createElement("li", null, "単位が揃っているか（[kW]・[W]の混在、[kV]・[V]の混在）"), /*#__PURE__*/React.createElement("li", null, "三相か単相かに応じた係数（√3 or 2）を使っているか"), /*#__PURE__*/React.createElement("li", null, "sinφを正しく計算したか（cosφとsinφを取り違えていないか）"), /*#__PURE__*/React.createElement("li", null, "求めたのが「送電端」か「受電端」か問題と一致しているか"), /*#__PURE__*/React.createElement("li", null, "効率η: 出力側はηを掛け、入力側はηで割っているか")))), /*#__PURE__*/React.createElement(PageNav, {
+}, /*#__PURE__*/React.createElement("ul", null, /*#__PURE__*/React.createElement("li", null, "単位が揃っているか（[kW]・[W]の混在、[kV]・[V]の混在）"), /*#__PURE__*/React.createElement("li", null, "三相か単相かに応じた係数（√3 or 2）を使っているか"), /*#__PURE__*/React.createElement("li", null, "sinφを正しく計算したか（cosφとsinφを取り違えていないか）"), /*#__PURE__*/React.createElement("li", null, "求めたのが「送電端」か「受電端」か問題と一致しているか"), /*#__PURE__*/React.createElement("li", null, "効率η: 出力側はηを掛け、入力側はηで割っているか")), /*#__PURE__*/React.createElement("p", {
+  style: {
+    margin: "6px 0 0"
+  }
+}, "問題文の取り違え（送電端と受電端・相電圧と線間電圧など）の型は ", /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("strategy-traps");
+  }
+}, "S3 引っかけパターン集"), " に並べた。"))), /*#__PURE__*/React.createElement(PageNav, {
   prev: {
     id: "strategy-last3days",
     title: "S1 試験直前3日チェックリスト"
@@ -33304,7 +34032,7 @@ const StrategyTrapsPage = ({
   tex: "P_{loss} = 3I^2R"
 }))), /*#__PURE__*/React.createElement(Box, {
   kind: "warn",
-  label: "パターン12：受電端電力率と送電端力率の混同（電力 H21〜R8上 の22回で、両者を区別させる問は見つからず）"
+  label: "パターン12：受電端力率と送電端力率の混同（電力 H21〜R8上 の22回で、両者を区別させる問は見つからず）"
 }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "誤答"), "：「送電線路の電力損失計算に受電端力率cosφrを使う」と「送電端力率cosφsを使う」の混乱"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "理由"), "：一般に負荷（受電端）の力率が与えられることが多く、線電流Iも ", /*#__PURE__*/React.createElement(Eq, {
   tex: "P/(\\sqrt{3}\\,V_r\\cos\\phi_r)"
 }), " で求める。問題文の「力率」がどこの点のものかを必ず確認する。"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "正解"), "：問題文を読み、力率の基準点（送電端か受電端か）を最初に確認する。")), /*#__PURE__*/React.createElement("h2", {
@@ -33343,7 +34071,25 @@ const StrategyTrapsPage = ({
 }, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "カテゴリ"), /*#__PURE__*/React.createElement("th", null, "収録数"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "操作・手順系"), /*#__PURE__*/React.createElement("td", null, "3パターン")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "効率・エネルギー計算系"), /*#__PURE__*/React.createElement("td", null, "3パターン")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "自然エネルギー系"), /*#__PURE__*/React.createElement("td", null, "2パターン")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "送配電・電圧系"), /*#__PURE__*/React.createElement("td", null, "4パターン")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "機器特性系"), /*#__PURE__*/React.createElement("td", null, "5パターン")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "合計")), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "17パターン")))))), /*#__PURE__*/React.createElement(Box, {
   kind: "tip",
   label: "関連ページ"
-}, /*#__PURE__*/React.createElement("ul", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "試験直前3日チェックリスト"), " — 引っかけを事前チェック"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "B問題得点戦略"), " — 計算問題の引っかけ対策"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "頻出計算パターン集"), " — 正しい計算の型")))), /*#__PURE__*/React.createElement(PageNav, {
+}, /*#__PURE__*/React.createElement("ul", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("strategy-last3days");
+  }
+}, "S1 試験直前3日チェックリスト"), " — 引っかけを事前チェック"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("strategy-bmondai");
+  }
+}, "S2 B問題得点戦略"), " — 計算問題の引っかけ対策"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("calc-patterns");
+  }
+}, "R1 頻出計算パターン集"), " — 正しい計算の型")))), /*#__PURE__*/React.createElement(PageNav, {
   prev: {
     id: "strategy-bmondai",
     title: "S2 B問題得点戦略"
@@ -33791,7 +34537,34 @@ const CalcPatternsPage = ({
 }, /*#__PURE__*/React.createElement("p", null, "10 MVA 基準で変圧器 %Z=8%、系統側 %Z=2%。二次側短絡電流（定格電流の何倍か）は?"), /*#__PURE__*/React.createElement(Solution, null, /*#__PURE__*/React.createElement("p", null, "合成 %Z = 8 + 2 = 10%"), /*#__PURE__*/React.createElement("p", null, "I_s / I_n = 100 / 10 = ", /*#__PURE__*/React.createElement("strong", null, "10倍")))), /*#__PURE__*/React.createElement(Box, {
   kind: "example",
   label: "例題イメージ（並列運転）"
-}, /*#__PURE__*/React.createElement("p", null, "変圧器A: 100 kVA, %Z=4%／B: 200 kVA, %Z=5%。合計負荷 240 kVA のとき各機分担は?"), /*#__PURE__*/React.createElement(Solution, null, /*#__PURE__*/React.createElement("p", null, "P_n/%Z 比: A = 100/4 = 25／B = 200/5 = 40"), /*#__PURE__*/React.createElement("p", null, "分担比 A:B = 25:40 = 5:8"), /*#__PURE__*/React.createElement("p", null, "A = 240 × 5/13 = ", /*#__PURE__*/React.createElement("strong", null, "92.3 kVA")), /*#__PURE__*/React.createElement("p", null, "B = 240 × 8/13 = ", /*#__PURE__*/React.createElement("strong", null, "147.7 kVA"))))), /*#__PURE__*/React.createElement(PageNav, {
+}, /*#__PURE__*/React.createElement("p", null, "変圧器A: 100 kVA, %Z=4%／B: 200 kVA, %Z=5%。合計負荷 240 kVA のとき各機分担は?"), /*#__PURE__*/React.createElement(Solution, null, /*#__PURE__*/React.createElement("p", null, "P_n/%Z 比: A = 100/4 = 25／B = 200/5 = 40"), /*#__PURE__*/React.createElement("p", null, "分担比 A:B = 25:40 = 5:8"), /*#__PURE__*/React.createElement("p", null, "A = 240 × 5/13 = ", /*#__PURE__*/React.createElement("strong", null, "92.3 kVA")), /*#__PURE__*/React.createElement("p", null, "B = 240 × 8/13 = ", /*#__PURE__*/React.createElement("strong", null, "147.7 kVA")))), /*#__PURE__*/React.createElement(Box, {
+  kind: "tip",
+  label: "関連ページ"
+}, /*#__PURE__*/React.createElement("ul", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("kakuu-souden", "formula");
+  }
+}, "3.1 架空送電 7節 公式マップ"), " — 4節の電圧降下の式の出どころと、近似が成り立つ条件"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("tanraku-ocr");
+  }
+}, "2.1.2 短絡電流・遮断器容量・OCR整定"), " — 6節の短絡電流を、%Z の合成から遮断器の選定・OCR の動作時間まで解く"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("scale-ladder");
+  }
+}, "R5 規模感（桁のはしご）"), " — 出した答えの桁が現実の設備に合うかを確かめる"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("strategy-traps");
+  }
+}, "S3 引っかけパターン集"), " — 式は合っているのに数値を取り違える型（送電端と受電端・相電圧と線間電圧など）")))), /*#__PURE__*/React.createElement(PageNav, {
   prev: {
     id: "strategy-traps",
     title: "S3 引っかけパターン集"
@@ -33875,7 +34648,18 @@ const NumbersPage = ({
   className: "table-wrap"
 }, /*#__PURE__*/React.createElement("table", {
   className: "data"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "項目"), /*#__PURE__*/React.createElement("th", null, "XLPEケーブル"), /*#__PURE__*/React.createElement("th", null, "OFケーブル"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "絶縁材料"), /*#__PURE__*/React.createElement("td", null, "架橋ポリエチレン"), /*#__PURE__*/React.createElement("td", null, "絶縁油含浸紙")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "最高使用電圧"), /*#__PURE__*/React.createElement("td", null, "500 kV 以上対応"), /*#__PURE__*/React.createElement("td", null, "500 kV 対応")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "保守"), /*#__PURE__*/React.createElement("td", null, "簡単（油圧管理不要）"), /*#__PURE__*/React.createElement("td", null, "給油設備が必要")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "熱抵抗"), /*#__PURE__*/React.createElement("td", null, "小（許容電流大）"), /*#__PURE__*/React.createElement("td", null, "やや大")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "普及状況"), /*#__PURE__*/React.createElement("td", null, "現在の主流"), /*#__PURE__*/React.createElement("td", null, "旧来方式")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "誘電正接 tanδ"), /*#__PURE__*/React.createElement("td", null, "非常に小さい（約0.0003）"), /*#__PURE__*/React.createElement("td", null, "やや大きい（約0.003）"))))), /*#__PURE__*/React.createElement(Box, {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "項目"), /*#__PURE__*/React.createElement("th", null, "XLPEケーブル"), /*#__PURE__*/React.createElement("th", null, "OFケーブル"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "絶縁材料"), /*#__PURE__*/React.createElement("td", null, "架橋ポリエチレン"), /*#__PURE__*/React.createElement("td", null, "絶縁油含浸紙")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "最高使用電圧"), /*#__PURE__*/React.createElement("td", null, "500 kV 以上対応"), /*#__PURE__*/React.createElement("td", null, "500 kV 対応")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "保守"), /*#__PURE__*/React.createElement("td", null, "簡単（油圧管理不要）"), /*#__PURE__*/React.createElement("td", null, "給油設備が必要")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "熱抵抗"), /*#__PURE__*/React.createElement("td", null, "小（許容電流大）"), /*#__PURE__*/React.createElement("td", null, "やや大")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "普及状況"), /*#__PURE__*/React.createElement("td", null, "現在の主流"), /*#__PURE__*/React.createElement("td", null, "旧来方式")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "誘電正接 tanδ"), /*#__PURE__*/React.createElement("td", null, "非常に小さい（約0.0003）"), /*#__PURE__*/React.createElement("td", null, "やや大きい（約0.003）"))))), /*#__PURE__*/React.createElement("p", {
+  style: {
+    fontSize: "13px",
+    color: "var(--ink-mute)"
+  }
+}, "tanδ の値は教材でよく使われる目安で、文献により幅がある（", /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav("chichuu-souden");
+  }
+}, "3.2 地中送電"), "の表は XLPE 0.0003〜0.001・OF 0.002〜0.004）。一次資料では確かめていない。試験センター公表の電力の問題冊子の地中ケーブルの問題には、ケーブルの種類ごとの tanδ の値は出ていない（3.2 の注記）。覚えるのは「XLPE の方が小さい」という向き。"), /*#__PURE__*/React.createElement(Box, {
   kind: "tip",
   label: "XLPEがOFに取って代わった理由"
 }, /*#__PURE__*/React.createElement("p", null, "OFケーブルは絶縁油を含浸した紙を使用するため、経路全体に給油設備（油圧タンク・圧力管理装置）が必要でコストが高い。XLPEは架橋ポリエチレンが固体絶縁材料のため、油漏れリスクがなく保守が大幅に簡略化される。また誘電正接（tanδ）が OF の約1/10 と小さく、誘電体損失が少ないため発熱も少ない。これが現在 XLPE が主流となっている実質的な理由")), /*#__PURE__*/React.createElement("h2", {
@@ -35984,294 +36768,28 @@ function buildSearchIndex(data) {
 }
 
 /* ---------- 本文の索引 ----------
-   上の索引はページ名と用語集しか引かない。本文にしか無い語（力率角・相差角など）は「該当なし」になっていた。
-   本文の文言は、ページの部品のコードとして既にこの HTML に載っている。そこで、読み込み済みの <script>
-   （build-denryoku-wiki.py の「built from …」の印がある塊）から、日本語を含む文字列を拾ってページごとに束ねる。
-   別に本文の写しを埋めると転送量が増える（試算で +755KB・gzip +247KB）ので埋めない。
-   - ページと部品の対応は、下の renderPage の振り分け（ページ id ごとに部品を返す行）を、変換後のコードから読む。
-     振り分けを正(SoT)にするので、ページを足しても索引の側を直す必要は無い。
-   - 部品の文言は、そのページだけから届く部品に限って入れる。2ページ以上から届く共有の部品（ConclusionBox など）は、
-     見出しの決まり文句がどのページにも当たって結果を埋めるので入れない。
-   - <details>（とそれを描く部品 Solution など）の中と、正誤判定表（SeigoTable）の判定・理由の列は、
-     「折りたたみの中」として別に持つ。当たっても抜粋は出さない。
-     解き方と答えを先に見せない（wiki-philosophy 柱4「問題=open／解答=closed」）。
-   - 数式のソース（\frac・\text{…} などを含む文字列）は入れない。画面には数式として出るので、英字の検索が命令名に当たる。
-   - 過去問の題名と問われ方（WIKI_DATA.kakomon・kakomonAsk.ask）は、単元ページの一覧に出るので、そのページに入れる。
-     解答（ans）は入れない。用語集ページは入れない（用語は上の索引が引く）。
-   字句の分け方は、vendor の Babel 7.29 の構文木と、日本語を含む文字列 13,972 件が一致することを確かめた（2026-12-16照合）。
-   初回の検索（入力欄に入ったとき）に1回だけ作る。作れなかったら console.error で知らせ、
-   ページ名・用語の検索はそのまま動く。 */
-const BODY_MAX = 8; /* 本文の結果は、ページ名・用語（最大12件・従来どおり）の後に、最大8ページ */
-const BODY_CJK = /[぀-ヿ㐀-鿿！-～]/;
-const BODY_TEX = /\\(?:[A-Za-z]{2,}|[{}\\,;!])/; /* 数式のソース（\frac・\text{…} など）。画面には数式として出るので本文に入れない */
-const BODY_REGEX_PREV = '(,=:[!&|?{};+-*%<>~^';
-
-/* JS の文字列エスケープを戻す。改行・タブは空白にする */
-function bodyUnescape(s) {
-  return s.replace(/\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|\r\n|[\s\S])/g, (m, e) => {
-    if (e[0] === 'u' && e.length > 1) return String.fromCodePoint(parseInt(e[1] === '{' ? e.slice(2, -1) : e.slice(1), 16));
-    if (e[0] === 'x' && e.length === 3) return String.fromCharCode(parseInt(e.slice(1), 16));
-    if ('nrtbfv'.includes(e)) return ' ';
-    if (e === '0') return '';
-    if (e === '\n' || e === '\r\n' || e === '\r') return '';
-    return e;
-  });
-}
-
-/* 変換後のコードを字句に分け、日本語を含む文字列を [文字列, 折りたたみの中か] で返す。
-   hiders: 中身を最初は閉じて見せる部品の名前（"details" と、それを描く部品）。その呼び出しの括弧の中は折りたたみとみなす。
-   コメント・正規表現リテラルは読み飛ばす。テンプレート文字列は ${…} の入れ子を追う。 */
-function bodyLiterals(code, hiders) {
-  const out = [];
-  const n = code.length;
-  const parens = []; /* 開いている ( の印。h: 折りたたみの部品の呼び出し・tag: createElement の第1引数・seigo: 正誤判定表の中 */
-  const tpl = []; /* テンプレートの ${ の中で開いている { の数 */
-  let hidden = 0;
-  let prev = ''; /* 直前の意味のある文字（/ を正規表現か割り算か見分ける） */
-  let i = 0;
-  const emit = raw => {
-    const s = bodyUnescape(raw).replace(/\s+/g, ' ').trim();
-    if (s && BODY_CJK.test(s) && !BODY_TEX.test(s)) out.push([s, hidden > 0]);
-  };
-  const readTemplate = () => {
-    /* i は ` か } の次。テンプレートの文字部分を読み、` で閉じるか ${ で式へ入る */
-    let start = i;
-    while (i < n) {
-      const c = code[i];
-      if (c === '\\') {
-        i += 2;
-        continue;
-      }
-      if (c === '`') {
-        emit(code.slice(start, i));
-        i++;
-        prev = 'a';
-        return;
-      }
-      if (c === '$' && code[i + 1] === '{') {
-        emit(code.slice(start, i));
-        i += 2;
-        tpl.push(0);
-        prev = '{';
-        return;
-      }
-      i++;
-    }
-  };
-  const SPECIAL = /["'`\/(){}]/g;
-  while (i < n) {
-    /* 文字列・括弧・コメント以外は読み飛ばす。飛ばした区間の最後の空白でない文字を prev に残す */
-    SPECIAL.lastIndex = i;
-    const sm = SPECIAL.exec(code);
-    if (!sm) break;
-    if (sm.index > i) {
-      let k = sm.index - 1;
-      while (k >= i && (code[k] === ' ' || code[k] === '\n' || code[k] === '\t' || code[k] === '\r')) k--;
-      if (k >= i) prev = code[k];
-      i = sm.index;
-    }
-    const c = code[i];
-    if (c === '/' && code[i + 1] === '/') {
-      const e = code.indexOf('\n', i);
-      i = e < 0 ? n : e;
-      continue;
-    }
-    if (c === '/' && code[i + 1] === '*') {
-      const e = code.indexOf('*/', i + 2);
-      i = e < 0 ? n : e + 2;
-      continue;
-    }
-    if (c === '"' || c === "'") {
-      let j = i + 1;
-      while (j < n && code[j] !== c && code[j] !== '\n') j += code[j] === '\\' ? 2 : 1;
-      emit(code.slice(i + 1, j));
-      i = j + 1;
-      prev = 'a';
-      continue;
-    }
-    if (c === '`') {
-      i++;
-      readTemplate();
-      continue;
-    }
-    if (c === '/' && (prev === '' || BODY_REGEX_PREV.includes(prev) || /(?:return|typeof|case|in|of)$/.test(code.slice(Math.max(0, i - 8), i).trimEnd()))) {
-      let j = i + 1,
-        cls = false;
-      while (j < n && code[j] !== '\n') {
-        const d = code[j];
-        if (d === '\\') {
-          j += 2;
-          continue;
-        }
-        if (d === '[') cls = true;else if (d === ']') cls = false;else if (d === '/' && !cls) break;
-        j++;
-      }
-      i = j + 1;
-      while (i < n && /[a-z]/.test(code[i])) i++;
-      prev = 'a';
-      continue;
-    }
-    if (c === '{' && tpl.length) {
-      tpl[tpl.length - 1]++;
-    }
-    if (c === '}' && tpl.length) {
-      if (tpl[tpl.length - 1] === 0) {
-        tpl.pop();
-        i++;
-        readTemplate();
-        continue;
-      }
-      tpl[tpl.length - 1]--;
-    }
-    if (c === '(') {
-      let h = false,
-        tag = '';
-      if (code.slice(Math.max(0, i - 13), i) === 'createElement') {
-        const m = /^\s*(?:"([\w-]+)"|([A-Za-z_$][\w$.]*))/.exec(code.slice(i + 1, i + 80));
-        tag = m ? m[1] || m[2] : '';
-        h = hiders.has(tag);
-        /* <details open> と書いて最初から開いているものは隠さない */
-        if (tag === 'details' && /^\s*"details"\s*,\s*\{[^{}]*\bopen:\s*true\b/.test(code.slice(i + 1, i + 300))) h = false;
-        /* 正誤判定表は、行の1列目（命題）だけを見せ、2列目から（判定・理由）は押すまで出さない */
-        const up = parens[parens.length - 1];
-        if (tag === 'td' && up && up.tag === 'tr' && up.seigo && ++up.tds > 1) h = true;
-      }
-      const seigo = tag === 'SeigoTable' || parens.length > 0 && parens[parens.length - 1].seigo;
-      parens.push({
-        h,
-        tag,
-        seigo,
-        tds: 0
-      });
-      if (h) hidden++;
-    } else if (c === ')') {
-      const e = parens.pop();
-      if (e && e.h) hidden--;
-    }
-    prev = c;
-    i++;
-  }
-  return out;
-}
-
-/* トップレベルの定義ごとに切り分ける。定義でない文（Object.assign(window, …) など）でも区切る。
-   区切らないと、最後の定義が後ろの文まで抱え込み、そこに並ぶ全部の部品へ届いてしまう */
-function bodyDefs(code) {
-  const defs = Object.create(null);
-  const re = /^(?:(?:const|let|var|function) ([A-Za-z_$][\w$]*)|[A-Za-z_$])/gm;
-  const pos = [];
-  let m;
-  while (m = re.exec(code)) pos.push([m.index, m[1]]);
-  pos.forEach(([s, nm], k) => {
-    if (nm) defs[nm] = code.slice(s, k + 1 < pos.length ? pos[k + 1][0] : code.length);
-  });
-  return defs;
-}
-
-/* 定義の中の createElement("details", …) の括弧の中に children があるか（受け取った中身を閉じて見せる部品か） */
-function bodyWrapsChildren(def) {
-  const re = /createElement\(\s*"details"/g;
-  let m;
-  while (m = re.exec(def)) {
-    let depth = 0,
-      j = m.index + 13;
-    for (; j < def.length; j++) {
-      const c = def[j];
-      if (c === '"' || c === "'" || c === '`') {
-        j++;
-        while (j < def.length && def[j] !== c) j += def[j] === '\\' ? 2 : 1;
-        continue;
-      }
-      if (c === '(') depth++;else if (c === ')' && --depth === 0) break;
-    }
-    if (/\bchildren\b/.test(def.slice(m.index, j))) return true;
-  }
-  return false;
-}
-function buildBodyIndex(code, pageComp, data) {
-  const defs = bodyDefs(code);
-  /* 中身を閉じて見せる部品: 受け取った children を <details> の中に置く部品（Solution など）。その呼び出しの中は折りたたみ。
-     部品の定義の中の <details> は、字句解析が createElement("details" で見分ける（定義の残りは見える側）。
-     LayersFold は除く: 初めて開いたページでは開いて見せる全体像で、答えではない（壊す側監査 #2683 で、
-     初回に見えている文を「折りたたみの中」と出していた）。 */
-  const hiders = new Set(['details']);
-  Object.keys(defs).forEach(nm => {
-    if (nm !== 'LayersFold' && bodyWrapsChildren(defs[nm])) hiders.add(nm);
-  });
-  const refsOf = Object.create(null);
-  const refs = nm => refsOf[nm] || (refsOf[nm] = Array.from(new Set((defs[nm].match(/[A-Za-z_$][\w$]*/g) || []).filter(x => x !== nm && defs[x]))));
-  const reach = {};
-  Object.keys(pageComp).forEach(pid => {
-    const c = pageComp[pid];
-    if (pid === 'glossary' || !defs[c]) return;
-    const seen = new Set([c]);
-    const q = [c];
-    while (q.length) refs(q.shift()).forEach(r => {
-      if (!seen.has(r)) {
-        seen.add(r);
-        q.push(r);
-      }
-    });
-    reach[pid] = seen;
-  });
-  const count = Object.create(null);
-  Object.values(reach).forEach(s => s.forEach(nm => {
-    count[nm] = (count[nm] || 0) + 1;
-  }));
-  const kakomon = data.kakomon || [];
-  const ask = data.kakomonAsk || {};
-  const plain = s => String(s).replace(/\[\[|\]\]/g, '');
-  const idx = {};
-  Object.keys(reach).forEach(pid => {
-    const vis = [],
-      hid = [];
-    reach[pid].forEach(nm => {
-      if (nm !== pageComp[pid] && count[nm] !== 1) return;
-      bodyLiterals(defs[nm], hiders).forEach(([s, h]) => (h ? hid : vis).push(s));
-    });
-    kakomon.forEach(k => {
+   本文にしか無い語（力率角・相差角など）も引く。仕組みと隠す規則は wiki-body-search.js（理論・機械と共通）にある。
+   電力だけの足し分: 過去問の題名と問われ方（WIKI_DATA.kakomon・kakomonAsk.ask）は、単元ページの一覧に出るので、
+   そのページに入れる。解答（ans）は入れない。LayersFold は children を details に入れるが、初めて開いたページでは
+   開いて見せる全体像で答えではないので、折りたたみとみなさない（壊す側監査 #2683）。 */
+const BODY_SEARCH = WikiBodySearch.make({
+  label: '電力Wiki',
+  pageSources: ['denryoku-pages-core.jsx', 'denryoku-page-stubs.jsx'],
+  appSource: 'denryoku-app.jsx',
+  noHide: ['LayersFold'],
+  extra: (pid, data) => {
+    const ask = data.kakomonAsk || {};
+    const plain = s => String(s).replace(/\[\[|\]\]/g, '');
+    const out = [];
+    (data.kakomon || []).forEach(k => {
       if (k.f !== pid) return;
-      vis.push(plain(k.t));
+      out.push(plain(k.t));
       const a = ask[`${k.y}-${k.q}`];
-      if (a && a.ask) [].concat(a.ask).forEach(s => vis.push(plain(s)));
+      if (a && a.ask) [].concat(a.ask).forEach(s => out.push(plain(s)));
     });
-    const text = vis.join(' '),
-      htext = hid.join(' ');
-    if (text || htext) idx[pid] = {
-      text,
-      lower: text.toLowerCase(),
-      hlower: htext.toLowerCase()
-    };
-  });
-  return idx;
-}
-let BODY_INDEX = null;
-function getBodyIndex(data) {
-  if (BODY_INDEX) return BODY_INDEX;
-  BODY_INDEX = {};
-  try {
-    const texts = Array.from(document.scripts).map(s => (s.textContent || '').replace(/^\s+/, ''));
-    const pick = name => texts.filter(t => t.startsWith(`/* built from ${name} `)).join('\n');
-    const code = pick('denryoku-pages-core.jsx') + '\n' + pick('denryoku-page-stubs.jsx');
-    const pageComp = {};
-    const route = /page === '([^']+)'\) return (?:\/\*#__PURE__\*\/)?React\.createElement\(([A-Za-z_$][\w$]*)/g;
-    let m;
-    const app = pick('denryoku-app.jsx');
-    while (m = route.exec(app)) pageComp[m[1]] = m[2];
-    BODY_INDEX = buildBodyIndex(code, pageComp, data);
-    if (!Object.keys(BODY_INDEX).length) console.error('[電力Wiki] 本文検索の索引が空（build の「built from」の印か、振り分けの形が変わった）');
-  } catch (e) {
-    console.error('[電力Wiki] 本文検索の索引を作れなかった', e);
+    return out;
   }
-  return BODY_INDEX;
-}
-const escapeHtml = s => s.replace(/[&<>"']/g, c => ({
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  '"': '&quot;',
-  "'": '&#39;'
-})[c]);
+});
 function searchIndex(idx, q, data) {
   if (!q || !q.trim()) return [];
   const lower = q.toLowerCase();
@@ -36282,63 +36800,7 @@ function searchIndex(idx, q, data) {
       titleHtml: i.title.replace(re, '<mark>$1</mark>')
     };
   });
-  /* 英数字1文字（a・( など）は本文のほぼ全ページに当たるので、本文は引かない */
-  if (!data || q.trim().length < 2 && !BODY_CJK.test(q)) return head;
-  /* 本文: ページ名で既に出したページは除く。コード上で当たった回数の多い順、同数は目次の順。
-     回数は並べ替えにだけ使い、画面には出さない（繰り返し描く部品や共有の部品があり、画面の回数と一致しない） */
-  const shown = new Set(head.filter(i => i.kind === "ページ").map(i => i.id));
-  const body = getBodyIndex(data);
-  const order = ['home', ...data.chapters.flatMap(c => c.pages.map(p => p.id))];
-  const titleOf = Object.fromEntries(data.chapters.flatMap(c => c.pages.map(p => [p.id, `${p.num} ${p.title}`])));
-  titleOf.home = 'ホーム';
-  const hits = [];
-  order.forEach((pid, rank) => {
-    const b = body[pid];
-    if (!b || shown.has(pid)) return;
-    const countIn = txt => {
-      let k = 0,
-        at = txt.indexOf(lower);
-      while (at >= 0) {
-        k++;
-        at = txt.indexOf(lower, at + lower.length);
-      }
-      return k;
-    };
-    const n = countIn(b.lower) + countIn(b.hlower);
-    if (!n) return;
-    hits.push({
-      pid,
-      rank,
-      n,
-      first: b.lower.indexOf(lower)
-    });
-  });
-  hits.sort((a, b) => b.n - a.n || a.rank - b.rank);
-  return head.concat(hits.slice(0, BODY_MAX).map(h => {
-    const t = body[h.pid].text;
-    if (h.first < 0) {
-      /* 折りたたみ（解き方と答え・判定など）の中だけに当たった。中身は見せず、場所だけ伝える */
-      return {
-        kind: "本文",
-        title: titleOf[h.pid] || h.pid,
-        id: h.pid,
-        titleHtml: escapeHtml(titleOf[h.pid] || h.pid),
-        context: '',
-        contextHtml: '折りたたみの中にある（ページで開くと読める）'
-      };
-    }
-    const s = Math.max(0, h.first - 20),
-      e = Math.min(t.length, h.first + lower.length + 30);
-    const snip = (s > 0 ? '…' : '') + t.slice(s, h.first) + '\u0000' + t.slice(h.first, h.first + lower.length) + '\u0001' + t.slice(h.first + lower.length, e) + (e < t.length ? '…' : '');
-    return {
-      kind: "本文",
-      title: titleOf[h.pid] || h.pid,
-      id: h.pid,
-      titleHtml: escapeHtml(titleOf[h.pid] || h.pid),
-      context: '',
-      contextHtml: escapeHtml(snip).replace('\u0000', '<mark>').replace('\u0001', '</mark>')
-    };
-  }));
+  return BODY_SEARCH.search(head, q, data);
 }
 
 /* ---------- App ---------- */
@@ -36565,7 +37027,7 @@ const App = () => {
     searchQuery: searchQuery,
     onSearchChange: setSearchQuery,
     searchResults: searchResults,
-    onSearchFocus: () => setTimeout(() => getBodyIndex(data), 0),
+    onSearchFocus: () => BODY_SEARCH.warm(data),
     onSearchSelect: r => {
       if (r.anchor) {
         navigate(r.id, r.anchor);
@@ -36574,6 +37036,8 @@ const App = () => {
           ts: Date.now()
         });
       } else navigate(r.id);
+      /* 本文の結果は、ページを開いたあと語の位置まで飛ぶ（wiki-body-search.js） */
+      if (r.kind === '本文') BODY_SEARCH.jump(r);
       setSearchQuery('');
     }
   }), /*#__PURE__*/React.createElement("main", {
