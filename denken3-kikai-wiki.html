@@ -1933,11 +1933,15 @@ const fsrsInterval = (s) => Math.min(Math.max(
         これが無いと、締切前の判定は必ず次回日が締切以下になるので、締切の当日に全マスが
         期限到来になる（220マスの模擬で締切日に全マスが集まった）。
    日付の出所: 試験センター 第三種電気主任技術者試験「試験日程」（https://www.shiken.or.jp/chief/third/・
-   2026-10-19 取得）の令和8年度下期「一次試験 筆記方式 2027年3月21日（日曜日）」。一次照合済み。
-   受験するのは筆記方式（CBT 方式は選ばない）。
-   以前は CBT 初日を保守側として置いていたため、締切が筆記の約7週間前になっていた。
-   試験が過ぎたら抑えるのをやめる（値を変えるのは KAKOMON_EXAM_DATE の1行。締切はそこから計算する）。 */
-const KAKOMON_EXAM_DATE = '2027-03-21';
+   2026-12-17取得）の令和8年度下期。「一次試験 CBT方式 2027年2月4日（木曜日）〜2027年2月28日（日曜日）」
+   「一次試験 筆記方式 2027年3月21日（日曜日）」。一次照合済み。
+   受験するのは CBT 方式（監修者さんの決定を 2026-12-17確認。それまでは筆記方式で置いていた）。
+   予約日が分からない間は CBT 期間の初日を受験日とみなし、締切を早めに取る。予約日が分かったら cbt の値を差し替える。
+   受験方式を変えるときは KAKOMON_EXAM_MODE の1行を変える。締切はそこから計算する。
+   試験が過ぎたら抑えるのをやめる。 */
+const KAKOMON_EXAM_DATES = { cbt: '2027-02-04', paper: '2027-03-21' };
+const KAKOMON_EXAM_MODE = 'cbt';
+const KAKOMON_EXAM_DATE = KAKOMON_EXAM_DATES[KAKOMON_EXAM_MODE];
 const KAKOMON_REVIEW_LEAD_DAYS = 14;
 const KAKOMON_DAILY_CAP = 10;
 // 読み込み時に計算する（関数の定義順に依存しないよう、日付の計算を直接書く）
@@ -2681,7 +2685,7 @@ window.WIKI_DATA = {
       def: "電機子電流が作る磁束が界磁主磁束を歪ませる現象。直流機では中性軸偏移と減磁、同期発電機では遅れ力率で減磁・進み力率で増磁・力率1で交差磁化が生じる（同期電動機では遅れと進みの対応が入れ替わり、力率1は交差磁化のまま）。" },
     { term: "短絡比",          reading: "TANRAKU HI",        letter: "た",
       def: "同期機の指標。無負荷で定格電圧を発生させるのに必要な界磁電流を、三相短絡時に定格電流を流すのに必要な界磁電流で割った値（Ks = If0/Ifs = 1/Zs[p.u.]。Zs は無負荷で定格電圧を出す界磁電流での同期インピーダンスで、電機子抵抗を無視すれば Zs ≈ xs）。短絡比が大きい（xs が小さい）と、内部の電圧降下が小さいので電圧変動率が小さく、送れる最大電力が大きいので安定度が高くなる（円筒形で電機子抵抗を無視すると、最大電力は負荷角 90° の 3EV/Xs。E・V は1相の電圧 [V]、Xs は1相の同期リアクタンス [Ω]）。そのかわり空隙が大きく鉄の多い機械になり、重く高価で、短絡電流も大きい。" },
-    { term: "百分率インピーダンス", reading: "%Z",            letter: "は", pic: "short-circuit",
+    { term: "百分率インピーダンス", reading: "%Z",            letter: "は", sortKey: "ひゃくぶんりついんぴーだんす", pic: "short-circuit",
       def: "変圧器の定格電流が流れたとき、内部インピーダンスで生じる電圧降下を定格電圧で割った百分率。短絡電流の計算や並列運転の負荷分担に用いる。" },
     { term: "V結線",           reading: "V KESSEN",          letter: "は",
       def: "単相変圧器2台で三相を供給する結線。同一定格2台で平衡三相負荷を供給する標準計算では、三相容量は √3·Sn（Sn:単器容量）、2台の合計容量に対する利用率は √3/2 ≈ 86.6%、Δ結線3台に対する出力比は 1/√3 ≈ 57.7%（異容量V結線や単相負荷を併給する灯動共用では各器の負担を個別計算する）。Δ-Δ結線の1台が故障したときの応急運転（V-V運転）や、需要増を見越した段階増設に用いる。" },
@@ -2701,7 +2705,7 @@ window.WIKI_DATA = {
       def: "単位面積あたりに入射する光束。E = F / A [lx]。点光源では距離の二乗に反比例（逆二乗の法則）。" },
     { term: "発熱量",          reading: "HATSUNETSURYOU",    letter: "は",
       def: "電気エネルギーが熱に変わる量。Q = P · t = I²Rt [J]。電熱では Q = c·m·ΔT で温度上昇を計算する。" },
-    { term: "整流回路",        reading: "SEIRYU KAIRO",      letter: "さ",
+    { term: "整流回路",        reading: "SEIRYUU KAIRO",      letter: "さ",
       def: "交流を直流に変換する回路。半波・全波・ブリッジ・三相全波があり、平均値・実効値・脈動率がそれぞれ異なる。" },
     { term: "サイリスタ",      reading: "THYRISTOR",         letter: "さ",
       def: "ゲート信号でターンオンする三端子半導体スイッチ。一旦オンすると、ゲート信号ではオフできない。外部回路（交流の電流の零点・転流回路）で主電流を保持電流未満にすると、オフに戻る（ゲートでオフできる GTO などの自己消弧形とは違う）。位相制御整流に使用。" },
@@ -2737,15 +2741,15 @@ window.WIKI_DATA = {
       def: "試験中に初めて問題を読んだ30秒で、求める量は分かるが使う式が出てこない（または見たことのない装置・用語）と判断した問。解くのをあきらめ、消去法で絞ってその場でマークだけして先へ進む。単元を前もって捨てることとは別。A問題はどの問も同じ配点なので、重い問に時間を使う理由が無い。仕分けの基準は本Wikiの提案（学習ガイド7節）。" },
     { term: "サイクロコンバータ", reading: "CYCLOCONVERTER", letter: "さ",
       def: "交流をいったん直流に変換せず、直接異なる周波数の交流に変換する電力変換装置。低速大容量の交流電動機駆動に用いる。整流器＋インバータを経由する間接方式との区別。" },
-    { term: "サーボ機構",      reading: "SERVO",             letter: "さ",
+    { term: "サーボ機構",      reading: "SERVO",             letter: "さ", sortKey: "さーぼきこう",
       def: "位置・角度・姿勢などを制御量とし、目標値の任意の変化に追従するよう構成されたフィードバック制御系（分類上は追値制御に属する）。ただし追値制御＝サーボではない（温度の追値制御もある）。サーボ／プロセスは制御量の種類、定値／追値は目標値の性質で分ける別の軸。温度・流量などを扱うプロセス制御と区別する。" },
     { term: "シーケンス制御",  reading: "SEQUENCE CONTROL",  letter: "さ",
       def: "あらかじめ定められた順序または条件に従って制御の各段階を逐次進めていく制御。リミットスイッチ等による条件判定は使うが、制御量を目標値と連続的に比較して訂正するフィードバック制御とは動作原理が異なる。" },
-    { term: "循環電流",        reading: "JUNKAN DENRYU",     letter: "さ",
+    { term: "循環電流",        reading: "JUNKAN DENRYUU",     letter: "さ",
       def: "変圧器の並行運転で極性・巻数比（定格電圧）・三相では角変位が一致しないとき、負荷と無関係に巻線間を流れ続ける電流。巻線の過熱・焼損の原因。並行運転条件のどれが崩れると何が起きるかの対応が頻出。同期発電機の並行運転では、起電力の大きさの差で流れるほぼ無効分の横流を指す。" },
     { term: "水平面照度",      reading: "SUIHEIMEN SHOUDO",  letter: "さ",
       def: "水平な受照面上の照度。点光源から距離r・入射角θのとき Eh = (I / r²)·cosθ（入射角余弦の法則）。法線照度 I/r² に cosθ を掛け忘れるのが定番ミス。" },
-    { term: "整流子",          reading: "SEIRYUSHI",         letter: "さ",
+    { term: "整流子",          reading: "SEIRYUUSHI",         letter: "さ",
       gist: "回転に合わせて電機子の電流の向きを切り替える、銅の片（整流子片）を並べた環。", pic: "commutator",
       def: "直流機（と交流整流子電動機）でブラシと組み、電機子巻線の電流の向きを回転に合わせて切り替える機械的整流装置（発電機では交流起電力を直流として取り出し、電動機では一定方向のトルクを得る）。ブラシとの間の火花を防ぐ整流改善には、補極の設置（電圧整流）と接触抵抗の大きい炭素ブラシの使用（抵抗整流）がある。" },
     { term: "制動巻線",        reading: "SEIDOU MAKISEN",    letter: "さ",
@@ -2753,21 +2757,21 @@ window.WIKI_DATA = {
       def: "同期機の磁極面に設けたかご形の導体。負荷急変時に回転子が同期速度のまわりで振動する乱調を制動して抑え、同期電動機では自己始動用のトルクも与える（自己始動法。始動中は界磁巻線を抵抗を通して短絡しておく）。" },
     { term: "COP",             reading: "SEISEKI KEISUU",    letter: "さ",
       def: "成績係数。ヒートポンプなどで、加熱・冷却能力 [kW] を消費電力 [kW] で割った値（熱量 [kJ] ÷ 消費電力量 [kJ] でも同じ）。外気から熱をくみ上げるため1を大きく超える（電熱器は最大1）。同一サイクルでは加熱COP = 冷却COP + 1。" },
-    { term: "全波整流",        reading: "ZENPA SEIRYU",      letter: "さ",
+    { term: "全波整流",        reading: "ZENPA SEIRYUU",      letter: "さ",
       def: "交流の正負両半波を利用する整流。単相全波（ブリッジ整流回路）のダイオード整流では直流平均電圧 Ed = 0.9E（E:実効値）、半波整流では 0.45E。サイリスタで制御角（点弧角）αをとると、全制御ブリッジ（素子がすべてサイリスタ）で誘導性負荷・電流連続・還流ダイオードが無いとき Ed = 0.9E·cosα（半制御ブリッジや抵抗負荷では 0.9E·(1+cosα)/2）。" },
     { term: "最大効率",        reading: "SAIDAI KOURITSU",   letter: "さ",
       def: "変圧器の効率が最大になる条件は鉄損＝銅損（無負荷損＝負荷損）。銅損は負荷率 x の2乗で変わるため、x = √(鉄損 / 全負荷銅損) の負荷率で最大となる。全日効率では電力量 [kWh] ベースで同じ条件を考える。" },
     { term: "他励",            reading: "TAREI",             letter: "た",
       def: "界磁巻線を電機子と別の独立電源で励磁する直流機の励磁方式。界磁と電機子が並列の分巻、直列の直巻、両方を持つ複巻と合わせて4方式の特性比較が頻出。他励はワードレオナード方式など広範囲の速度制御に向く。" },
-    { term: "直巻電動機",      reading: "CHOKUMAKI",         letter: "た",
+    { term: "直巻電動機",      reading: "CHOKUMAKI DENDOUKI",         letter: "た",
       def: "界磁と電機子が直列の直流電動機。トルク特性は磁気飽和前でトルク∝電流の2乗、速度特性は負荷が減ると急上昇し、無負荷運転は危険速度に達するため禁止（ベルト駆動不可）。始動トルクが大きい。" },
     { term: "短絡試験",        reading: "TANRAKU SHIKEN",    letter: "た",
       gist: "二次を短絡し、小さい電圧で定格電流を流して銅損を測る", pic: "trans-short",
       def: "変圧器の二次側を短絡し一次側から定格電流を流す試験。インピーダンス電圧と負荷損（銅損）を測る。定格電圧を加えて鉄損・励磁電流を測る無負荷試験との対応（短絡=銅損／無負荷=鉄損）を取り違えない。" },
-    { term: "三巻線変圧器",    reading: "SANMAKISEN HENATSUKI", letter: "さ",
+    { term: "三巻線変圧器",    reading: "SANMAKISEN HEN'ATSUKI", letter: "さ",
       gist: "1つの鉄心に3組の巻線を設けた1台の変圧器（3台ではない）。", pic: "three-wind",
       def: "1つの鉄心に一次・二次・三次の3組の巻線を設けた変圧器。変圧器が3台あるのではなく、3組の巻線が同じ鉄心磁束を共有する1台である。別電圧の負荷への供給・所内電源・調相設備の接続のほか、Y-Y結線にΔの三次巻線（安定巻線）を付けて第3高調波の励磁電流を循環させる用途がある。一次側から見た電力は P1=P2+P3、Q1=Q2+Q3、S1=√(P1²+Q1²) で求める。電圧の違う二次電流と三次電流を直接加算してはならない。" },
-    { term: "単巻変圧器",      reading: "TANMAKI HENATSUKI", letter: "た",
+    { term: "単巻変圧器",      reading: "TANMAKI HEN'ATSUKI", letter: "た",
       gist: "1本の巻線の一部を、一次と二次で共用する変圧器。", pic: "autotrans",
       def: "一次・二次で巻線の一部（分路巻線）を共用する変圧器。直列巻線の容量が自己容量で、自己容量 = 負荷容量 × (Vh − Vl) / Vh（Vh: 高圧側、Vl: 低圧側の電圧で、昇圧・降圧とも同じ式）。小形軽量で電圧変動も小さいが、一次二次が絶縁されない。" },
     { term: "定常偏差",        reading: "TEIJOU HENSA",      letter: "た",
@@ -2811,7 +2815,7 @@ window.WIKI_DATA = {
       def: "同期電動機の界磁電流（横軸）と電機子電流（縦軸）の関係曲線（位相特性曲線）。力率1で電機子電流が最小になり、過励磁側で進み力率、不足励磁側で遅れ力率となる。" },
     { term: "巻数比",          reading: "MAKISUUHI",         letter: "ま",
       def: "変圧器の巻数の比 a = N1/N2 = E1/E2 = I2/I1。電圧は巻数に比例、電流は反比例（逆比）。インピーダンスは a² 倍で換算する。タップ切換は巻数比を変えて電圧を調整する操作。" },
-    { term: "漏れリアクタンス", reading: "LEAKAGE REACTANCE",   letter: "ま",
+    { term: "漏れリアクタンス", reading: "LEAKAGE REACTANCE",   letter: "ま", sortKey: "もれりあくたんす",
       def: "相手巻線と鎖交せずに漏れる磁束（漏れ磁束）によるリアクタンス。変圧器では%Zの主成分で短絡電流を制限し、誘導機・同期機でも巻線ごとの漏れリアクタンスとして等価回路に入る。" },
     { term: "誘導起電力",      reading: "YUUDOU KIDENRYOKU", letter: "や",
       def: "磁束の変化によって巻線や導体に生じる起電力（電磁誘導 e = −N dΦ/dt）。変圧器では E = 4.44 f N Φm、交流機では巻線係数を掛けて E = 4.44 kw f N Φ（ここまでの N は1相の巻数）、直流機では E = pZφN / 60a = KφN（ここの N は回転速度 [min⁻¹]、p:極数、Z:全導体数、a:並列回路数）で、負荷時の発電機では E = V + IaRa（端子電圧より高い）、電動機では逆起電力として E = V − IaRa（V より小さい）。" },
@@ -2819,7 +2823,7 @@ window.WIKI_DATA = {
       def: "誘導機を同期速度より速く（滑り s < 0）外力で駆動すると発電機になる。励磁用の無効電力を系統など外部から受け取る必要がある（コンデンサによる自己励磁を用いない限り単独では発電できない）。構造が簡単で小水力・風力発電に用いる。" },
     { term: "誘電加熱",        reading: "YUUDEN KANETSU",    letter: "や",
       def: "高周波電界中で絶縁物（誘電体）内部に生じる誘電損（分極の遅れ）により加熱する方式。マイクロ波加熱（電子レンジ）が代表。導体に生じるうず電流で加熱する誘導加熱（IH調理器・金属の焼入れ）との対象物の違いを押さえる。" },
-    { term: "励磁電流",        reading: "REIJI DENRYU",      letter: "ら",
+    { term: "励磁電流",        reading: "REIJI DENRYUU",      letter: "ら",
       gist: "磁化電流（V より 90° 遅れ）と鉄損電流（V と同相）のベクトル和", pic: "exc-phasor",
       def: "鉄心に磁束をつくるために巻線に流す電流。変圧器では一次側に無負荷でも流れ（無負荷試験で測る無負荷電流 I₀ がこれ）、磁束を作る磁化電流（磁化分）と鉄損を供給する鉄損電流（有効分）のベクトル和になる。変圧器の励磁電流は、鉄心の磁気飽和のため波形がひずみ、第3高調波を多く含む（誘導機は空隙があり、磁化の起磁力の大半を空隙が受け持つので、ひずみは小さい。直流機・同期機の界磁電流は直流）。" },
     { term: "Y-Δ始動",         reading: "Y-DELTA START",     letter: "わ",
@@ -3228,7 +3232,7 @@ window.WIKI_DATA = {
       def: "2つの正弦波の位相が等しい（位相差 0）こと。同相の量は大きさをそのまま足せるが、位相がずれた量はベクトルで足す。交流機の電機子巻線では各コイルの起電力が同相にならないので、合計は単純和より小さくなる（巻線係数）。変圧器の励磁電流のうち鉄損電流は、電圧と同相の成分。" },
     { term: "入力電力", reading: "NYUURYOKU DENRYOKU", letter: "な",
       def: "機器に電源から入る有効電力 [W]。入力 = 出力 + 損失で、効率は 出力 / 入力。変圧器では、無負荷試験の入力電力はほぼ鉄損、短絡試験の入力電力はほぼ定格電流時の銅損とみなす（誘導電動機の無負荷試験の入力には機械損も含まれる）。誘導電動機に電源から入る電力は一次入力と呼ぶ。" },
-    { term: "交流電圧", reading: "KOURYUU DENATSU", letter: "か",
+    { term: "交流電圧", reading: "KOURYUU DEN'ATSU", letter: "か",
       def: "大きさと向きが周期的に変わる電圧。正弦波 v = √2 V sin ωt で、ふだん V と書くのは実効値（最大値の 1/√2）。変圧器は一次に交流電圧を加えるので鉄心に交番磁束ができ、二次に電圧が誘導される。直流電圧では磁束が変化しないので、定常状態では二次に電圧は出ない。" },
   ],
 };
@@ -3656,9 +3660,9 @@ const KIKAI_DAILY_POOL = [
     wikiPageId:'info-elec' },
   { id:'k67', topic:'情報・電子', rank:'B',
     q:'A/D 変換器で分解能 8 ビット、入力範囲 0〜5 V のとき、1 ステップあたりの電圧はおよそいくらか。',
-    choices:[{key:'A',label:'約 19.6 mV',correct:true},{key:'B',label:'約 39.1 mV',correct:false},{key:'C',label:'約 625 mV',correct:false},{key:'D',label:'約 5 mV',correct:false}],
+    choices:[{key:'A',label:'約 19.5 mV',correct:true},{key:'B',label:'約 39.1 mV',correct:false},{key:'C',label:'約 625 mV',correct:false},{key:'D',label:'約 5 mV',correct:false}],
     tags:['#公式','#数値計算'],
-    explanation:'8 ビットは 2⁸ = 256 段階なので 5/256 ≈ 0.01953 V ＝ 約 19.5 mV（最大値を 2⁸−1 = 255 で割る流儀なら 19.6 mV。どちらでも最も近い肢は A）。39.1 mV は 2⁸ ではなく 2⁷ = 128 で割った値（ビット数を1つ少なく数えた）、625 mV は段数でなくビット数 8 でそのまま割った値（5/8 V）。5 mV は 2¹⁰ = 1024 段階（10 ビット）で割った値（約 4.9 mV）に近い。ビット数が1つ増えるごとに刻みは半分になる、という向きで検算できる。',
+    explanation:'8 ビットは 2⁸ = 256 段階なので、1 LSB ＝ フルスケール/2⁸ ＝ 5/256 ≈ 0.01953 V ＝ 約 19.5 mV（最大値を 2⁸−1 = 255 で割る流儀の教材なら約 19.6 mV。どちらでも最も近い肢は A）。39.1 mV は 2⁸ ではなく 2⁷ = 128 で割った値（ビット数を1つ少なく数えた）、625 mV は段数でなくビット数 8 でそのまま割った値（5/8 V）。5 mV は 2¹⁰ = 1024 段階（10 ビット）で割った値（約 4.9 mV）に近い。ビット数が1つ増えるごとに刻みは半分になる、という向きで検算できる。',
     evidence:['本ページ A/D 変換のセクション'], verified:'high',
     wikiPageId:'info-elec' },
   { id:'k68', topic:'情報・電子', rank:'S',
@@ -11518,7 +11522,7 @@ const KIKAI_QR_SEE = {
     "RLC 直列（出力＝C）の共振角周波数と共振時のゲインは？": 'resonance',
     "一次遅れ・積分要素のベクトル軌跡は？": 'vector-locus',
     "3つの安定判別法は？": 'stability',
-    "安定度の実用的な目安は？": 'stability',
+    "ゲイン余裕・位相余裕で「安定」と言える条件は？": 'stability',
     "P・I・D 各動作の特徴は？": 'pid',
     "フィードバック制御とシーケンス制御の違いは？": 'ac-seq-relay'
   },
@@ -23465,6 +23469,7 @@ const DCMachinePage = ({
   fontSize: "10.5",
   fill: "var(--ink-mute)"
 }, "T→0 で過速度（空車運転禁止）")), /*#__PURE__*/React.createElement(DiagramFrame, {
+  split: [238],
   caption: "図1.1.2b  電機子電流 Iₐ を横軸にした速度特性（左）とトルク特性（右）。分巻は速度がほぼ一定でトルクは Iₐ に比例（直線）。直巻は速度が Iₐ にほぼ反比例し、トルクは Iₐ² で増え（放物線）、磁気飽和すると Iₐ に比例する向きに近づく。直巻では電機子電流＝負荷電流だが、分巻では負荷電流＝電機子電流＋界磁電流である。R7下 問1（分巻）は横軸を負荷電流とし、原点を無負荷電流 I₀ に置いた図を選ばせた。正答 (5) は、速度がほぼ一定でわずかに下がり、トルクが I₀ から直線で立ち上がる図だった（問題文は試験センター公表の問題冊子で、正答は同じく公表の解答で確認）。",
   viewBox: "0 0 480 250"
 }, /*#__PURE__*/React.createElement("line", {
@@ -48996,6 +49001,39 @@ const KeikiYoHenseikiPage = ({
   },
   onNav: onNav
 }));
+
+/* 節ごとの自己評価（SectionCheck）の一覧。見出しを足したらここにも足す */
+const YOUGO_KONZAI_SECTIONS = [{
+  id: "slip",
+  label: "1. 同期速度とすべり（同期機 ⇄ 誘導機）"
+}, {
+  id: "dc",
+  label: "2. 直流電動機の速度特性（他励・分巻・直巻）"
+}, {
+  id: "ctvt",
+  label: "3. CT と VT の二次側の禁則"
+}, {
+  id: "ydelta",
+  label: "4. Y-Δ始動の始動電流・始動トルク"
+}, {
+  id: "eff",
+  label: "5. 変圧器の効率が最大になる条件"
+}, {
+  id: "rect",
+  label: "6. 整流回路の平均値と実効値"
+}, {
+  id: "kr",
+  label: "7. 同期機の短絡比と同期インピーダンス"
+}, {
+  id: "pid",
+  label: "8. PID 各動作の役割（P・I・D）"
+}, {
+  id: "fb-seq",
+  label: "9. フィードバック制御とシーケンス制御"
+}, {
+  id: "four-machines",
+  label: "10. 4機種の横断比較（変圧器・直流機・誘導機・同期機）"
+}];
 const YougoKonzaiPage = ({
   onNav
 }) => /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(Crumbs, {
@@ -49005,7 +49043,7 @@ const YougoKonzaiPage = ({
   }, {
     label: "リファレンス"
   }, {
-    label: "用語混同まとめ"
+    label: "D 用語混同まとめ"
   }],
   onNav: onNav
 }), /*#__PURE__*/React.createElement(PageHeader, {
@@ -49108,14 +49146,20 @@ const YougoKonzaiPage = ({
   tex: "N_s"
 }), "（同期速度）は", /*#__PURE__*/React.createElement("strong", null, /*#__PURE__*/React.createElement(Term, null, "回転磁界"), "そのものの速さ"), "で、負荷によらず一定。実際に回る回転子の速度 ", /*#__PURE__*/React.createElement(Eq, {
   tex: "N"
-}), " がすべり分だけ遅れる。「同期速度＝回転子の速度」と読み替えないこと。"), /*#__PURE__*/React.createElement("h2", {
+}), " がすべり分だけ遅れる。「同期速度＝回転子の速度」と読み替えないこと。"), /*#__PURE__*/React.createElement(SectionCheck, {
+  pageId: "yougo-konzai",
+  sectionId: "slip"
+}), /*#__PURE__*/React.createElement("h2", {
   id: "dc"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
 }, "2."), "直流電動機の速度特性（他励・分巻・直巻）"), /*#__PURE__*/React.createElement(Box, {
   kind: "mistake",
   label: "よくある誤り → 正しい理解"
-}, /*#__PURE__*/React.createElement("p", null, "✗「", /*#__PURE__*/React.createElement(Term, null, "直巻電動機"), "は速度がほぼ一定」", /*#__PURE__*/React.createElement("br", null), "○ ほぼ", /*#__PURE__*/React.createElement("strong", null, "定速度なのは", /*#__PURE__*/React.createElement(Term, null, "分巻")), "（と", /*#__PURE__*/React.createElement(Term, null, "他励"), "）。", /*#__PURE__*/React.createElement("strong", null, /*#__PURE__*/React.createElement(Term, null, "直巻"), "は負荷で速度が大きく変化"), "し、無負荷では危険な高速（暴走）。", /*#__PURE__*/React.createElement("br", null), "理由：速度は N = (V − I_aR_a)/(Kφ) で、磁束 φ に反比例する。直巻は界磁巻線が電機子と直列なので、負荷が減って電機子電流が減ると φ も減り、速度が上がる。分巻・他励は界磁電流が電機子電流と無関係で φ がほぼ一定なので、速度もほぼ一定。")), /*#__PURE__*/React.createElement("p", null, "始動トルクが大きいのは", /*#__PURE__*/React.createElement("strong", null, "直巻"), "（電車・クレーンなど）。負荷変動に対し速度を保ちたい用途は分巻。「定速度か／始動トルク大か」で結びつける。"), /*#__PURE__*/React.createElement("h2", {
+}, /*#__PURE__*/React.createElement("p", null, "✗「", /*#__PURE__*/React.createElement(Term, null, "直巻電動機"), "は速度がほぼ一定」", /*#__PURE__*/React.createElement("br", null), "○ ほぼ", /*#__PURE__*/React.createElement("strong", null, "定速度なのは", /*#__PURE__*/React.createElement(Term, null, "分巻")), "（と", /*#__PURE__*/React.createElement(Term, null, "他励"), "）。", /*#__PURE__*/React.createElement("strong", null, /*#__PURE__*/React.createElement(Term, null, "直巻"), "は負荷で速度が大きく変化"), "し、無負荷では危険な高速（暴走）。", /*#__PURE__*/React.createElement("br", null), "理由：速度は N = (V − I_aR_a)/(Kφ) で、磁束 φ に反比例する。直巻は界磁巻線が電機子と直列なので、負荷が減って電機子電流が減ると φ も減り、速度が上がる。分巻・他励は界磁電流が電機子電流と無関係で φ がほぼ一定なので、速度もほぼ一定。")), /*#__PURE__*/React.createElement("p", null, "始動トルクが大きいのは", /*#__PURE__*/React.createElement("strong", null, "直巻"), "（電車・クレーンなど）。負荷変動に対し速度を保ちたい用途は分巻。「定速度か／始動トルク大か」で結びつける。"), /*#__PURE__*/React.createElement(SectionCheck, {
+  pageId: "yougo-konzai",
+  sectionId: "dc"
+}), /*#__PURE__*/React.createElement("h2", {
   id: "ctvt"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -49128,7 +49172,10 @@ const YougoKonzaiPage = ({
     e.preventDefault();
     onNav('keiki-yo-henseiki');
   }
-}, "計器用変成器（CT・VT）"), " を参照。"), /*#__PURE__*/React.createElement("h2", {
+}, "計器用変成器（CT・VT）"), " を参照。"), /*#__PURE__*/React.createElement(SectionCheck, {
+  pageId: "yougo-konzai",
+  sectionId: "ctvt"
+}), /*#__PURE__*/React.createElement("h2", {
   id: "ydelta"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -49141,7 +49188,10 @@ const YougoKonzaiPage = ({
   tex: "(1/\\sqrt{3})\\times(1/\\sqrt{3}) = 1/3"
 }), "。始動トルクは相電圧の2乗に比例するので、こちらも ", /*#__PURE__*/React.createElement(Eq, {
   tex: "(1/\\sqrt{3})^2 = 1/3"
-}), "。「1/√3」で止めると誤答。"), /*#__PURE__*/React.createElement("h2", {
+}), "。「1/√3」で止めると誤答。"), /*#__PURE__*/React.createElement(SectionCheck, {
+  pageId: "yougo-konzai",
+  sectionId: "ydelta"
+}), /*#__PURE__*/React.createElement("h2", {
   id: "eff"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -49157,7 +49207,10 @@ const YougoKonzaiPage = ({
   tex: "P_{cn}"
 }), "）。両者が等しくなる負荷率 ", /*#__PURE__*/React.createElement(Eq, {
   tex: "x_{\\max}"
-}), " で効率が最大。"), /*#__PURE__*/React.createElement("h2", {
+}), " で効率が最大。"), /*#__PURE__*/React.createElement(SectionCheck, {
+  pageId: "yougo-konzai",
+  sectionId: "eff"
+}), /*#__PURE__*/React.createElement("h2", {
   id: "rect"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -49171,7 +49224,10 @@ const YougoKonzaiPage = ({
 }, /*#__PURE__*/React.createElement("strong", null, "単相", /*#__PURE__*/React.createElement(Term, null, "全波整流"), "（正弦波）の平均値と実効値")), /*#__PURE__*/React.createElement(Eq, {
   display: true,
   tex: "V_\\text{平均} = \\dfrac{2V_m}{\\pi} \\approx 0.637\\,V_m ,\\quad V_\\text{実効} = \\dfrac{V_m}{\\sqrt{2}} \\approx 0.707\\,V_m"
-}), /*#__PURE__*/React.createElement("p", null, "平均値と実効値は別物。直流に変換した「大きさ」を問われたら平均値、抵抗の発熱や電流容量を問われたら実効値。「何を測る量か」で選ぶ。"), /*#__PURE__*/React.createElement("h2", {
+}), /*#__PURE__*/React.createElement("p", null, "平均値と実効値は別物。直流に変換した「大きさ」を問われたら平均値、抵抗の発熱や電流容量を問われたら実効値。「何を測る量か」で選ぶ。"), /*#__PURE__*/React.createElement(SectionCheck, {
+  pageId: "yougo-konzai",
+  sectionId: "rect"
+}), /*#__PURE__*/React.createElement("h2", {
   id: "kr"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -49185,14 +49241,20 @@ const YougoKonzaiPage = ({
 }, "p.u."), "）の逆数。", /*#__PURE__*/React.createElement("strong", null, "短絡比 大 ⇄ 同期インピーダンス 小"), "。")), /*#__PURE__*/React.createElement(Eq, {
   display: true,
   tex: "K_s \\approx \\dfrac{1}{Z_s\\,[\\text{p.u.}]}"
-}), /*#__PURE__*/React.createElement("p", null, "短絡比が大きい機械（鉄機械）は同期インピーダンスが小さく、", /*#__PURE__*/React.createElement("strong", null, "電圧変動が小さく安定だが大型・高価"), "。小さい機械（銅機械）はその逆。「大きい＝インピーダンスも大きい」と素直に対応させない。"), /*#__PURE__*/React.createElement("h2", {
+}), /*#__PURE__*/React.createElement("p", null, "短絡比が大きい機械（鉄機械）は同期インピーダンスが小さく、", /*#__PURE__*/React.createElement("strong", null, "電圧変動が小さく安定だが大型・高価"), "。小さい機械（銅機械）はその逆。「大きい＝インピーダンスも大きい」と素直に対応させない。"), /*#__PURE__*/React.createElement(SectionCheck, {
+  pageId: "yougo-konzai",
+  sectionId: "kr"
+}), /*#__PURE__*/React.createElement("h2", {
   id: "pid"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
 }, "8."), "PID 各動作の役割（P・I・D）"), /*#__PURE__*/React.createElement(Box, {
   kind: "mistake",
   label: "よくある誤り → 正しい理解"
-}, /*#__PURE__*/React.createElement("p", null, "✗「", /*#__PURE__*/React.createElement(Term, null, "積分動作"), "を入れると応答が速くなる」", /*#__PURE__*/React.createElement("br", null), "○ 一般には", /*#__PURE__*/React.createElement("strong", null, "逆"), "。I（積分）の役割は", /*#__PURE__*/React.createElement("strong", null, /*#__PURE__*/React.createElement(Term, null, "定常偏差"), "の除去"), "。積分項単独は位相を 90° 遅らせる（PI 制御器全体の位相遅れは 0〜90° の間）ので、積分を強めると", /*#__PURE__*/React.createElement("strong", null, "安定度は低下しがち"), "で応答が振動的になりやすい。速応性・減衰性の改善を主に担うのは D（微分）。")), /*#__PURE__*/React.createElement("p", null, "P（比例）は", /*#__PURE__*/React.createElement(Term, null, "偏差"), "に比例した", /*#__PURE__*/React.createElement(Term, null, "操作量"), "を出すが、", /*#__PURE__*/React.createElement("strong", null, "一般に定常偏差（オフセット）が残る"), "（制御対象自体に積分要素があれば残らない場合もある）。「残る／除去する／先回りする」の3語で P・I・D を対応づけると取り違えない。D は単独では使わず P や PI に付加する。"), /*#__PURE__*/React.createElement("h2", {
+}, /*#__PURE__*/React.createElement("p", null, "✗「", /*#__PURE__*/React.createElement(Term, null, "積分動作"), "を入れると応答が速くなる」", /*#__PURE__*/React.createElement("br", null), "○ 一般には", /*#__PURE__*/React.createElement("strong", null, "逆"), "。I（積分）の役割は", /*#__PURE__*/React.createElement("strong", null, /*#__PURE__*/React.createElement(Term, null, "定常偏差"), "の除去"), "。積分項単独は位相を 90° 遅らせる（PI 制御器全体の位相遅れは 0〜90° の間）ので、積分を強めると", /*#__PURE__*/React.createElement("strong", null, "安定度は低下しがち"), "で応答が振動的になりやすい。速応性・減衰性の改善を主に担うのは D（微分）。")), /*#__PURE__*/React.createElement("p", null, "P（比例）は", /*#__PURE__*/React.createElement(Term, null, "偏差"), "に比例した", /*#__PURE__*/React.createElement(Term, null, "操作量"), "を出すが、", /*#__PURE__*/React.createElement("strong", null, "一般に定常偏差（オフセット）が残る"), "（制御対象自体に積分要素があれば残らない場合もある）。「残る／除去する／先回りする」の3語で P・I・D を対応づけると取り違えない。D は単独では使わず P や PI に付加する。"), /*#__PURE__*/React.createElement(SectionCheck, {
+  pageId: "yougo-konzai",
+  sectionId: "pid"
+}), /*#__PURE__*/React.createElement("h2", {
   id: "fb-seq"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -49215,7 +49277,10 @@ const YougoKonzaiPage = ({
     e.preventDefault();
     onNav("auto-control");
   }
-}, "3.1 自動制御"), "。"), /*#__PURE__*/React.createElement("h2", {
+}, "3.1 自動制御"), "。"), /*#__PURE__*/React.createElement(SectionCheck, {
+  pageId: "yougo-konzai",
+  sectionId: "fb-seq"
+}), /*#__PURE__*/React.createElement("h2", {
   id: "four-machines"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -49342,7 +49407,14 @@ const YougoKonzaiPage = ({
 }, "1.3 同期機"), "。"), /*#__PURE__*/React.createElement(Box, {
   kind: "tip",
   label: "横断のコツ"
-}, /*#__PURE__*/React.createElement("p", null, "混同ペアは", /*#__PURE__*/React.createElement("strong", null, "「何が固定で・何が変わるか」"), "を1つ決めると解ける。同期速度＝固定／回転子＝変わる、鉄損＝固定／銅損＝変わる、", /*#__PURE__*/React.createElement(Term, null, "CT"), "＝電流固定／", /*#__PURE__*/React.createElement(Term, null, "VT"), "＝電圧固定、P＝", /*#__PURE__*/React.createElement(Term, null, "偏差"), "が残る／I＝偏差を消す。固定側を起点に再構成すれば毎回逆にならない。")), /*#__PURE__*/React.createElement(PageNav, {
+}, /*#__PURE__*/React.createElement("p", null, "混同ペアは", /*#__PURE__*/React.createElement("strong", null, "「何が固定で・何が変わるか」"), "を1つ決めると解ける。同期速度＝固定／回転子＝変わる、鉄損＝固定／銅損＝変わる、", /*#__PURE__*/React.createElement(Term, null, "CT"), "＝電流固定／", /*#__PURE__*/React.createElement(Term, null, "VT"), "＝電圧固定、P＝", /*#__PURE__*/React.createElement(Term, null, "偏差"), "が残る／I＝偏差を消す。固定側を起点に再構成すれば毎回逆にならない。")), /*#__PURE__*/React.createElement(SectionCheck, {
+  pageId: "yougo-konzai",
+  sectionId: "four-machines"
+}), /*#__PURE__*/React.createElement(SectionCheckSummary, {
+  pageId: "yougo-konzai",
+  sections: YOUGO_KONZAI_SECTIONS,
+  onJump: sectionId => onNav("yougo-konzai", sectionId)
+}), /*#__PURE__*/React.createElement(PageNav, {
   prev: {
     id: "guide",
     title: "C 学習ガイド"
@@ -50177,7 +50249,7 @@ const BodeMarginFig = () => /*#__PURE__*/React.createElement("figure", {
 }, /*#__PURE__*/React.createElement("svg", {
   viewBox: "0 0 480 376",
   role: "img",
-  "aria-label": "開ループ周波数特性のボード線図。上段がゲイン特性、下段が位相特性。ゲインがゼロデシベルを横切る周波数における位相とマイナス180度との差が位相余裕、位相がマイナス180度を横切る周波数でゲインがゼロデシベルを下回っている量がゲイン余裕。どちらも正なら安定",
+  "aria-label": "開ループ周波数特性のボード線図。上段がゲイン特性、下段が位相特性。ゲインがゼロデシベルを横切る周波数における位相とマイナス180度との差が位相余裕、位相がマイナス180度を横切る周波数でゲインがゼロデシベルを下回っている量がゲイン余裕。開ループが安定で交差がそれぞれ1回の通常の負帰還系なら、どちらも正で安定",
   style: {
     display: "block",
     width: "100%",
@@ -50374,13 +50446,13 @@ const BodeMarginFig = () => /*#__PURE__*/React.createElement("figure", {
   textAnchor: "middle",
   fontSize: "10",
   fill: "var(--ink)"
-}, "PM（位相余裕）＝ ωgc での位相が −180° までどれだけ余っているか（目安 30〜60°）"), /*#__PURE__*/React.createElement("text", {
+}, "PM（位相余裕）＝ ωgc での位相が −180° までどれだけ余っているか（目安※ 30〜60°）"), /*#__PURE__*/React.createElement("text", {
   x: "240",
   y: "351",
   textAnchor: "middle",
   fontSize: "10",
   fill: "var(--ink)"
-}, "GM（ゲイン余裕）＝ ωp でゲインが 0 dB をどれだけ下回っているか（目安 6 dB 以上）"), /*#__PURE__*/React.createElement("text", {
+}, "GM（ゲイン余裕）＝ ωp でゲインが 0 dB をどれだけ下回っているか（目安※ 6 dB 以上）"), /*#__PURE__*/React.createElement("text", {
   x: "240",
   y: "366",
   textAnchor: "middle",
@@ -50395,7 +50467,7 @@ const BodeMarginFig = () => /*#__PURE__*/React.createElement("figure", {
     marginTop: "6px",
     lineHeight: 1.6
   }
-}, "図3.1.3\u3000開ループ周波数特性のボード線図。ゲインが 0 dB を横切る周波数で「位相が −180° までどれだけ余っているか」が位相余裕、位相が −180° を横切る周波数で「ゲインが 0 dB をどれだけ下回っているか」がゲイン余裕。"));
+}, "図3.1.3\u3000開ループ周波数特性のボード線図。ゲインが 0 dB を横切る周波数で「位相が −180° までどれだけ余っているか」が位相余裕、位相が −180° を横切る周波数で「ゲインが 0 dB をどれだけ下回っているか」がゲイン余裕。", /*#__PURE__*/React.createElement("br", null), "※ 30〜60°・6 dB 以上は教材上の目安で、公式根拠ではない（必要な余裕は用途で異なる）。開ループが安定で交差がそれぞれ1回の通常の負帰還系なら、安定かどうかを決めるのは「ともに正か」のほうである。"));
 const AutoControlPage = ({
   onNav
 }) => /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(Crumbs, {
@@ -51707,7 +51779,16 @@ const AutoControlPage = ({
 }, "ゲイン余裕"), "・位相余裕で安定度を可視化")), /*#__PURE__*/React.createElement(Box, {
   kind: "formula",
   label: "安定度の指標"
-}, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "ゲイン余裕"), ": 開ループ", /*#__PURE__*/React.createElement(Term, null, "伝達関数"), " GH の位相が −180° となる周波数で、ゲインが 0 dB を", /*#__PURE__*/React.createElement("strong", null, "どれだけ下回っているか"), "（位相交差周波数を ω", /*#__PURE__*/React.createElement("sub", null, "p"), " として GM = −20log|GH(jω", /*#__PURE__*/React.createElement("sub", null, "p"), ")| [dB]。通常の負帰還系では正の値が安定の目安）。"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "位相余裕"), ": 開ループ GH のゲインが 0 dB となる周波数における位相 + 180°。"), /*#__PURE__*/React.createElement("p", null, "実用上は ", /*#__PURE__*/React.createElement("strong", null, "位相余裕 30°〜60°"), "、", /*#__PURE__*/React.createElement("strong", null, "ゲイン余裕 6 dB 以上"), " が目安。")), /*#__PURE__*/React.createElement(BodeMarginFig, null), /*#__PURE__*/React.createElement(SectionCheck, {
+}, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "ゲイン余裕"), ": 開ループ", /*#__PURE__*/React.createElement(Term, null, "伝達関数"), " GH の位相が −180° となる周波数で、ゲインが 0 dB を", /*#__PURE__*/React.createElement("strong", null, "どれだけ下回っているか"), "（位相交差周波数を ω", /*#__PURE__*/React.createElement("sub", null, "p"), " として GM = −20log|GH(jω", /*#__PURE__*/React.createElement("sub", null, "p"), ")| [dB]。通常の負帰還系では正の値が安定の目安）。"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "位相余裕"), ": 開ループ GH のゲインが 0 dB となる周波数における位相 + 180°。"), /*#__PURE__*/React.createElement("p", null, "実用上は ", /*#__PURE__*/React.createElement("strong", null, "位相余裕 30°〜60°"), "、", /*#__PURE__*/React.createElement("strong", null, "ゲイン余裕 6 dB 以上"), " が目安。")), /*#__PURE__*/React.createElement(Box, {
+  kind: "warn",
+  label: "「位相余裕 30〜60°・ゲイン余裕 6 dB 以上」は教材上の目安であって公式根拠ではない"
+}, /*#__PURE__*/React.createElement("p", {
+  style: {
+    margin: 0
+  }
+}, "この数値は設計の目安として教材に載っている値で、規格や公式で決まった値ではない。", /*#__PURE__*/React.createElement("strong", null, "必要な余裕は用途で異なる"), "。 押さえるのは", /*#__PURE__*/React.createElement("span", {
+  className: "marker"
+}, /*#__PURE__*/React.createElement("strong", null, "安定判別：ゲイン余裕・位相余裕がともに正なら閉ループは安定")), "（開ループが安定で、ゲイン交差・位相交差がそれぞれ1回の通常の負帰還系の場合）。 余裕が大きいほど安定度は高いが、応答は遅くなりやすい。")), /*#__PURE__*/React.createElement(BodeMarginFig, null), /*#__PURE__*/React.createElement(SectionCheck, {
   pageId: "auto-control",
   sectionId: "stability"
 }), /*#__PURE__*/React.createElement("h2", {
@@ -52051,7 +52132,7 @@ const AutoControlPage = ({
   className: "marker"
 }, "2つで補正が逆"), "。", /*#__PURE__*/React.createElement("strong", null, "前へ移すときは4通りとも逆"), "になる。迷ったら移動後の式を書いて元と一致させる"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "周波数伝達関数はどう作る？ゲインの dB は？"), "伝達関数の ", /*#__PURE__*/React.createElement("strong", null, "s を jω に置き換える"), "だけ。見るのは大きさ |G| と偏角 ∠G。dB は振幅比なので ", /*#__PURE__*/React.createElement("strong", null, "20log₁₀|G|"), "（電力比の 10log と混同しない）。|G|=1→0 dB、1/√2→−3 dB、1/10→−20 dB"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "一次遅れの折れ点角周波数・そこでのゲインと位相は？"), "G=K/(1+jωT) の折れ点は ", /*#__PURE__*/React.createElement("strong", null, "ω=1/T"), "（時定数の逆数）。折れ点でゲインは", /*#__PURE__*/React.createElement("strong", null, "低域より 3 dB 低く"), "（K=1 なら −3 dB。K≠1 なら 20log₁₀K−3 dB）、位相は ", /*#__PURE__*/React.createElement("strong", null, "−45°"), "。以降は ", /*#__PURE__*/React.createElement("strong", null, "−20 dB/dec"), " で下がり、位相は −90° へ漸近。周波数 [Hz] を聞かれたら f=ω/(2π)"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "RC・RL 回路の時定数は？"), "RC は ", /*#__PURE__*/React.createElement("strong", null, "掛ける"), "（T=CR）、RL は ", /*#__PURE__*/React.createElement("strong", null, "割る"), "（T=L/R）。次元で確かめられる（Ω×F=s、H/Ω=s）。伝達関数は「出力素子のインピーダンス ÷ 直列合計」の分圧で作る"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "負帰還をかけると直流ゲインと折れ点はどうなる？"), /*#__PURE__*/React.createElement("strong", null, "前向きが一次遅れ1段・フィードバックが定数 H のとき"), "、直流ゲインは ", /*#__PURE__*/React.createElement("strong", null, "1/(1+KH) 倍に下がり"), "、折れ点角周波数は ", /*#__PURE__*/React.createElement("strong", null, "(1+KH) 倍に上がる"), "（単位フィードバックなら H=1 で 1/(1+K)・(1+K) 倍）。帯域が広がる＝速応性が上がる。ゲインを捨てて帯域を買っており、", /*#__PURE__*/React.createElement("strong", null, "直流ゲイン×折れ点＝K/T は不変"), "（検算に使える）。前向きが二次以上ならこの形では言えない"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "RLC 直列（出力＝C）の共振角周波数と共振時のゲインは？"), "分母 1−ω²LC+jωCR の", /*#__PURE__*/React.createElement("strong", null, "実部が 0"), " になる点で、", /*#__PURE__*/React.createElement("strong", null, "ω₀ = 1/√(LC)"), "（R は入らない）。そのとき |G| = 1/(ω₀CR) = ", /*#__PURE__*/React.createElement("strong", null, "√(L/C)/R"), " で ", /*#__PURE__*/React.createElement("strong", null, "1 を超えうる"), "、位相はちょうど −90°。共振", /*#__PURE__*/React.createElement("strong", null, "周波数"), " f₀ = ω₀/(2π) との取り違えに注意"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "一次遅れ・積分要素のベクトル軌跡は？"), "一次遅れ K/(1+jωT)＝中心 (K/2, 0)・半径 K/2 の", /*#__PURE__*/React.createElement("strong", null, "下半円"), "（ω=0 で実軸の K、ω→∞ で原点）／積分 1/(jωT)＝", /*#__PURE__*/React.createElement("strong", null, "負の虚軸"), "（位相 −90° 一定）。選択肢は ω=0 の点と ω→∞ の向きの2点で絞れる"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "3つの安定判別法は？"), "ラウス・フルビッツ（係数から代数判定）／ナイキスト（−1+j0 を囲むか）／", /*#__PURE__*/React.createElement(Term, null, "ボード線図"), "（", /*#__PURE__*/React.createElement(Term, {
   k: "ゲイン余裕・位相余裕"
-}, "ゲイン余裕"), "・位相余裕）"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "安定度の実用的な目安は？"), "位相余裕 30〜60°・ゲイン余裕 6 dB 以上"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "P・I・D 各動作の特徴は？"), "P=偏差に比例（一般に定常偏差が残る）／I=偏差を積分（定常偏差を除去）／D=変化率で先回り（速応性・減衰性を改善）"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "フィードバック制御とシーケンス制御の違いは？"), "フィードバック=目標値と比較して訂正し続ける制御／シーケンス=あらかじめ定めた順序または条件に従い各段階を逐次進める制御（", /*#__PURE__*/React.createElement(Term, {
+}, "ゲイン余裕"), "・位相余裕）"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "ゲイン余裕・位相余裕で「安定」と言える条件は？"), "ゲイン余裕・位相余裕が", /*#__PURE__*/React.createElement("strong", null, "ともに正"), "なら閉ループは安定（開ループが安定で、ゲイン交差・位相交差がそれぞれ1回の通常の負帰還系）。ゲイン余裕は位相が −180° の周波数で、位相余裕はゲインが 0 dB の周波数で測る。なお「位相余裕 30〜60°・ゲイン余裕 6 dB 以上」は教材上の目安で、公式根拠ではない"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "P・I・D 各動作の特徴は？"), "P=偏差に比例（一般に定常偏差が残る）／I=偏差を積分（定常偏差を除去）／D=変化率で先回り（速応性・減衰性を改善）"), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "フィードバック制御とシーケンス制御の違いは？"), "フィードバック=目標値と比較して訂正し続ける制御／シーケンス=あらかじめ定めた順序または条件に従い各段階を逐次進める制御（", /*#__PURE__*/React.createElement(Term, {
   k: "a接点・b接点"
 }, "a接点"), "・b接点・", /*#__PURE__*/React.createElement(Term, null, "自己保持回路"), "）"))), /*#__PURE__*/React.createElement(SectionCheck, {
   pageId: "auto-control",
@@ -52143,36 +52224,44 @@ const FigBox = ({
   label,
   caption,
   maxW = 480,
+  split,
+  splitY,
   children
-}) => /*#__PURE__*/React.createElement("figure", {
-  style: {
-    margin: "10px 0 14px",
-    background: "var(--bg-elev)",
-    borderRadius: "8px",
-    padding: "12px 8px 8px"
-  }
-}, /*#__PURE__*/React.createElement("div", {
-  className: "diagram-scroll"
-}, /*#__PURE__*/React.createElement("svg", {
-  viewBox: viewBox,
-  role: "img",
-  "aria-label": label,
-  style: {
-    display: "block",
-    width: "100%",
-    height: "auto",
-    maxWidth: maxW + "px",
-    margin: "0 auto"
-  }
-}, children)), /*#__PURE__*/React.createElement("figcaption", {
-  style: {
-    fontSize: "12px",
-    color: "var(--ink-mute)",
-    textAlign: "center",
-    marginTop: "6px",
-    lineHeight: 1.6
-  }
-}, caption));
+}) => {
+  const svgEl = /*#__PURE__*/React.createElement("svg", {
+    viewBox: viewBox,
+    role: "img",
+    "aria-label": label,
+    style: {
+      display: "block",
+      width: "100%",
+      height: "auto",
+      maxWidth: maxW + "px",
+      margin: "0 auto"
+    }
+  }, children);
+  return /*#__PURE__*/React.createElement("figure", {
+    style: {
+      margin: "10px 0 14px",
+      background: "var(--bg-elev)",
+      borderRadius: "8px",
+      padding: "12px 8px 8px"
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "diagram-scroll"
+  }, split ? /*#__PURE__*/React.createElement(SplitSvg, {
+    cuts: split,
+    y: splitY
+  }, svgEl) : svgEl), /*#__PURE__*/React.createElement("figcaption", {
+    style: {
+      fontSize: "12px",
+      color: "var(--ink-mute)",
+      textAlign: "center",
+      marginTop: "6px",
+      lineHeight: 1.6
+    }
+  }, caption));
+};
 
 /* 論理ゲートの記号（AND/OR/NOT の本体パスを共通化） */
 const GateSym = ({
@@ -53460,6 +53549,7 @@ const MultiplexFig = () => {
   const CH = ["var(--accent)", "var(--ok)", "var(--warn)"];
   return /*#__PURE__*/React.createElement(FigBox, {
     viewBox: "0 0 480 250",
+    split: [236],
     label: "多重化の2方式を並べた図。左は周波数分割多重で、縦軸が周波数、横軸が時間。3つのチャネルが別々の周波数帯を占め、どれも時間軸では途切れず全区間に伸びている。右は時分割多重で、同じ軸に対し3つのチャネルが同じ周波数帯を共有し、時間を区切って順番に入れ替わりながら並んでいる",
     caption: "図3.2.4\u3000同じ2軸で見比べる。FDM は周波数で場所を分け、各チャネルは時間的に途切れない。TDM は周波数を共有し、時間を区切って順番に使う。「どちらの軸で切っているか」が唯一の違い。"
   }, /*#__PURE__*/React.createElement("text", {
@@ -54510,13 +54600,24 @@ const StubPage = ({
   lazy
 }) => {
   const Body = lazy ? LazySections : 'div';
+  /* パンくずの章と節番号は WIKI_DATA.chapters から引く（他の単元ページと同じ「章 → 節」の2段にする） */
+  const ch = (window.WIKI_DATA && window.WIKI_DATA.chapters || []).find(c => (c.pages || []).some(pg => pg.id === id));
+  const pg = ch && ch.pages.find(x => x.id === id);
+  const crumbs = ch ? [{
+    id: "home",
+    label: "ホーム"
+  }, {
+    label: `${parseInt(ch.num, 10)}. ${ch.title}`
+  }, {
+    label: `${pg.num} ${title}`
+  }] : [{
+    id: "home",
+    label: "ホーム"
+  }, {
+    label: title
+  }];
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(Crumbs, {
-    items: [{
-      id: "home",
-      label: "ホーム"
-    }, {
-      label: title
-    }],
+    items: crumbs,
     onNav: onNav
   }), /*#__PURE__*/React.createElement(PageHeader, {
     eyebrow: eyebrow,
@@ -56516,11 +56617,51 @@ const InfoElecPage = ({
   }, {
     id: "adda",
     heading: "A/D・D/A 変換",
-    body: /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement(Term, null, "分解能"), " n ビットの", /*#__PURE__*/React.createElement(Term, null, "A/D変換"), "器は ", /*#__PURE__*/React.createElement(Eq, {
+    body: /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement(Term, null, "分解能"), " n ビットの", /*#__PURE__*/React.createElement(Term, null, "A/D変換"), "器は ", /*#__PURE__*/React.createElement(Eq, {
       tex: "2^n"
     }), " 段階で", /*#__PURE__*/React.createElement(Term, null, "量子化"), "する（符号なし2進コードとして扱う典型例では出力コードは 0〜", /*#__PURE__*/React.createElement(Eq, {
       tex: "2^n-1"
-    }), "。段階数と最大値の数え分けはセクション11）。逐次比較形・並列比較形・積分形が主要方式。")
+    }), "。段階数と最大値の数え分けはセクション11）。"), /*#__PURE__*/React.createElement("p", {
+      style: {
+        margin: "6px 0 0"
+      }
+    }, "1段階の幅（", /*#__PURE__*/React.createElement("strong", null, "1 LSB"), "）は", /*#__PURE__*/React.createElement("span", {
+      className: "marker"
+    }, /*#__PURE__*/React.createElement(Eq, {
+      tex: "1\\,\\mathrm{LSB} = \\dfrac{\\text{フルスケール}}{2^n}"
+    })), "。ビットが1つ増えるごとに刻みは半分になる。"), /*#__PURE__*/React.createElement("p", {
+      style: {
+        margin: "6px 0 0"
+      }
+    }, /*#__PURE__*/React.createElement("strong", null, "D/A変換"), "はその逆で、ディジタルのコードを電圧に戻す。出力はおよそ「コード × 1 LSB」の階段状になる。"), /*#__PURE__*/React.createElement(Box, {
+      kind: "example",
+      label: "例題 — 1 LSB の電圧"
+    }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "問:"), " 分解能 8 ビット、入力範囲 0〜5 V の A/D 変換器の 1 LSB はおよそいくらか。"), /*#__PURE__*/React.createElement(Fold, {
+      label: "解答を開く",
+      sub: "自分で解いてから"
+    }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "解:"), " ", /*#__PURE__*/React.createElement(Eq, {
+      tex: "2^8 = 256"
+    }), " 段階なので ", /*#__PURE__*/React.createElement(Eq, {
+      tex: "5/256 \\approx 0.0195"
+    }), " V ＝ ", /*#__PURE__*/React.createElement("strong", null, "約 19.5 mV"), "。 A/D では、各コードが幅 1 LSB の入力の区間に対応する。同じ刻みの理想的な D/A に最大のコード 255（全ビット 1）を入れると、出力は ", /*#__PURE__*/React.createElement(Eq, {
+      tex: "255 \\times 5/256 \\approx 4.98"
+    }), " V で、フルスケールの 5 V より 1 LSB 低い。 255 で割る流儀の教材もあり、その場合は約 19.6 mV になる。どちらでも、選択肢の中で最も近いものを選べば足りる。"))), /*#__PURE__*/React.createElement("div", {
+      className: "table-wrap"
+    }, /*#__PURE__*/React.createElement("table", {
+      className: "data-table"
+    }, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", {
+      scope: "col"
+    }, "A/D の方式"), /*#__PURE__*/React.createElement("th", {
+      scope: "col"
+    }, "しくみ"), /*#__PURE__*/React.createElement("th", {
+      scope: "col"
+    }, "速さ・精度"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "逐次比較形")), /*#__PURE__*/React.createElement("td", null, "上位ビットから1ビットずつ決める。n 回の比較で終わる"), /*#__PURE__*/React.createElement("td", null, "速さ・精度とも中くらい。汎用で最も広く使われる")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "並列比較形"), "（フラッシュ形）"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Eq, {
+      tex: "2^n-1"
+    }), " 個の比較器で一度に比べる"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("span", {
+      className: "marker"
+    }, "最も速い"), "。比較器が多く、ビット数を増やしにくい")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "積分形"), "（二重積分形など）"), /*#__PURE__*/React.createElement("td", null, "入力を一定時間積分し、戻るまでの時間を数える"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("span", {
+      className: "marker"
+    }, "遅いが精度が高く"), "、雑音に強い（ディジタル電圧計）"))))))
   }, {
     id: "radix",
     heading: "基数変換（2進・10進・16進）",
@@ -60767,7 +60908,7 @@ const TrendsPage = ({
     }, {
       label: "リファレンス"
     }, {
-      label: "出題傾向データ"
+      label: "A 出題傾向データ"
     }],
     onNav: onNav
   }), /*#__PURE__*/React.createElement(PageHeader, {
@@ -61228,7 +61369,7 @@ const TrendsPage = ({
     },
     next: {
       id: "glossary",
-      title: "用語集・索引"
+      title: "B 用語集・索引"
     },
     onNav: onNav
   }));
@@ -62174,6 +62315,226 @@ const MechatronicsPage = ({
   },
   onNav: onNav
 }));
+
+/* 用語集の行内の並び（五十音順）。data の並びは追加順なので、表示のときに読みで並べる。
+   語がかなで始まればその語、漢字で始まれば読み（ローマ字）をかなにして比べる。読めない語は sortKey を data に書く。 */
+const GL_ROMA = (() => {
+  const t = {};
+  const V = {
+    a: 'あ',
+    i: 'い',
+    u: 'う',
+    e: 'え',
+    o: 'お'
+  };
+  Object.assign(t, V);
+  const rows = {
+    k: 'かきくけこ',
+    s: 'さしすせそ',
+    t: 'たちつてと',
+    n: 'なにぬねの',
+    h: 'はひふへほ',
+    m: 'まみむめも',
+    r: 'らりるれろ',
+    g: 'がぎぐげご',
+    z: 'ざじずぜぞ',
+    d: 'だぢづでど',
+    b: 'ばびぶべぼ',
+    p: 'ぱぴぷぺぽ'
+  };
+  for (const c in rows) 'aiueo'.split('').forEach((v, i) => {
+    t[c + v] = rows[c][i];
+  });
+  Object.assign(t, {
+    ya: 'や',
+    yu: 'ゆ',
+    yo: 'よ',
+    wa: 'わ',
+    wo: 'を',
+    shi: 'し',
+    chi: 'ち',
+    tsu: 'つ',
+    fu: 'ふ',
+    ji: 'じ',
+    si: 'し',
+    ti: 'てぃ',
+    di: 'でぃ',
+    tu: 'とぅ',
+    du: 'どぅ',
+    fa: 'ふぁ',
+    fi: 'ふぃ',
+    fe: 'ふぇ',
+    fo: 'ふぉ',
+    wi: 'うぃ',
+    we: 'うぇ',
+    she: 'しぇ',
+    che: 'ちぇ',
+    je: 'じぇ'
+  });
+  const yo = {
+    k: 'き',
+    n: 'に',
+    h: 'ひ',
+    m: 'み',
+    r: 'り',
+    g: 'ぎ',
+    b: 'び',
+    p: 'ぴ'
+  };
+  const small = {
+    a: 'ゃ',
+    u: 'ゅ',
+    o: 'ょ'
+  };
+  for (const c in yo) for (const v in small) t[c + 'y' + v] = yo[c] + small[v];
+  for (const v in small) {
+    t['sh' + v] = 'し' + small[v];
+    t['ch' + v] = 'ち' + small[v];
+    t['j' + v] = 'じ' + small[v];
+  }
+  return t;
+})();
+/* ローマ字読み（ヘボン式・長音は母音を重ねる）をひらがなへ。読めない綴り（英語など）は null */
+const glRomaToKanaWord = s => {
+  let out = '',
+    i = 0;
+  while (i < s.length) {
+    const c = s[i],
+      n = s[i + 1];
+    if (c === 'n' && (n === undefined || !/[aiueoy]/.test(n))) {
+      out += 'ん';
+      i++;
+      continue;
+    }
+    if (c === 'm' && (n === 'b' || n === 'p')) {
+      out += 'ん';
+      i++;
+      continue;
+    }
+    if (n === c && !/[aiueon]/.test(c)) {
+      out += 'っ';
+      i++;
+      continue;
+    }
+    if (c === 't' && n === 'c') {
+      out += 'っ';
+      i++;
+      continue;
+    }
+    let hit = null;
+    for (const L of [3, 2, 1]) {
+      const k = s.substr(i, L);
+      if (GL_ROMA[k]) {
+        hit = k;
+        break;
+      }
+    }
+    if (!hit) return null;
+    out += GL_ROMA[hit];
+    i += hit.length;
+  }
+  return out;
+};
+/* 空白・アポストロフィ・括弧で語に分けて順に読む（語末の n は ん）。読めない語（英語など）に当たったらそこまでで止める。
+   返すのは { kana: 読めたところまでのかな, complete: 最後まで読めたか } */
+const glRomaToKana = r => {
+  let kana = '';
+  const words = String(r || '').toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  for (const w of words) {
+    const k = glRomaToKanaWord(w);
+    if (k === null) return {
+      kana,
+      complete: false
+    };
+    kana += k;
+  }
+  return {
+    kana,
+    complete: words.length > 0
+  };
+};
+const GL_LATIN = {
+  a: 'えー',
+  b: 'びー',
+  c: 'しー',
+  d: 'でぃー',
+  e: 'いー',
+  f: 'えふ',
+  g: 'じー',
+  h: 'えいち',
+  i: 'あい',
+  j: 'じぇー',
+  k: 'けー',
+  l: 'える',
+  m: 'えむ',
+  n: 'えぬ',
+  o: 'おー',
+  p: 'ぴー',
+  q: 'きゅー',
+  r: 'あーる',
+  s: 'えす',
+  t: 'てぃー',
+  u: 'ゆー',
+  v: 'ぶい',
+  w: 'だぶりゅー',
+  x: 'えっくす',
+  y: 'わい',
+  z: 'ぜっと'
+};
+const glToHira = x => String(x).replace(/[\u30a1-\u30f6]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+// 長音（ー）は直前の母音として読む（辞書の並べ方。「さーぼ」と「さあぼ」を同じに扱う）
+const GL_VOWEL = (() => {
+  const m = {};
+  ['あかさたなはまやらわがざだばぱぁゃ', 'いきしちにひみりぎじぢびぴぃ', 'うくすつぬふむゆるぐずづぶぷぅゅっ', 'えけせてねへめれげぜでべぺぇ', 'おこそとのほもよろをごぞどぼぽぉょ'].forEach((row, i) => row.split('').forEach(ch => {
+    m[ch] = 'あいうえお'[i];
+  }));
+  return m;
+})();
+const glVowelize = k => {
+  let o = '';
+  for (const ch of k) o += ch === 'ー' && o ? GL_VOWEL[o[o.length - 1]] || ch : ch;
+  return o;
+};
+const glKataRuns = t => (String(t).match(/[\u30a1-\u30fc]+/g) || []).map(glToHira).join('');
+/* 並べ替えの鍵。
+   - data に sortKey があればそれ（読みが記号だけの語など）
+   - かなで始まる語: 読みが最後まで読めて、語の頭のかなと合えば読み。合わなければ語そのもの（読みが英語の語）
+   - それ以外で読みが最後まで読める語: 読み（COP＝成績係数のように、読みで並べたい語もここに入る）
+   - ラテン文字で始まり読みが読めない語: 文字の名前（V＝ぶい）＋残りの読み（読めなければ語の残り）
+   - 漢字で始まり読みが途中で英語に当たる語: 読めたところ＋語の中のカタカナ（慣性モーメント＝かんせい＋もーめんと） */
+const glSortKey = g => {
+  if (g.sortKey) return glVowelize(g.sortKey);
+  const term = String(g.term || '');
+  const r = glRomaToKana(g.reading);
+  let k;
+  if (/^[\u3041-\u30ff]/.test(term)) {
+    const head = glVowelize(glToHira((term.match(/^[\u3041-\u30ff]+/) || [''])[0]));
+    k = r.complete && glVowelize(r.kana).startsWith(head) ? r.kana : glToHira(term);
+  } else if (r.complete) {
+    k = r.kana;
+  } else if (/^[A-Za-z]/.test(term)) {
+    const lat = term.match(/^[A-Za-z]+/)[0];
+    const name = lat.toLowerCase().split('').map(c => GL_LATIN[c]).join('');
+    const rest = String(g.reading || '').split(/\s+/).slice(1).join(' ');
+    const rr = glRomaToKana(rest);
+    k = name + (rr.complete ? rr.kana : glToHira(term.slice(lat.length)));
+  } else {
+    k = r.kana ? r.kana + glKataRuns(term) : glToHira(term);
+  }
+  return glVowelize(k);
+};
+const GL_COLLATOR = typeof Intl !== 'undefined' && Intl.Collator ? new Intl.Collator('ja') : null;
+// Intl が無い環境: 濁点・半濁点を外して比べ（清音と濁音を同じ行に置く）、同じなら元の字で比べる
+const glPlain = k => k.normalize('NFD').replace(/[\u3099\u309a]/g, '');
+const glCompare = (a, b) => {
+  const ka = glSortKey(a),
+    kb = glSortKey(b);
+  if (GL_COLLATOR) return GL_COLLATOR.compare(ka, kb);
+  const pa = glPlain(ka),
+    pb = glPlain(kb);
+  if (pa !== pb) return pa < pb ? -1 : 1;
+  return ka < kb ? -1 : ka > kb ? 1 : 0;
+};
 const GlossaryPage = ({
   data,
   onNav,
@@ -62214,6 +62575,7 @@ const GlossaryPage = ({
     filtered.forEach(g => {
       (byLetter[g.letter] = byLetter[g.letter] || []).push(g);
     });
+    Object.keys(byLetter).forEach(k => byLetter[k].sort(glCompare));
     return byLetter;
   }, [filter, data.glossary]);
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(Crumbs, {
@@ -62223,7 +62585,7 @@ const GlossaryPage = ({
     }, {
       label: "リファレンス"
     }, {
-      label: "用語集・索引"
+      label: "B 用語集・索引"
     }],
     onNav: onNav
   }), /*#__PURE__*/React.createElement(PageHeader, {
@@ -62269,11 +62631,11 @@ const GlossaryPage = ({
   }, "該当する用語がありません。")), /*#__PURE__*/React.createElement(PageNav, {
     prev: {
       id: "trends",
-      title: "出題傾向データ"
+      title: "A 出題傾向データ"
     },
     next: {
       id: "guide",
-      title: "学習ガイド"
+      title: "C 学習ガイド"
     },
     onNav: onNav
   }));
@@ -62459,8 +62821,8 @@ const StudyLogPage = ({
     title: "D 用語混同まとめ（横断ひっかけ）"
   },
   next: {
-    id: "home",
-    title: "ホーム"
+    id: "output-map",
+    title: "F 出力語マップ"
   },
   onNav: onNav
 }));
@@ -62485,7 +62847,7 @@ const GuidePage = ({
     }, {
       label: "リファレンス"
     }, {
-      label: "学習ガイド"
+      label: "C 学習ガイド"
     }],
     onNav: onNav
   }), /*#__PURE__*/React.createElement(PageHeader, {
@@ -63242,7 +63604,7 @@ const GuidePage = ({
   }, "8."), "本Wikiの使い方"), /*#__PURE__*/React.createElement("ul", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "左サイドバー"), "から章・節を選択。検索バーで用語ジャンプも可能。"), /*#__PURE__*/React.createElement("li", null, "サイドバー上端の「機械Wiki」の横にある", /*#__PURE__*/React.createElement("strong", null, "月／太陽のボタン"), "でライト／ダークを切り替えられる。文字サイズはブラウザの拡大縮小で変える。"), /*#__PURE__*/React.createElement("li", null, "ページ下部の前次リンクで章を順送りに学習可能。"))), /*#__PURE__*/React.createElement(PageNav, {
     prev: {
       id: "glossary",
-      title: "用語集・索引"
+      title: "B 用語集・索引"
     },
     next: {
       id: "yougo-konzai",
@@ -64561,7 +64923,17 @@ const OutputMapPage = ({
   }), /*#__PURE__*/React.createElement(SectionCheckSummary, {
     pageId: "output-map",
     sections: OM_SECTIONS
-  })));
+  })), /*#__PURE__*/React.createElement(PageNav, {
+    prev: {
+      id: "study-log",
+      title: "E 学習記録"
+    },
+    next: {
+      id: "home",
+      title: "ホーム"
+    },
+    onNav: onNav
+  }));
 };
 Object.assign(window, {
   TrendsPage,
