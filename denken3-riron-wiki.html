@@ -1714,6 +1714,548 @@ const wikiDueList = (subject, kinds, today, opts) => {
 };
 </script>
   <script>
+/* built from wiki-body-search.js — 直接編集しない。正(SoT)は wiki-body-search.js。編集後に build-riron-wiki.py を実行する */
+/* wiki-body-search.js — 理論・機械・電力Wiki の検索で、本文にしか無い語も引く（共通部品）
+   ------------------------------------------------------------------------------------------
+   各科目の検索はページ名と用語集しか引かず、本文にしか無い語（力率角・相差角など）は「該当なし」になっていた。
+   本文の文言は、ページの部品の JS として既に HTML に載っている。そこで、読み込み済みの <script>
+   （build-*-wiki.py の「built from …」の印がある塊）から、日本語を含む文字列を拾ってページごとに束ねる。
+   別に本文の写しを埋めると転送量が増える（電力で試算 +755KB・gzip +247KB）ので埋めない。
+   電力で先に入れ（#2683）、効果を測ってから理論・機械へ広げるときにこのファイルへ移した。
+   - ページと部品の対応は、各科目の renderPage の振り分け（ページ id ごとに部品を返す行）を、変換後の JS から読む。
+     振り分けを正(SoT)にするので、ページを足しても索引の側を直す必要は無い。
+   - 部品の文言は、そのページだけから届く部品に限って入れる。2ページ以上から届く共有の部品（ConclusionBox など）は、
+     見出しの決まり文句がどのページにも当たって結果を埋めるので入れない。
+   - <details>（とそれを描く部品 Solution など）の中と、正誤判定表（SeigoTable）の判定・理由の列は、
+     「折りたたみの中」として別に持つ。当たっても抜粋は出さない。
+     解き方と答えを先に見せない（wiki-philosophy 柱4「問題=open／解答=closed」）。
+   - 押すまで中身を出さない部品（穴埋めの空欄など。cfg.hiders）の中と、押すまで出ない答え・理由を持つデータの項目
+     （ひっかけ表の正しくは・理由など。cfg.hideKeys の名前の値）も、折りたたみの側に入れる。
+   - 数式のソース（\frac・\text{…} などを含む文字列）は入れない。画面には数式として出るので、英字の検索が命令名に当たる。
+   字句の分け方は、vendor の Babel 7.29 の構文木と、日本語を含む文字列が一致することを科目ごとに確かめた（PR 本文）。
+   初回の検索（入力欄に入ったとき）に1回だけ作る。作れなかったら console.error で知らせ、
+   ページ名・用語の検索はそのまま動く。
+
+   使い方（各科目の *-app.jsx）:
+     const BODY_SEARCH = WikiBodySearch.make({ label, pageSources: [...], appSource, ... });
+     入力欄の onFocus で BODY_SEARCH.warm(data)、検索で BODY_SEARCH.search(head, q, data)。 */
+/* 語の位置へ飛ぶ処理（下の jump）がタブを押したあと、そのページの「前回のタブ」の記録（denken_tab::<id>）を
+   押す前の値に戻す。学習の記録ではない（開いているタブの記録を、学習者が選んだ値に戻すだけ）。
+   saved: { キー: 押す前の値 | null（無かった） } */
+function WikiBodyJumpTabRestore(saved) {
+  if (!saved) return;
+  try { Object.keys(saved).forEach(k => { if (saved[k] === null) localStorage.removeItem(k); else localStorage.setItem(k, saved[k]); }); } catch (e) { /* noop */ }
+}
+
+(function () {
+  const BODY_CJK = /[぀-ヿ㐀-鿿！-～]/;
+  const BODY_TEX = /\\(?:[A-Za-z]{2,}|[{}\\,;!])/;
+  const BODY_REGEX_PREV = '(,=:[!&|?{};+-*%<>~^';
+  /* 押した後にだけ描く条件の名前（答え合わせ・解説を出す state）。! の付いたもの（答える前に出す側）は含めない */
+  const KEY_TAIL = /(?:^|[\s,{])([A-Za-z_$][\w$]*)\s*:(?!:)[^,;:]*$/;
+  const GATE = /(?:^|[^!\w$.])(?:revealed|reveal|done|answered|judged|submitted|graded|checked|isCorrect|showAnswer|showAns|showExplanation|showWhy|flipped)\s*&&\s*(?:React\.createElement)?\s*$/;
+
+  /* JS の文字列エスケープを戻す。改行・タブは空白にする */
+  function unescape(s) {
+    return s.replace(/\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|\r\n|[\s\S])/g, (m, e) => {
+      if (e[0] === 'u' && e.length > 1) return String.fromCodePoint(parseInt(e[1] === '{' ? e.slice(2, -1) : e.slice(1), 16));
+      if (e[0] === 'x' && e.length === 3) return String.fromCharCode(parseInt(e.slice(1), 16));
+      if ('nrtbfv'.includes(e)) return ' ';
+      if (e === '0') return '';
+      if (e === '\n' || e === '\r\n' || e === '\r') return '';
+      return e;
+    });
+  }
+
+  /* 変換後の JS を字句に分け、日本語を含む文字列を [文字列, 折りたたみの中か] で返す。
+     hiders: 中身を最初は閉じて見せる部品の名前（"details" と、それを描く部品）。その呼び出しの括弧の中は折りたたみとみなす。
+     hideKey: 値を折りたたみの側に入れるデータの項目名（答え・理由）を見分ける正規表現。null なら使わない。
+     コメント・正規表現リテラルは読み飛ばす。テンプレート文字列は ${…} の入れ子を追う。 */
+  function literals(code, hiders, hideKey, seigoTag, hprops) {
+    const out = [];
+    const uses = [];        /* この中で呼ぶ部品と、その呼び出しが閉じた側か: [名前, 閉じた側か] */
+    out.uses = uses;
+    const n = code.length;
+    const parens = [];      /* 開いている ( の印。h: 折りたたみの部品の呼び出し・tag: createElement の第1引数・seigo: 正誤判定表の中 */
+    const braces = [];      /* 開いている { の印（h: 答えの項目の値として開いた { か） */
+    const tpl = [];         /* テンプレートの ${ の中で開いている { の数 */
+    let hidden = 0;
+    let prev = '';          /* 直前の意味のある文字（/ を正規表現か割り算か見分ける） */
+    let i = 0;
+    let keyHide = false;    /* 「答えの項目名:」の値の中にいる（値を折りたたみ側に入れる） */
+    let keyDepth = -1;      /* その項目名があった括弧の深さ。この深さで , か ; が来るか、括弧が閉じて浅くなったら値が終わる */
+    let bracket = 0;        /* 開いている [ の数 */
+    let gate = false;       /* 直前が「revealed &&」など、押した後にだけ描く条件だった（次の createElement を折りたたみ側に入れる） */
+    const depthNow = () => parens.length + braces.length + bracket;
+    const emit = (raw, h) => {
+      /* 文字列に書いた <sub>・<strong> などのタグ（ページでは renderSubSup などで描く）は抜粋に出さず、検索でも語を切らない */
+      const s = unescape(raw).replace(/<\/?(?:sub|sup|br|strong|b|i|em|span|small|u|mark|code)\b[^<>]*>/gi, '').replace(/\s+/g, ' ').trim();
+      if (s && BODY_CJK.test(s) && !BODY_TEX.test(s)) out.push([s, hidden > 0 || h]);
+    };
+    const readTemplate = (h) => {   /* i は ` か } の次。テンプレートの文字部分を読み、` で閉じるか ${ で式へ入る */
+      const start = i;
+      while (i < n) {
+        const c = code[i];
+        if (c === '\\') { i += 2; continue; }
+        if (c === '`') { emit(code.slice(start, i), h); i++; prev = 'a'; return; }
+        if (c === '$' && code[i + 1] === '{') { emit(code.slice(start, i), h); i += 2; tpl.push({ n: 0, h }); prev = '{'; return; }
+        i++;
+      }
+    };
+    const SPECIAL = /["'`\/(){}\[\]]/g;
+    while (i < n) {
+      SPECIAL.lastIndex = i;
+      const sm = SPECIAL.exec(code);
+      if (!sm) break;
+      if (sm.index > i) {
+        const seg = code.slice(i, sm.index);
+        let k = sm.index - 1;
+        while (k >= i && (code[k] === ' ' || code[k] === '\n' || code[k] === '\t' || code[k] === '\r')) k--;
+        if (k >= i) prev = code[k];
+        /* 「答えの項目名:」の直後か（hideKey）、閉じた側に出す引数へ渡す値か（hprops）。値の途中の , で項目が終わる */
+        /* 「項目名:」のあとに、値の始め（条件式の ? ・関数名など）が続いていてもよい。, か ; が来たら別の項目 */
+        const km = KEY_TAIL.exec(seg);
+        const top = parens[parens.length - 1];
+        const d0 = depthNow();
+        /* 値の終わり: 項目名と同じ深さの , か ; */
+        if (keyHide && d0 === keyDepth && /[,;]/.test(seg.replace(KEY_TAIL, ''))) keyHide = false;
+        /* 押した後にだけ描く条件（revealed && … など）。! の付いた条件（答える前）は対象外 */
+        if (GATE.test(seg)) gate = true;
+        else if (!/^\s*(?:React\.createElement)?\s*$/.test(seg)) gate = false;
+        /* 折りたたみの部品は、3つ目の引数（children）から閉じた側。1つ目（部品名）と2つ目（props）は見える側のまま
+           （<details> の <summary> や Fold の label は閉じていても見える） */
+        if (top && top.hh && !top.on && braces.length === top.bd && bracket === top.bk && tpl.length === top.tl) {
+          const commas = (seg.match(/,/g) || []).length;
+          if (commas) { top.arg += commas; if (top.arg >= 2) { top.on = true; hidden++; } }
+        }
+        if (!keyHide && km && ((hideKey && hideKey.test(km[1] + ':')) || (top && top.hp && braces.length === top.bd + 1 && top.hp.has(km[1])))) { keyHide = true; keyDepth = d0; }
+        i = sm.index;
+      }
+      const c = code[i];
+      if (c === '/' && code[i + 1] === '/') { const e = code.indexOf('\n', i); i = e < 0 ? n : e; continue; }
+      if (c === '/' && code[i + 1] === '*') { const e = code.indexOf('*/', i + 2); i = e < 0 ? n : e + 2; continue; }
+      const hv = keyHide;
+      if (c === '"' || c === "'") {
+        let j = i + 1;
+        while (j < n && code[j] !== c && code[j] !== '\n') j += code[j] === '\\' ? 2 : 1;
+        const raw = code.slice(i + 1, j);
+        emit(raw, hv); i = j + 1; prev = 'a';
+        /* 引用符付きの項目名（"why": …） */
+        if (!keyHide && hideKey && /^\s*:/.test(code.slice(i, i + 4)) && hideKey.test(' ' + raw + ':')) { keyHide = true; keyDepth = depthNow(); }
+        continue;
+      }
+      if (c === '`') { i++; readTemplate(hv); continue; }
+      if (c === '/' && (prev === '' || BODY_REGEX_PREV.includes(prev) || /(?:^|[^\w$])(?:return|typeof|case|in|of)$/.test(code.slice(Math.max(0, i - 9), i).trimEnd()))) {
+        let j = i + 1, cls = false;
+        while (j < n && code[j] !== '\n') {
+          const d = code[j];
+          if (d === '\\') { j += 2; continue; }
+          if (d === '[') cls = true; else if (d === ']') cls = false; else if (d === '/' && !cls) break;
+          j++;
+        }
+        i = j + 1; while (i < n && /[a-z]/.test(code[i])) i++;
+        prev = 'a'; continue;
+      }
+      if (c === '{' && tpl.length) { tpl[tpl.length - 1].n++; }
+      if (c === '}' && tpl.length) {
+        /* ${…} を閉じてテンプレートの文字部分へ戻る。折りたたみ側かは、テンプレートに入ったときの値を引き継ぐ */
+        if (tpl[tpl.length - 1].n === 0) { const t = tpl.pop(); i++; readTemplate(t.h || keyHide); continue; }
+        tpl[tpl.length - 1].n--;
+      }
+      if (c === '[') bracket++;
+      else if (c === ']') { bracket--; }
+      else if (c === '{') braces.push(1);
+      else if (c === '}') braces.pop();
+      else if (c === '(') {
+        let h = false, hh = false, unh = false, tag = '', hp = null;
+        const up = parens[parens.length - 1];
+        if (code.slice(Math.max(0, i - 13), i) === 'createElement') {
+          const m = /^\s*(?:"([\w-]+)"|([A-Za-z_$][\w$.]*))/.exec(code.slice(i + 1, i + 80));
+          tag = m ? (m[1] || m[2]) : '';
+          hh = hiders.has(tag);
+          if (gate) { h = true; gate = false; }
+          if (hprops && hprops[tag]) hp = hprops[tag];
+          if (m && m[2]) uses.push([m[2], hidden > 0 || keyHide || h]);
+          /* <details open> と書いて最初から開いているものは隠さない */
+          if (tag === 'details' && /^\s*"details"\s*,\s*\{[^{}]*\bopen:\s*true\b/.test(code.slice(i + 1, i + 300))) hh = false;
+          /* 閉じた <details> の <summary> は見える */
+          if (tag === 'summary' && up && up.tag === 'details' && up.on) unh = true;
+          /* 正誤判定表は、行の1列目（命題）だけを見せ、2列目から（判定・理由）は押すまで出さない */
+          if (tag === 'td' && up && up.tag === 'tr' && up.seigo && ++up.tds > 1) h = true;
+        }
+        const seigo = (seigoTag && tag === seigoTag) || (parens.length > 0 && parens[parens.length - 1].seigo);
+        parens.push({ h, hh, on: false, arg: 0, unh, tag, seigo, tds: 0, hp, bd: braces.length, bk: bracket, tl: tpl.length });
+        if (h) hidden++;
+        if (unh) hidden--;
+      } else if (c === ')') {
+        const e = parens.pop();
+        if (e) { if (e.h) hidden--; if (e.on) hidden--; if (e.unh) hidden++; }
+      }
+      if ((c === ']' || c === '}' || c === ')') && keyHide && depthNow() < keyDepth) keyHide = false;
+      prev = c;
+      i++;
+    }
+    return out;
+  }
+
+  /* トップレベルの定義ごとに切り分ける。定義でない文（Object.assign(window, …) など）でも区切る。
+     区切らないと、最後の定義が後ろの文まで抱え込み、そこに並ぶ全部の部品へ届いてしまう */
+  function defsOf(code) {
+    const defs = Object.create(null);
+    const re = /^(?:(?:const|let|var|function) ([A-Za-z_$][\w$]*)|[A-Za-z_$])/gm;
+    const pos = [];
+    let m;
+    while ((m = re.exec(code))) pos.push([m.index, m[1]]);
+    pos.forEach(([s, nm], k) => { if (nm && !defs[nm]) defs[nm] = code.slice(s, k + 1 < pos.length ? pos[k + 1][0] : code.length); });
+    return defs;
+  }
+
+  /* 部品の定義の最初の引数の名前（({ a, b = 1, ...rest }) なら a・b）。引数が props 1つなら null */
+  function paramsOf(def) {
+    const m = /^(?:const|let|var)\s+[\w$]+\s*=\s*(?:function\s*[\w$]*\s*)?\(\s*\{|^function\s+[\w$]+\s*\(\s*\{/.exec(def);
+    if (!m) return null;
+    let depth = 1, j = m.index + m[0].length;
+    const start = j;
+    for (; j < def.length && depth; j++) { const c = def[j]; if (c === '{' || c === '(' || c === '[') depth++; else if (c === '}' || c === ')' || c === ']') depth--; }
+    const names = new Set();
+    let d = 0, piece = '';
+    for (const c of def.slice(start, j - 1) + ',') {
+      if (c === '{' || c === '(' || c === '[') d++; else if (c === '}' || c === ')' || c === ']') d--;
+      if (c === ',' && d === 0) { const k = /^\s*(?:\.\.\.)?([A-Za-z_$][\w$]*)/.exec(piece); if (k) names.add(k[1]); piece = ''; } else piece += c;
+    }
+    return names;
+  }
+
+  /* 定義の中の、最初は閉じている createElement("details", …) の括弧の中で使う引数の名前。
+     children があれば、受け取った中身を閉じて見せる部品（Solution など）。ほかの名前は、その部品へ渡す値が閉じた側に出る
+     （ExamAnswer の correct・explanations など。壊す側監査で、理論の正答が抜粋に出ていた） */
+  function detailsProps(def) {
+    const params = paramsOf(def);
+    const used = new Set();
+    const re = /createElement\(\s*"details"/g;
+    let m;
+    while ((m = re.exec(def))) {
+      let depth = 0, j = m.index + 13;
+      for (; j < def.length; j++) {
+        const c = def[j];
+        if (c === '"' || c === "'" || c === '`') { j++; while (j < def.length && def[j] !== c) j += def[j] === '\\' ? 2 : 1; continue; }
+        if (c === '(') depth++;
+        else if (c === ')' && --depth === 0) break;
+      }
+      let inner = def.slice(m.index, j);
+      if (/^createElement\(\s*"details"\s*,\s*\{[^{}]*\bopen:\s*true\b/.test(inner)) continue;
+      /* <summary> の中は閉じていても見えるので、そこで使う引数（Fold の label など）は数えない */
+      for (let k = inner.search(/createElement\(\s*"summary"/); k >= 0; k = inner.search(/createElement\(\s*"summary"/)) {
+        let d = 0, e = k + 13;
+        for (; e < inner.length; e++) { const ch = inner[e]; if (ch === '(') d++; else if (ch === ')' && --d === 0) break; }
+        inner = inner.slice(0, k) + inner.slice(e + 1);
+      }
+      (inner.match(/[A-Za-z_$][\w$]*/g) || []).forEach(w => { if (w === 'children' || (params && params.has(w))) used.add(w); });
+      (inner.match(/\bprops\.([A-Za-z_$][\w$]*)/g) || []).forEach(w => used.add(w.slice(6)));
+    }
+    return used;
+  }
+
+  /* 振り分けの行: page === 'x') return …createElement(X  と  case 'x': return …createElement(X  の両方を読む */
+  const ROUTE = /(?:page === '([^']+)'\)|case '([^']+)':)\s*return (?:\/\*#__PURE__\*\/)?React\.createElement\(([A-Za-z_$][\w$]*)/g;
+  function routesOf(app) {
+    const pageComp = {};
+    let m;
+    ROUTE.lastIndex = 0;
+    while ((m = ROUTE.exec(app))) { const pid = m[1] || m[2]; if (!pageComp[pid]) pageComp[pid] = m[3]; }
+    return pageComp;
+  }
+
+  function build(code, pageComp, data, cfg) {
+    const defs = defsOf(code);
+    /* LayersFold（森・ミクロ・マクロの全体像）は、初めて開いたページでは開いて見せる。答えではないので隠さない（壊す側監査 #2683） */
+    const noHide = new Set(['LayersFold', ...(cfg.noHide || [])]);
+    const hiders = new Set(['details', ...(cfg.hiders || [])]);
+    const hprops = Object.create(null);
+    Object.keys(defs).forEach(nm => {
+      if (noHide.has(nm)) return;
+      const used = detailsProps(defs[nm]);
+      if (used.has('children')) hiders.add(nm);
+      used.delete('children');
+      if (used.size) hprops[nm] = used;
+    });
+    /* details を使わずに、押すまで描かない部品（useState と早期 return で隠す）は自動では見分けられない。科目の cfg.hideProps で名指しする */
+    Object.keys(cfg.hideProps || {}).forEach(nm => {
+      const s = hprops[nm] || (hprops[nm] = new Set());
+      cfg.hideProps[nm].forEach(k => s.add(k));
+    });
+    const hideKey = cfg.hideKeys && cfg.hideKeys.length ? new RegExp(`(?:^|[\\s,{])(?:${cfg.hideKeys.join('|')})\\s*:\\s*$`) : null;
+    const skip = new Set(cfg.skipPages || ['glossary']);
+    const refsOf = Object.create(null);
+    const refs = (nm) => refsOf[nm] || (refsOf[nm] = Array.from(new Set((defs[nm].match(/[A-Za-z_$][\w$]*/g) || []).filter(x => x !== nm && defs[x]))));
+    /* たどるのは、そのページの部品から届く定義。ほかのページの部品と、2ページ以上の部品を呼ぶ定義（App などの振り分け役）
+       の先へは進まない。識別子は文字列・コメントの中の語も拾うので、「App」と書いただけの部品から全ページへ届いてしまう（理論で実測） */
+    const routed = new Set(Object.values(pageComp));
+    const hubOf = Object.create(null);
+    const hub = (nm) => (nm in hubOf) ? hubOf[nm] : (hubOf[nm] = !routed.has(nm) && refs(nm).filter(r => routed.has(r)).length >= 2);
+    const reach = {};
+    Object.keys(pageComp).forEach(pid => {
+      const c = pageComp[pid];
+      if (skip.has(pid) || !defs[c]) return;
+      const seen = new Set([c]);
+      const q = [c];
+      while (q.length) refs(q.shift()).forEach(r => {
+        if (seen.has(r) || (routed.has(r) && r !== c) || hub(r)) return;
+        seen.add(r); q.push(r);
+      });
+      reach[pid] = seen;
+    });
+    const count = Object.create(null);
+    Object.values(reach).forEach(s => s.forEach(nm => { count[nm] = (count[nm] || 0) + 1; }));
+    const lit = Object.create(null);
+    const litOf = (nm) => lit[nm] || (lit[nm] = literals(defs[nm], hiders, hideKey, cfg.seigoTag || 'SeigoTable', hprops));
+    /* 閉じた側でしか呼ばれない部品（Fold の中だけに置く図・計算器など）は、部品の定義の文言も閉じた側に入れる。
+       呼ぶ側が閉じた側でしか呼ばれないなら、その先も同じ（機械で、閉じた details の中の図の説明が見える側に入っていた） */
+    const usedBy = Object.create(null);   /* 部品名 → [[呼ぶ定義, 閉じた側か], …] */
+    Object.keys(defs).forEach(nm => litOf(nm).uses.forEach(([t, h]) => { if (defs[t] && t !== nm) (usedBy[t] = usedBy[t] || []).push([nm, h]); }));
+    const hiddenOnly = Object.create(null);
+    for (let changed = true; changed;) {
+      changed = false;
+      Object.keys(usedBy).forEach(t => {
+        if (hiddenOnly[t] || routed.has(t)) return;
+        if (usedBy[t].every(([by, h]) => h || hiddenOnly[by])) { hiddenOnly[t] = true; changed = true; }
+      });
+    }
+    const fold = cfg.fold || (s => s);
+    const idx = {};
+    Object.keys(reach).forEach(pid => {
+      const vis = [], hid = [];
+      reach[pid].forEach(nm => {
+        if (nm !== pageComp[pid] && count[nm] !== 1) return;
+        litOf(nm).forEach(([s, h]) => (h || hiddenOnly[nm] ? hid : vis).push(s));
+      });
+      if (cfg.extra) cfg.extra(pid, data).forEach(s => vis.push(s));
+      /* fold で長さの変わる文字（全角英数など）を先に畳んでおく。抜粋は畳んだ後の文から切るので、位置がずれない */
+      const text = fold(vis.join(' ')), htext = fold(hid.join(' '));
+      if (text || htext) idx[pid] = { text, lower: text.toLowerCase(), hlower: htext.toLowerCase() };
+    });
+    return idx;
+  }
+
+
+  /* ---------- 語の位置へ飛ぶ ----------
+     本文の結果を押したら、ページを開いたあと、その語が最初に出る位置までスクロール し、数秒だけ目立たせる。
+     - 見える場所を先に探す。無ければ閉じた <details> の中を探し、その祖先の details だけを開く
+       （飛んだときだけ開く。ほかの解答・解説は閉じたまま＝初期状態の設計は変えない。柱4）。
+     - 機械は節を遅れてマウントする（LazySections）。探す前に 'wiki-mount-all' で全節をマウントさせる。
+     - 理論はタブ（公式・解説・学習）の中身を、開いているタブしか描かない。見つからなければ残りのタブを順に押して探す。
+     - 語は表示中の文字で探す。数式（KaTeX）の読み上げ用の写しは除く。SVG の <text> は、図の枠を目立たせる。
+     - 印は CSS Custom Highlight（::highlight）で付け、DOM は書き換えない（React の管理する木を壊さない）。
+       使えない端末では、語を含む要素に枠を付ける。 */
+  const JUMP_STYLE_ID = 'wiki-body-jump-style';
+  function jumpStyle() {
+    if (document.getElementById(JUMP_STYLE_ID)) return;
+    const st = document.createElement('style');
+    st.id = JUMP_STYLE_ID;
+    st.textContent = '::highlight(wiki-body-hit){background:var(--mark-bg,#fde68a);color:var(--mark-ink,inherit)}'
+      + '.wiki-body-flash{outline:3px solid var(--accent,#d97706);outline-offset:3px;border-radius:4px;transition:outline-color 1.2s}';
+    document.head.appendChild(st);
+  }
+  /* main の文字を、畳み方（fold・小文字化）をそろえ、空白を抜いた1本の列にする。各文字が元のどのノードの何文字目かを持つ。
+     空白を抜くのは、索引（字句を空白でつないだもの）と画面（改行・字下げを含む）で空白の入り方が違うため */
+  function textMap(root, fold) {
+    const nodes = [], parts = [], pos = [];
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: (t) => {
+        const e = t.parentElement;
+        if (!e || e.closest('script,style,.katex-mathml,annotation')) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    let t;
+    while ((t = w.nextNode())) {
+      const v = t.nodeValue;
+      for (let k = 0; k < v.length; k++) {
+        const f = fold(v[k]).toLowerCase().replace(/\s+/g, '');
+        for (let x = 0; x < f.length; x++) pos.push(nodes.length, k);
+        if (f) parts.push(f);
+      }
+      nodes.push(t);
+    }
+    return { text: parts.join(''), nodes, pos };
+  }
+  const closedDetails = (n) => { const out = []; for (let e = n.parentElement; e; e = e.parentElement) if (e.tagName === 'DETAILS' && !e.open) out.push(e); return out; };
+  const shown = (n) => { const e = n.parentElement; return !!(e && (e.offsetParent || e.getClientRects().length)); };
+  const squash = (s, fold) => fold(String(s || '')).toLowerCase().replace(/\s+/g, '');
+  /* 語の出る位置を全部拾い、点の高い順に1つ選ぶ。
+     点: 結果に出した前後の文字（ctx）と何文字そろうか（多いほど、押した結果の文の位置）→ 見えている文 → 図（SVG）→ 閉じた details の中。
+     どれでもない（タブの外・押すまで描かない部品の中など、開けない場所）は選ばない */
+  function findHit(root, needle, fold, ctx) {
+    const m = textMap(root, fold);
+    const before = ctx ? squash(ctx.before, fold) : '', after = ctx ? squash(ctx.after, fold) : '';
+    let best = null, bestScore = -1;
+    for (let at = m.text.indexOf(needle); at >= 0; at = m.text.indexOf(needle, at + 1)) {
+      const a = at * 2, b = (at + needle.length - 1) * 2;
+      const hit = { sn: m.nodes[m.pos[a]], so: m.pos[a + 1], en: m.nodes[m.pos[b]], eo: m.pos[b + 1] + 1 };
+      const cd = closedDetails(hit.sn);
+      const inSvg = !!(hit.sn.parentElement && hit.sn.parentElement.closest('svg'));
+      let place;
+      if (!cd.length && shown(hit.sn)) place = inSvg ? 2 : 3;
+      else if (cd.length) place = 1;
+      else continue;
+      let k = 0;
+      while (k < before.length && at - 1 - k >= 0 && m.text[at - 1 - k] === before[before.length - 1 - k]) k++;
+      let r = 0;
+      const e = at + needle.length;
+      while (r < after.length && e + r < m.text.length && m.text[e + r] === after[r]) r++;
+      const near = k + r >= 4 ? k + r : 0;      /* 3文字以下の一致は偶然とみなす */
+      const score = near * 10 + place;
+      if (score > bestScore) { best = hit; bestScore = score; }
+    }
+    return best;
+  }
+  function land(hit) {
+    closedDetails(hit.sn).forEach(d => { d.open = true; });
+    const range = document.createRange();
+    range.setStart(hit.sn, hit.so);
+    range.setEnd(hit.en, Math.min(hit.eo, hit.en.nodeValue.length));
+    const el = hit.sn.parentElement;
+    const box = (el.closest && el.closest('svg')) || el;
+    box.scrollIntoView({ block: 'center', behavior: 'auto' });
+    jumpStyle();
+    let hl = false;
+    try {
+      if (window.CSS && CSS.highlights && typeof Highlight !== 'undefined' && !el.closest('svg')) {
+        CSS.highlights.set('wiki-body-hit', new Highlight(range));
+        hl = true;
+      }
+    } catch (e) { hl = false; }
+    if (!hl) box.classList.add('wiki-body-flash');
+    setTimeout(() => {
+      try { if (CSS.highlights) CSS.highlights.delete('wiki-body-hit'); } catch (e) {}
+      box.classList.remove('wiki-body-flash');
+    }, 4000);
+    return true;
+  }
+  /* q: 検索語・fold: その科目の畳み方。ページの切り替えのあとに呼ぶ。見つからなければ何もしない（ページ先頭のまま） */
+  /* 今のページ id（ハッシュの先頭。理論・電力は #id:タブ、機械は #id/節） */
+  const pageOfHash = () => (location.hash || '').replace(/^#/, '').split(/[:/]/)[0] || 'home';
+  let jumpSeq = 0;
+  /* q: 検索語・fold: その科目の畳み方・ctx: 結果に出した前後の文字・pid: 飛んだ先のページ id。
+     ページを切り替えたあとに呼ぶ。見つからなければ何もしない（ページ先頭のまま） */
+  function jump(q, fold, ctx, pid) {
+    fold = fold || (s => s);
+    const needle = squash(String(q || '').trim(), fold);
+    if (!needle) return;
+    const seq = ++jumpSeq;                 /* 新しい検索で飛んだら、前の飛ぶ処理は止める */
+    const until = Date.now() + 8000;
+    let tabIdx = 0, startTab = null, startHash = '', saved = null, n = 0;
+    /* タブを押すと、そのページの「前回のタブ」の記録（denken_tab::<id>）が書き換わる。飛ぶ処理で押したタブは
+       学習者が選んだものではないので、終わったら記録を戻す（PageTabs の「既定タブは変えない」） */
+    const restoreTabs = () => { WikiBodyJumpTabRestore(saved); saved = null; };
+    const step = () => {
+      if (seq !== jumpSeq) { restoreTabs(); return; }
+      /* 学習者が別のページへ移ったら止める（移った先のタブを押さない） */
+      if (pid && pageOfHash() !== pid) { restoreTabs(); return; }
+      /* 機械の節は遅れてマウントする。探す前に全節を描かせ、場所取り（.lazy-ph）が消えてから探す。
+         描かせずに飛ぶと、飛んだ先で上の節がマウントされて語が下へ押し出された（同期機ページで 16,000px）。
+         ページの部品が受け取る前に送ると届かないので、毎回送る */
+      window.dispatchEvent(new CustomEvent('wiki-mount-all'));
+      const main = document.querySelector('main');
+      if (main && (!main.querySelector('.lazy-ph') || n > 8)) {
+        const hit = findHit(main, needle, fold, ctx);
+        if (hit) { land(hit); restoreTabs(); return; }
+        const tabs = Array.from(main.querySelectorAll('[role=tab]'));
+        if (startTab === null) {
+          startTab = tabs.findIndex(t => t.getAttribute('aria-selected') === 'true');
+          startHash = location.hash;
+          try {
+            saved = {};
+            for (let k = 0; k < localStorage.length; k++) { const key = localStorage.key(k); if (key && key.startsWith('denken_tab::')) saved[key] = localStorage.getItem(key); }
+            if (pid && !(('denken_tab::' + pid) in saved)) saved['denken_tab::' + pid] = null;
+          } catch (e) { saved = null; }
+        }
+        while (tabIdx < tabs.length && tabIdx === startTab) tabIdx++;
+        if (tabIdx < tabs.length) { tabs[tabIdx++].click(); }
+        else if (tabs.length && startTab >= 0 && tabIdx === tabs.length) {
+          /* どのタブにも無い（押すまで描かない答えの中など）。元のタブへ戻し、タブ切り替えが書き換えた URL と記録も戻す */
+          tabIdx++; tabs[startTab].click();
+          try { history.replaceState(null, '', startHash); } catch (e) { /* noop */ }
+          restoreTabs();
+          return;
+        }
+      }
+      n++;
+      if (Date.now() < until) setTimeout(step, 250); else restoreTabs();
+    };
+    setTimeout(step, 250);
+  }
+
+  const escapeHtml = (s) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /* cfg: label（console に出す科目名）・pageSources（ページ部品を持つ source の名前）・appSource（振り分けを持つ source）・
+          hiders（押すまで children を出さない部品）・noHide（children を details に入れるが最初は開いている部品）・hideKeys（答え・理由の項目名）・
+          hideProps（details を使わず押すまで描かない部品と、その引数名: { 部品名: [引数名, …] }）・
+          extra(pid, data)（そのページに足す文言）・fold（ページ名の検索と同じ畳み方。理論は NFKC。既定は無し）・max（本文の最大ページ数） */
+  function make(cfg) {
+    let cache = null;
+    const max = cfg.max || 8;
+    const fold = cfg.fold || (s => s);
+    function get(data) {
+      if (cache) return cache;
+      try {
+        const texts = Array.from(document.scripts).map(s => (s.textContent || '').replace(/^\s+/, ''));
+        const pick = (name) => texts.filter(t => t.startsWith(`/* built from ${name} `)).join('\n');
+        const parts = cfg.pageSources.map(pick);
+        /* 機械はページの部品がアプリより後に届く。まだ届いていなければ覚えずに空を返し、次の検索で作り直す */
+        if (parts.some(p => !p)) return {};
+        const pageComp = routesOf(pick(cfg.appSource));
+        cache = build(parts.join('\n'), pageComp, data, cfg);
+        if (!Object.keys(cache).length) console.error(`[${cfg.label}] 本文検索の索引が空（build の「built from」の印か、振り分けの形が変わった）`);
+      } catch (e) {
+        cache = {};
+        console.error(`[${cfg.label}] 本文検索の索引を作れなかった`, e);
+      }
+      return cache;
+    }
+    /* head: ページ名・用語などの従来の結果（件数と並びは変えない）。本文の結果はその後ろに足す */
+    function search(head, q, data) {
+      /* 英数字1文字（a・( など）は本文のほぼ全ページに当たるので、本文は引かない */
+      /* 判定は畳んだ後の語で行う（全角の「Ａ」は NFKC で「a」になる） */
+      const fq = q ? fold(q.trim()) : '';
+      if (!fq || !data || (fq.length < 2 && !/[぀-ヿ㐀-鿿]/.test(fq))) return head;
+      const lower = fold(q).toLowerCase();
+      /* 本文: ページ名で既に出したページは除く。JS の上で当たった回数の多い順、同数は目次の順。
+         回数は並べ替えにだけ使い、画面には出さない（繰り返し描く部品や共有の部品があり、画面の回数と一致しない） */
+      const shown = new Set(head.filter(i => i.kind === "ページ").map(i => i.id));
+      const body = get(data);
+      const order = ['home', ...data.chapters.flatMap(c => c.pages.map(p => p.id))];
+      const titleOf = Object.fromEntries(data.chapters.flatMap(c => c.pages.map(p => [p.id, `${p.num} ${p.title}`])));
+      titleOf.home = 'ホーム';
+      const countIn = (txt) => { let k = 0, at = txt.indexOf(lower); while (at >= 0) { k++; at = txt.indexOf(lower, at + lower.length); } return k; };
+      const hits = [];
+      order.forEach((pid, rank) => {
+        const b = body[pid];
+        if (!b || shown.has(pid)) return;
+        const n = countIn(b.lower) + countIn(b.hlower);
+        if (n) hits.push({ pid, rank, n, first: b.lower.indexOf(lower) });
+      });
+      hits.sort((a, b) => b.n - a.n || a.rank - b.rank);
+      return head.concat(hits.slice(0, max).map(h => {
+        const title = titleOf[h.pid] || h.pid;
+        const base = { kind: "本文", title, id: h.pid, titleHtml: escapeHtml(title), context: '', q };
+        /* 折りたたみ（解き方と答え・判定など）の中だけに当たった。中身は見せず、場所だけ伝える */
+        if (h.first < 0) return { ...base, contextHtml: '折りたたみの中にある（ページで開くと読める）' };
+        const t = body[h.pid].text;
+        const at = h.first, len = lower.length;
+        base.ctx = { before: t.slice(Math.max(0, at - 12), at), after: t.slice(at + len, at + len + 12) };
+        const s = Math.max(0, at - 20), e = Math.min(t.length, at + len + 30);
+        const snip = (s > 0 ? '…' : '') + t.slice(s, at) + '\u0000' + t.slice(at, at + len) + '\u0001' + t.slice(at + len, e) + (e < t.length ? '…' : '');
+        return { ...base, contextHtml: escapeHtml(snip).replace('\u0000', '<mark>').replace('\u0001', '</mark>') };
+      }));
+    }
+    return { get, search, warm: (data) => setTimeout(() => get(data), 0), jump: (r) => jump(r.q, cfg.fold, r.ctx, r.id) };
+  }
+
+  window.WikiBodySearch = { make, jump, _test: { findHit, textMap, literals, defsOf, detailsProps, paramsOf, routesOf, build, unescape } };
+})();
+</script>
+  <script>
 /* built from riron-data.js — 直接編集しない。正(SoT)は riron-data.js。編集後に build-riron-wiki.py を実行する */
 /* data.js */
 /* ============================================================
@@ -80336,7 +80878,8 @@ const Sidebar = ({
   searchQuery,
   onSearchChange,
   searchResults,
-  onSearchSelect
+  onSearchSelect,
+  onSearchFocus
 }) => {
   const [openChapters, setOpenChapters] = useState(() => Object.fromEntries(chapters.map(c => [c.id, false])));
   const toggle = id => setOpenChapters(s => ({
@@ -80400,9 +80943,10 @@ const Sidebar = ({
   }))), /*#__PURE__*/React.createElement("input", {
     ref: inputRef,
     type: "text",
-    placeholder: "検索（ページ・用語）",
+    placeholder: "検索（ページ・用語・本文）",
     value: searchQuery,
-    onChange: e => onSearchChange(e.target.value)
+    onChange: e => onSearchChange(e.target.value),
+    onFocus: onSearchFocus
   }), !searchQuery && /*#__PURE__*/React.createElement("span", {
     className: "search-kbd"
   }, "⌘K"), searchQuery && searchResults.length > 0 && /*#__PURE__*/React.createElement("div", {
@@ -80419,7 +80963,13 @@ const Sidebar = ({
     dangerouslySetInnerHTML: {
       __html: r.titleHtml
     }
-  }), /*#__PURE__*/React.createElement("div", {
+  }), r.contextHtml ? /*#__PURE__*/React.createElement("div", {
+    className: "search-result-meta"
+  }, r.kind, " — ", /*#__PURE__*/React.createElement("span", {
+    dangerouslySetInnerHTML: {
+      __html: r.contextHtml
+    }
+  })) : /*#__PURE__*/React.createElement("div", {
     className: "search-result-meta"
   }, r.kind, " — ", r.context)))), searchQuery && searchResults.length === 0 && /*#__PURE__*/React.createElement("div", {
     className: "search-results"
@@ -80677,18 +81227,36 @@ function buildSearchIndex(data) {
   });
   return items;
 }
-function searchIndex(idx, q) {
+
+/* 本文の索引: 本文にしか無い語も引く。仕組みと隠す規則は wiki-body-search.js（機械・電力と共通）。
+   ページ名の検索と同じく、全角英数を NFKC で半角に畳んでから引く */
+const BODY_SEARCH = WikiBodySearch.make({
+  label: '理論Wiki',
+  pageSources: ['riron-pages-core.jsx', 'riron-components.jsx', 'riron-pages-strategy.jsx', 'riron-pages-batch1.jsx', 'riron-pages-batch2.jsx', 'riron-pages-batch3.jsx', 'riron-app.jsx'],
+  appSource: 'riron-app.jsx',
+  /* Hl は穴埋めの空欄。押すまで答えを出さない */
+  hiders: ['Hl'],
+  /* 3秒ドリル（FlemingFingerDrill）の答え a と理由 why は、選ぶまで描かない */
+  hideKeys: ['a', 'why'],
+  /* 過去問の正解と選択肢ごとの理由は、ボタンを押すまで描かない（details ではないので名指しする） */
+  hideProps: {
+    ExamAnswer: ['correct', 'explanations']
+  },
+  fold: s => s.normalize('NFKC')
+});
+function searchIndex(idx, q, data) {
   if (!q || !q.trim()) return [];
   // 全角英数（ｒｍｓ・Ｚ）と半角を同じに扱う。NFKC は Φ・Ω などのギリシャ文字は変えない
   const norm = s => s.normalize('NFKC').toLowerCase();
   const lower = norm(q);
-  return idx.filter(i => norm(i.terms).includes(lower)).slice(0, 12).map(i => {
+  const head = idx.filter(i => norm(i.terms).includes(lower)).slice(0, 12).map(i => {
     const re = new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'i');
     return {
       ...i,
       titleHtml: i.title.replace(re, '<mark>$1</mark>')
     };
   });
+  return BODY_SEARCH.search(head, q, data);
 }
 
 /* ============================================================
@@ -85206,7 +85774,7 @@ const App = () => {
     } : null;
   });
   const searchIdx = useMemo(() => buildSearchIndex(data), [data]);
-  const searchResults = useMemo(() => searchIndex(searchIdx, searchQuery), [searchIdx, searchQuery]);
+  const searchResults = useMemo(() => searchIndex(searchIdx, searchQuery, data), [searchIdx, searchQuery, data]);
 
   // Apply tweaks to root
   useEffect(() => {
@@ -85433,12 +86001,15 @@ const App = () => {
     searchQuery: searchQuery,
     onSearchChange: setSearchQuery,
     searchResults: searchResults,
+    onSearchFocus: () => BODY_SEARCH.warm(data),
     onSearchSelect: r => {
       if (r.anchor) setGloTarget(prev => ({
         term: r.anchor,
         n: (prev ? prev.n : 0) + 1
       }));
       navigate(r.id, r.anchor);
+      /* 本文の結果は、ページを開いたあと語の位置まで飛ぶ（wiki-body-search.js） */
+      if (r.kind === '本文') BODY_SEARCH.jump(r);
       setSearchQuery('');
     }
   }), /*#__PURE__*/React.createElement("main", {
