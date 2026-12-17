@@ -4,7 +4,7 @@
 
 ---
 
-ホーム›照明
+ホーム›4. 電気応用›4.1 照明
 
 4.1  LIGHTING
 
@@ -227,7 +227,7 @@ H21〜R8上 の台帳には、光源の高さを変えて照度を問う小問�
 
 ③ 斜め距離の2乗（ $r$  自体は出さなくてよい）。 $\begin{aligned} r^2 &= h^2 + x^2 = 4^2 + 7.07^2 \approx 16 + 50 \cr &= 66\;[\mathrm{m^2}] \quad(r \approx 8.12\;\mathrm{m}) \end{aligned}$
 
-④ 1灯ぶんの水平面照度（余弦の法則、 $\cos\theta = h/r = 4/8.12 \approx 0.4924$ ）。 $E_1 = \dfrac{I}{r^2}\cos\theta = \dfrac{1000}{66} \times 0.4924 \approx 7.46\;[\mathrm{lx}]$
+④ 1灯ぶんの水平面照度（余弦の法則、 $\cos\theta = h/r = 4/\sqrt{66} \approx 0.4924$ ）。 $E_1 = \dfrac{I}{r^2}\cos\theta = \dfrac{1000}{66} \times 0.4924 \approx 7.46\;[\mathrm{lx}]$
 
 ⑤ 4灯ぶんを足す。 $E_h = 4 \times 7.46 \approx 29.8\;[\mathrm{lx}]$
 
