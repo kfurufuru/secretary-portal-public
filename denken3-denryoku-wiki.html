@@ -1395,12 +1395,18 @@ table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--b
    使い方（各科目の *-app.jsx）:
      const BODY_SEARCH = WikiBodySearch.make({ label, pageSources: [...], appSource, ... });
      入力欄の onFocus で BODY_SEARCH.warm(data)、検索で BODY_SEARCH.search(head, q, data)。 */
-/* 語の位置へ飛ぶ処理（下の jump）がタブを押したあと、そのページの「前回のタブ」の記録（denken_tab::<id>）を
+/* 語の位置へ飛ぶ処理（下の jump）がタブを押したあと、そのページの「前回のタブ」の記録（denken_tab::<id>。法規は hoki_tab::<id>）を
    押す前の値に戻す。学習の記録ではない（開いているタブの記録を、学習者が選んだ値に戻すだけ）。
-   saved: { キー: 押す前の値 | null（無かった） } */
-function WikiBodyJumpTabRestore(saved) {
+   saved: { キー: 押す前の値 | null（無かった） }・mine: { キー: 飛ぶ処理がタブを押した直後の値 }。
+   mine と今の値が違うキーは、そのあと学習者が自分でタブを選んだので戻さない */
+function WikiBodyJumpTabRestore(saved, mine) {
   if (!saved) return;
-  try { Object.keys(saved).forEach(k => { if (saved[k] === null) localStorage.removeItem(k); else localStorage.setItem(k, saved[k]); }); } catch (e) { /* noop */ }
+  try {
+    Object.keys(saved).forEach(k => {
+      if (mine && k in mine && localStorage.getItem(k) !== mine[k]) return;
+      if (saved[k] === null) localStorage.removeItem(k); else localStorage.setItem(k, saved[k]);
+    });
+  } catch (e) { /* noop */ }
 }
 
 (function () {
@@ -1409,6 +1415,8 @@ function WikiBodyJumpTabRestore(saved) {
   const BODY_REGEX_PREV = '(,=:[!&|?{};+-*%<>~^';
   /* 押した後にだけ描く条件の名前（答え合わせ・解説を出す state）。! の付いたもの（答える前に出す側）は含めない */
   const KEY_TAIL = /(?:^|[\s,{])([A-Za-z_$][\w$]*)\s*:(?!:)[^,;:]*$/;
+  /* 「const 名前 =」の直後（cfg.hideVars の名前なら、その値を折りたたみ側に入れる） */
+  const VAR_TAIL = /(?:^|[^\w$.])(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=(?![=>])(?:[^,;=]|=>)*$/;   /* 変換後は「= ex => 」の形になる */
   const GATE = /(?:^|[^!\w$.])(?:revealed|reveal|done|answered|judged|submitted|graded|checked|isCorrect|showAnswer|showAns|showExplanation|showWhy|flipped)\s*&&\s*(?:React\.createElement)?\s*$/;
 
   /* JS の文字列エスケープを戻す。改行・タブは空白にする */
@@ -1427,7 +1435,7 @@ function WikiBodyJumpTabRestore(saved) {
      hiders: 中身を最初は閉じて見せる部品の名前（"details" と、それを描く部品）。その呼び出しの括弧の中は折りたたみとみなす。
      hideKey: 値を折りたたみの側に入れるデータの項目名（答え・理由）を見分ける正規表現。null なら使わない。
      コメント・正規表現リテラルは読み飛ばす。テンプレート文字列は ${…} の入れ子を追う。 */
-  function literals(code, hiders, hideKey, seigoTag, hprops) {
+  function literals(code, hiders, hideKey, seigoTag, hprops, hideVar) {
     const out = [];
     const uses = [];        /* この中で呼ぶ部品と、その呼び出しが閉じた側か: [名前, 閉じた側か] */
     out.uses = uses;
@@ -1485,6 +1493,8 @@ function WikiBodyJumpTabRestore(saved) {
           if (commas) { top.arg += commas; if (top.arg >= 2) { top.on = true; hidden++; } }
         }
         if (!keyHide && km && ((hideKey && hideKey.test(km[1] + ':')) || (top && top.hp && braces.length === top.bd + 1 && top.hp.has(km[1])))) { keyHide = true; keyDepth = d0; }
+        /* 押した後にだけ描く答えを、部品の中で変数に入れてから描く形（法規の演習モードの revealForward など） */
+        if (!keyHide && hideVar) { const vm = VAR_TAIL.exec(seg); if (vm && hideVar.test(vm[1])) { keyHide = true; keyDepth = d0; } }
         i = sm.index;
       }
       const c = code[i];
@@ -1558,7 +1568,8 @@ function WikiBodyJumpTabRestore(saved) {
      区切らないと、最後の定義が後ろの文まで抱え込み、そこに並ぶ全部の部品へ届いてしまう */
   function defsOf(code) {
     const defs = Object.create(null);
-    const re = /^(?:(?:const|let|var|function) ([A-Za-z_$][\w$]*)|[A-Za-z_$])/gm;
+    /* 行頭の ( ; ! で始まる文（即時関数など）も区切る。法規の部品用 CSS を差す即時関数が App の定義にくっついていた */
+    const re = /^(?:(?:const|let|var|function) ([A-Za-z_$][\w$]*)|[A-Za-z_$(;!])/gm;
     const pos = [];
     let m;
     while ((m = re.exec(code))) pos.push([m.index, m[1]]);
@@ -1641,6 +1652,7 @@ function WikiBodyJumpTabRestore(saved) {
       cfg.hideProps[nm].forEach(k => s.add(k));
     });
     const hideKey = cfg.hideKeys && cfg.hideKeys.length ? new RegExp(`(?:^|[\\s,{])(?:${cfg.hideKeys.join('|')})\\s*:\\s*$`) : null;
+    const hideVar = cfg.hideVars && cfg.hideVars.length ? new RegExp(`^(?:${cfg.hideVars.join('|')})$`) : null;
     const skip = new Set(cfg.skipPages || ['glossary']);
     const refsOf = Object.create(null);
     const refs = (nm) => refsOf[nm] || (refsOf[nm] = Array.from(new Set((defs[nm].match(/[A-Za-z_$][\w$]*/g) || []).filter(x => x !== nm && defs[x]))));
@@ -1664,7 +1676,7 @@ function WikiBodyJumpTabRestore(saved) {
     const count = Object.create(null);
     Object.values(reach).forEach(s => s.forEach(nm => { count[nm] = (count[nm] || 0) + 1; }));
     const lit = Object.create(null);
-    const litOf = (nm) => lit[nm] || (lit[nm] = literals(defs[nm], hiders, hideKey, cfg.seigoTag || 'SeigoTable', hprops));
+    const litOf = (nm) => lit[nm] || (lit[nm] = literals(defs[nm], hiders, hideKey, cfg.seigoTag || 'SeigoTable', hprops, hideVar));
     /* 閉じた側でしか呼ばれない部品（Fold の中だけに置く図・計算器など）は、部品の定義の文言も閉じた側に入れる。
        呼ぶ側が閉じた側でしか呼ばれないなら、その先も同じ（機械で、閉じた details の中の図の説明が見える側に入っていた） */
     const usedBy = Object.create(null);   /* 部品名 → [[呼ぶ定義, 閉じた側か], …] */
@@ -1765,6 +1777,7 @@ function WikiBodyJumpTabRestore(saved) {
     }
     return best;
   }
+  let landSeq = 0;
   function land(hit) {
     closedDetails(hit.sn).forEach(d => { d.open = true; });
     const range = document.createRange();
@@ -1772,8 +1785,12 @@ function WikiBodyJumpTabRestore(saved) {
     range.setEnd(hit.en, Math.min(hit.eo, hit.en.nodeValue.length));
     const el = hit.sn.parentElement;
     const box = (el.closest && el.closest('svg')) || el;
-    box.scrollIntoView({ block: 'center', behavior: 'auto' });
+    /* instant: 法規は html に scroll-behavior: smooth がある。滑らかに動く間に上の図が描かれて背が伸びると、
+       スクロールが途中で止まって語の手前で終わった（絶縁耐力試験で 3,630px 手前） */
+    const toWord = () => box.scrollIntoView({ block: 'center', behavior: 'instant' });
+    toWord();
     jumpStyle();
+    const seq = ++landSeq;
     let hl = false;
     try {
       if (window.CSS && CSS.highlights && typeof Highlight !== 'undefined' && !el.closest('svg')) {
@@ -1782,32 +1799,59 @@ function WikiBodyJumpTabRestore(saved) {
       }
     } catch (e) { hl = false; }
     if (!hl) box.classList.add('wiki-body-flash');
+    /* 着いたあとに上の部品が描かれて語が画面の外へ押し出されたら、約1.5秒のあいだ追いかける。
+       学習者が自分でスクロール・タップ・キー操作をしたら、そこでやめる */
+    let moved = false;
+    const stop = () => { moved = true; };
+    const evs = [['wheel', { passive: true, capture: true }], ['touchmove', { passive: true, capture: true }],
+                 ['pointerdown', { passive: true, capture: true }], ['keydown', true]];
+    evs.forEach(([t, o]) => window.addEventListener(t, stop, o));
+    let k = 0;
+    const follow = () => {
+      if (moved || seq !== landSeq || !box.isConnected) { evs.forEach(([t, o]) => window.removeEventListener(t, stop, o)); return; }
+      const r = box.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > window.innerHeight) toWord();
+      if (++k < 6) setTimeout(follow, 250); else evs.forEach(([t, o]) => window.removeEventListener(t, stop, o));
+    };
+    setTimeout(follow, 250);
     setTimeout(() => {
-      try { if (CSS.highlights) CSS.highlights.delete('wiki-body-hit'); } catch (e) {}
       box.classList.remove('wiki-body-flash');
+      /* 次の検索で別の語に飛んでいたら、その語の印は消さない */
+      if (seq !== landSeq) return;
+      try { if (CSS.highlights) CSS.highlights.delete('wiki-body-hit'); } catch (e) {}
     }, 4000);
     return true;
   }
   /* q: 検索語・fold: その科目の畳み方。ページの切り替えのあとに呼ぶ。見つからなければ何もしない（ページ先頭のまま） */
-  /* 今のページ id（ハッシュの先頭。理論・電力は #id:タブ、機械は #id/節） */
-  const pageOfHash = () => (location.hash || '').replace(/^#/, '').split(/[:/]/)[0] || 'home';
+  /* 今のページ id（ハッシュの先頭。理論・電力・法規は #id:タブ、機械は #id/節）。ハッシュが空ならホーム（法規は top） */
+  const pageOfHash = (home) => (location.hash || '').replace(/^#/, '').split(/[:/]/)[0] || home || 'home';
   let jumpSeq = 0;
-  /* q: 検索語・fold: その科目の畳み方・ctx: 結果に出した前後の文字・pid: 飛んだ先のページ id。
+  /* q: 検索語・fold: その科目の畳み方・ctx: 結果に出した前後の文字・pid: 飛んだ先のページ id・
+     opt: { home: ホームのページ id（既定 home）, tabKey: タブの記録の頭（既定 denken_tab::。法規は hoki_tab::） }。
      ページを切り替えたあとに呼ぶ。見つからなければ何もしない（ページ先頭のまま） */
-  function jump(q, fold, ctx, pid) {
+  function jump(q, fold, ctx, pid, opt) {
     fold = fold || (s => s);
+    const home = (opt && opt.home) || 'home';
+    const tabKey = (opt && opt.tabKey) || 'denken_tab::';
     const needle = squash(String(q || '').trim(), fold);
     if (!needle) return;
     const seq = ++jumpSeq;                 /* 新しい検索で飛んだら、前の飛ぶ処理は止める */
     const until = Date.now() + 8000;
     let tabIdx = 0, startTab = null, startHash = '', saved = null, n = 0;
-    /* タブを押すと、そのページの「前回のタブ」の記録（denken_tab::<id>）が書き換わる。飛ぶ処理で押したタブは
+    /* タブを押すと、そのページの「前回のタブ」の記録（tabKey<id>）が書き換わる。飛ぶ処理で押したタブは
        学習者が選んだものではないので、終わったら記録を戻す（PageTabs の「既定タブは変えない」） */
-    const restoreTabs = () => { WikiBodyJumpTabRestore(saved); saved = null; };
+    const mine = {};
+    /* 学習者が自分でスクロール・タップ・キー操作をしたら、探すのをやめる（あとで語が描かれても画面を動かさない） */
+    let user = false;
+    const onUser = () => { user = true; };
+    const evs = [['wheel', { passive: true, capture: true }], ['touchmove', { passive: true, capture: true }],
+                 ['pointerdown', { passive: true, capture: true }], ['keydown', true]];
+    evs.forEach(([t, o]) => window.addEventListener(t, onUser, o));
+    const restoreTabs = () => { evs.forEach(([t, o]) => window.removeEventListener(t, onUser, o)); WikiBodyJumpTabRestore(saved, mine); saved = null; };
     const step = () => {
-      if (seq !== jumpSeq) { restoreTabs(); return; }
+      if (seq !== jumpSeq || user) { restoreTabs(); return; }
       /* 学習者が別のページへ移ったら止める（移った先のタブを押さない） */
-      if (pid && pageOfHash() !== pid) { restoreTabs(); return; }
+      if (pid && pageOfHash(home) !== pid) { restoreTabs(); return; }
       /* 機械の節は遅れてマウントする。探す前に全節を描かせ、場所取り（.lazy-ph）が消えてから探す。
          描かせずに飛ぶと、飛んだ先で上の節がマウントされて語が下へ押し出された（同期機ページで 16,000px）。
          ページの部品が受け取る前に送ると届かないので、毎回送る */
@@ -1822,12 +1866,15 @@ function WikiBodyJumpTabRestore(saved) {
           startHash = location.hash;
           try {
             saved = {};
-            for (let k = 0; k < localStorage.length; k++) { const key = localStorage.key(k); if (key && key.startsWith('denken_tab::')) saved[key] = localStorage.getItem(key); }
-            if (pid && !(('denken_tab::' + pid) in saved)) saved['denken_tab::' + pid] = null;
+            for (let k = 0; k < localStorage.length; k++) { const key = localStorage.key(k); if (key && key.startsWith(tabKey)) saved[key] = localStorage.getItem(key); }
+            if (pid && !((tabKey + pid) in saved)) saved[tabKey + pid] = null;
           } catch (e) { saved = null; }
         }
         while (tabIdx < tabs.length && tabIdx === startTab) tabIdx++;
-        if (tabIdx < tabs.length) { tabs[tabIdx++].click(); }
+        if (tabIdx < tabs.length) {
+          tabs[tabIdx++].click();
+          try { if (pid) mine[tabKey + pid] = localStorage.getItem(tabKey + pid); } catch (e) { /* noop */ }
+        }
         else if (tabs.length && startTab >= 0 && tabIdx === tabs.length) {
           /* どのタブにも無い（押すまで描かない答えの中など）。元のタブへ戻し、タブ切り替えが書き換えた URL と記録も戻す */
           tabIdx++; tabs[startTab].click();
@@ -1847,22 +1894,28 @@ function WikiBodyJumpTabRestore(saved) {
   /* cfg: label（console に出す科目名）・pageSources（ページ部品を持つ source の名前）・appSource（振り分けを持つ source）・
           hiders（押すまで children を出さない部品）・noHide（children を details に入れるが最初は開いている部品）・hideKeys（答え・理由の項目名）・
           hideProps（details を使わず押すまで描かない部品と、その引数名: { 部品名: [引数名, …] }）・
-          extra(pid, data)（そのページに足す文言）・fold（ページ名の検索と同じ畳み方。理論は NFKC。既定は無し）・max（本文の最大ページ数） */
+          hideVars（部品の中で、押した後にだけ描く答えを入れておく変数の名前。その値を折りたたみの側に入れる）・
+          extra(pid, data)（そのページに足す文言）・fold（ページ名の検索と同じ畳み方。理論は NFKC。既定は無し）・max（本文の最大ページ数）・
+          scriptHas（pageSources・appSource の代わりに、この語を含む script を全部読む。法規）・home（ホームのページ id。既定 home・法規は top）・
+          tabKey（タブの記録の頭。既定 denken_tab::・法規は hoki_tab::） */
   function make(cfg) {
     let cache = null;
     const max = cfg.max || 8;
     const fold = cfg.fold || (s => s);
+    const home = cfg.home || 'home';
     function get(data) {
       if (cache) return cache;
       try {
         const texts = Array.from(document.scripts).map(s => (s.textContent || '').replace(/^\s+/, ''));
         const pick = (name) => texts.filter(t => t.startsWith(`/* built from ${name} `)).join('\n');
-        const parts = cfg.pageSources.map(pick);
+        /* 法規は全ソースを1本の script に変換して載せ、「built from」の印が無い。cfg.scriptHas の語を含む script を読む */
+        const one = cfg.scriptHas ? texts.filter(t => t.includes(cfg.scriptHas)).join('\n') : null;
+        const parts = one !== null ? [one] : cfg.pageSources.map(pick);
         /* 機械はページの部品がアプリより後に届く。まだ届いていなければ覚えずに空を返し、次の検索で作り直す */
         if (parts.some(p => !p)) return {};
-        const pageComp = routesOf(pick(cfg.appSource));
+        const pageComp = routesOf(one !== null ? one : pick(cfg.appSource));
         cache = build(parts.join('\n'), pageComp, data, cfg);
-        if (!Object.keys(cache).length) console.error(`[${cfg.label}] 本文検索の索引が空（build の「built from」の印か、振り分けの形が変わった）`);
+        if (!Object.keys(cache).length) console.error(`[${cfg.label}] 本文検索の索引が空（build の「built from」の印・cfg.scriptHas の語か、振り分けの形が変わった）`);
       } catch (e) {
         cache = {};
         console.error(`[${cfg.label}] 本文検索の索引を作れなかった`, e);
@@ -1873,16 +1926,18 @@ function WikiBodyJumpTabRestore(saved) {
     function search(head, q, data) {
       /* 英数字1文字（a・( など）は本文のほぼ全ページに当たるので、本文は引かない */
       /* 判定は畳んだ後の語で行う（全角の「Ａ」は NFKC で「a」になる） */
-      const fq = q ? fold(q.trim()) : '';
+      q = q ? String(q).trim() : '';   /* 前後の空白（全角も）は、ページ名・用語の検索と同じく無視する */
+      const fq = q ? fold(q) : '';
       if (!fq || !data || (fq.length < 2 && !/[぀-ヿ㐀-鿿]/.test(fq))) return head;
       const lower = fold(q).toLowerCase();
       /* 本文: ページ名で既に出したページは除く。JS の上で当たった回数の多い順、同数は目次の順。
          回数は並べ替えにだけ使い、画面には出さない（繰り返し描く部品や共有の部品があり、画面の回数と一致しない） */
       const shown = new Set(head.filter(i => i.kind === "ページ").map(i => i.id));
       const body = get(data);
-      const order = ['home', ...data.chapters.flatMap(c => c.pages.map(p => p.id))];
+      /* 法規はホーム（top）が目次にもある。同じページを2回数えない */
+      const order = [...new Set([home, ...data.chapters.flatMap(c => c.pages.map(p => p.id))])];
       const titleOf = Object.fromEntries(data.chapters.flatMap(c => c.pages.map(p => [p.id, `${p.num} ${p.title}`])));
-      titleOf.home = 'ホーム';
+      if (!titleOf[home]) titleOf[home] = 'ホーム';
       const countIn = (txt) => { let k = 0, at = txt.indexOf(lower); while (at >= 0) { k++; at = txt.indexOf(lower, at + lower.length); } return k; };
       const hits = [];
       order.forEach((pid, rank) => {
@@ -1905,7 +1960,7 @@ function WikiBodyJumpTabRestore(saved) {
         return { ...base, contextHtml: escapeHtml(snip).replace('\u0000', '<mark>').replace('\u0001', '</mark>') };
       }));
     }
-    return { get, search, warm: (data) => setTimeout(() => get(data), 0), jump: (r) => jump(r.q, cfg.fold, r.ctx, r.id) };
+    return { get, search, warm: (data) => setTimeout(() => get(data), 0), jump: (r) => jump(r.q, cfg.fold, r.ctx, r.id, { home, tabKey: cfg.tabKey }) };
   }
 
   window.WikiBodySearch = { make, jump, _test: { findHit, textMap, literals, defsOf, detailsProps, paramsOf, routesOf, build, unescape } };
