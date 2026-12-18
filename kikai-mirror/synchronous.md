@@ -315,7 +315,7 @@ V カーブ
 
 同期電動機の V カーブ は、負荷（軸出力）と電源電圧を一定に保ったまま界磁電流 If だけを変えたとき、電機子電流 Ia がどう変わるかを描いた V 字曲線である（横軸 If・縦軸 Ia）。界磁電流を強める側を過励磁、弱める側を不足励磁という。底点で電機子電流が最小となり力率1、左側（不足励磁）で遅れ・右側（過励磁）で進み力率となる。
 
-— 図1.3.4  同期電動機の V カーブ（負荷3通り）。V=115.5 V（相）・xs=3 Ω・飽和を無視して If ∝ E として計算した。負荷が大きいほど曲線は上へ、底（力率1）は右へ動く。負荷のある曲線の左端は δ=90° の安定限界で、そこより界磁を弱めると脱調する（無負荷の曲線は If=0 まで続く） —
+— 図1.3.4  同期電動機の V カーブ（負荷3通り）。V=115.47 V（相）・xs=3 Ω・飽和を無視して If ∝ E として計算した。負荷が大きいほど曲線は上へ、底（力率1）は右へ動く。負荷のある曲線の左端は δ=90° の安定限界で、そこより界磁を弱めると脱調する（無負荷の曲線は If=0 まで続く） —
 
 図の読み方（R4下 問4 の型）: ①どの負荷でも底が力率1で電機子電流が最小、底の電流は有効分  $I\cos\varphi$  そのもの。 ②負荷が大きいほど曲線は上へ、底は右へ（力率1を保つのに大きな E＝強い界磁が要る）。 ③負荷のある曲線の左端は  $\delta = 90^\circ$ （ $E = x_s I\cos\varphi$ ）で、負荷が大きいほど右へ寄る（無負荷の曲線は δ=0 のまま If=0 まで続く）。負荷が重いほど、界磁を弱めると早く脱調する。
 
@@ -563,7 +563,7 @@ V カーブが V 字になる理由は「Icosφ が動かせない」の一点
 
 3 つめは見落としやすい。すぐ上の短絡比の節で 「 $K_s$  は飽和を織り込んでいて  $1/K_s$  は飽和同期インピーダンスに対応する」と書いたとおり、 $x_s$  は本来界磁の強さで変わる。ここで界磁電流を大きく振っても  $x_s$  を固定していられるのは、 試験問題が飽和を無視した線形モデルを前提にしているからで、実機では水平線は厳密には少し曲がる。
 
-表1.3.4  負荷一定（ $P = 6928\;\mathrm{W}$ ・ $V=115.5\;\mathrm{V}$ ・ $x_s = 3\;\Omega$ ）のまま界磁だけ変えたとき
+表1.3.4  負荷一定（ $P = 6928\;\mathrm{W}$ ・ $V=115.47\;\mathrm{V}$ ・ $x_s = 3\;\Omega$ ）のまま界磁だけ変えたとき
 
 | 力率 | I [A] | I cosφ [A] | |E| [V] | 励磁 |
 | --- | --- | --- | --- | --- |
@@ -592,9 +592,9 @@ V カーブが V 字になる理由は「Icosφ が動かせない」の一点
 
 解答を開く自分で解いてから
 
-(a) ① 相電圧（Y 結線なので  $\sqrt3$  で割る） $V = \frac{200}{\sqrt3} \fallingdotseq 115.5\;[\mathrm{V}]$
+(a) ① 相電圧（Y 結線なので  $\sqrt3$  で割る） $V = \frac{200}{\sqrt3} \fallingdotseq 115.47\;[\mathrm{V}]$
 
-② 誘導起電力 — 力率1 なら  $\dot I$  は  $\dot V$  と同相なので、 $\mathrm{j}x_s\dot I$  は  $\dot V$  と直角。三平方でよい。 $\begin{aligned} x_s I &= 3 \times 20 = 60\;[\mathrm{V}], \cr |E| &= \sqrt{115.5^2 + 60^2} \fallingdotseq 130.1\;[\mathrm{V}] \end{aligned}$
+② 誘導起電力 — 力率1 なら  $\dot I$  は  $\dot V$  と同相なので、 $\mathrm{j}x_s\dot I$  は  $\dot V$  と直角。三平方でよい。 $\begin{aligned} x_s I &= 3 \times 20 = 60\;[\mathrm{V}], \cr |E| &= \sqrt{115.47^2 + 60^2} \fallingdotseq 130.1\;[\mathrm{V}] \end{aligned}$
 
 ③ トルク — 損失を無視すれば軸出力＝入力。同期速度で回るので同期角速度で割る。 $\begin{aligned} P &= \sqrt3\,V_\ell I\cos\varphi = \sqrt3 \times 200 \times 20 \times 1 \cr &\fallingdotseq 6928\;[\mathrm{W}] \end{aligned}$  $\begin{aligned} N_s &= \frac{120 \times 50}{4} = 1500\;[\mathrm{min^{-1}}], \cr \omega_s &= \frac{2\pi \times 1500}{60} \fallingdotseq 157.1\;[\mathrm{rad/s}] \end{aligned}$  $T = \frac{P}{\omega_s} = \frac{6928}{157.1} \fallingdotseq 44.1\;[\mathrm{N \cdot m}]$
 
@@ -602,7 +602,7 @@ V カーブが V 字になる理由は「Icosφ が動かせない」の一点
 
  $I = P/(\sqrt3 V_\ell \cos\varphi)$  から出しても同じだが、丸めた  $P = 6928$  を経由すると 24.999 になる。 $I\cos\varphi$  を直接使うほうが速く、本節の主張とも一致する。
 
-② 誘導起電力 — 進み力率なので  $\sin\varphi < 0$ 、実部は  $V$  より大きくなる。 $\begin{aligned} x_s I &= 3 \times 25 = 75\;[\mathrm{V}] \cr \Rightarrow\; \text{実部} &= 115.5 + 75 \times 0.6 \cr &= 160.5, \cr \text{虚部} &= -75 \times 0.8 = -60 \end{aligned}$  $|E| = \sqrt{160.5^2 + 60^2} \fallingdotseq 171\;[\mathrm{V}]$
+② 誘導起電力 — 進み力率なので  $\sin\varphi < 0$ 、実部は  $V$  より大きくなる。 $\begin{aligned} x_s I &= 3 \times 25 = 75\;[\mathrm{V}] \cr \Rightarrow\; \text{実部} &= 115.47 + 75 \times 0.6 \cr &= 160.47, \cr \text{虚部} &= -75 \times 0.8 = -60 \end{aligned}$  $|E| = \sqrt{160.47^2 + 60^2} \fallingdotseq 171\;[\mathrm{V}]$
 
 答: (a)  $|E| \fallingdotseq 130.1\;\mathrm{V}$ ・ $T \fallingdotseq 44.1\;\mathrm{N \cdot m}$ 　(b)  $I = 25.0\;\mathrm{A}$ ・ $|E| \fallingdotseq 171\;\mathrm{V}$
 
@@ -1024,7 +1024,7 @@ x_s[p.u.] ≈ 1/K_s、Z_base = V_n²/S_n。掛けて x_s[Ω]
 
 解答を開く自分で解いてから
 
-状態: 電動機なので  $\dot E = \dot V - \mathrm{j}x_s\dot I$ （公式04）。遅れ力率なので  $\sin\varphi = 0.6$ （遅れを正）。 $\begin{aligned} V &= \frac{200}{\sqrt3} \fallingdotseq 115.5\;[\mathrm{V}], \cr x_s I &= 2 \times 30 = 60\;[\mathrm{V}] \end{aligned}$  $\begin{aligned} \text{実部} &= V - x_s I\sin\varphi = 115.5 - 60 \times 0.6 \cr &= 79.5, \cr \text{虚部} &= -x_s I\cos\varphi = -60 \times 0.8 = -48 \end{aligned}$  $|E| = \sqrt{79.5^2 + 48^2} \fallingdotseq 92.8\;[\mathrm{V}]$
+状態: 電動機なので  $\dot E = \dot V - \mathrm{j}x_s\dot I$ （公式04）。遅れ力率なので  $\sin\varphi = 0.6$ （遅れを正）。 $\begin{aligned} V &= \frac{200}{\sqrt3} \fallingdotseq 115.47\;[\mathrm{V}], \cr x_s I &= 2 \times 30 = 60\;[\mathrm{V}] \end{aligned}$  $\begin{aligned} \text{実部} &= V - x_s I\sin\varphi = 115.47 - 60 \times 0.6 \cr &= 79.47, \cr \text{虚部} &= -x_s I\cos\varphi = -60 \times 0.8 = -48 \end{aligned}$  $|E| = \sqrt{79.47^2 + 48^2} \fallingdotseq 92.8\;[\mathrm{V}]$
 
 答: 約 92.8 V。 $|E| \lt V$  で遅れ電流をとっているので不足励磁（V カーブの左側）。
 
