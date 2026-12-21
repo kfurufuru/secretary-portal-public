@@ -13379,11 +13379,34 @@ function PlainExplain({
     }
   }, "かみ砕き解説"), children);
 }
+const HOKI_UNIT_TOKEN = typeof /(\d+(?:[.,]\d+)*(?:[ \u00a0]\d{3}(?!\d))*[ \u00a0]?(?:[kMGmµμnpc]?(?:V|A|W|Ω|Hz|var|VA|V·A|Wh|J|N|T|Wb|F|H|S|Pa|g|m|s|L|lx|lm|cd|C|cal)|kWh|MWh|GWh|N·m|rpm|min|h|%|℃|°C|K|ppm|dB|rad|km²|m²|m³|mm²|cm²)(?![A-Za-z0-9])[²³]?(?:[/·][A-Za-z(][A-Za-z0-9·()²³]*)?|\d+(?:[.,]\d+)*(?:[ \u00a0]\d{3}(?!\d))+)/ === 'undefined' ? null : /(\d+(?:[.,]\d+)*(?:[ \u00a0]\d{3}(?!\d))*[ \u00a0]?(?:[kMGmµμnpc]?(?:V|A|W|Ω|Hz|var|VA|V·A|Wh|J|N|T|Wb|F|H|S|Pa|g|m|s|L|lx|lm|cd|C|cal)|kWh|MWh|GWh|N·m|rpm|min|h|%|℃|°C|K|ppm|dB|rad|km²|m²|m³|mm²|cm²)(?![A-Za-z0-9])[²³]?(?:[/·][A-Za-z(][A-Za-z0-9·()²³]*)?|\d+(?:[.,]\d+)*(?:[ \u00a0]\d{3}(?!\d))+)/;
+const NOWRAP_UNIT_HOSTS = /^(?:strong|b|em|i|span|small|mark|u|s|sub|sup|a)$/;
+function nowrapUnits(node) {
+  if (!HOKI_UNIT_TOKEN || node == null || typeof node === 'boolean') return node;
+  if (typeof node === 'string') {
+    const parts = node.split(HOKI_UNIT_TOKEN);
+    if (parts.length === 1) return node;
+    return parts.map((s, i) => i % 2 ? React.createElement("span", {
+      key: i,
+      style: {
+        whiteSpace: 'nowrap'
+      }
+    }, s) : s).filter(s => s !== '');
+  }
+  if (Array.isArray(node)) return node.map(nowrapUnits);
+  if (React.isValidElement(node) && (node.type === React.Fragment || typeof node.type === 'string' && NOWRAP_UNIT_HOSTS.test(node.type)) && node.props.children != null && !node.props.dangerouslySetInnerHTML) {
+    const c = node.props.children;
+    return Array.isArray(c) ? React.cloneElement(node, undefined, ...nowrapUnits(c)) : React.cloneElement(node, undefined, nowrapUnits(c));
+  }
+  return node;
+}
 function MemTable({
   headers,
   rows,
   note
 }) {
+  const ncol = Math.max(headers ? headers.length : 0, ...rows.map(r => Array.isArray(r) ? r.length : 1));
+  const pad = ncol >= 6 ? '8px 6px' : '8px 12px';
   return React.createElement("div", {
     style: {
       marginBottom: '24px',
@@ -13400,7 +13423,7 @@ function MemTable({
   }, headers && React.createElement("thead", null, React.createElement("tr", null, headers.map((h, i) => React.createElement("th", {
     key: i,
     style: {
-      padding: '8px 12px',
+      padding: pad,
       background: 'var(--bg-2)',
       borderBottom: '2px solid var(--line)',
       textAlign: 'left',
@@ -13408,18 +13431,18 @@ function MemTable({
       color: 'var(--ink-2)',
       wordBreak: 'break-word'
     }
-  }, h)))), React.createElement("tbody", null, rows.map((row, ri) => React.createElement("tr", {
+  }, nowrapUnits(h))))), React.createElement("tbody", null, rows.map((row, ri) => React.createElement("tr", {
     key: ri
   }, (Array.isArray(row) ? row : [row]).map((cell, ci) => React.createElement("td", {
     key: ci,
     style: {
-      padding: '8px 12px',
+      padding: pad,
       borderBottom: '1px solid var(--line)',
       verticalAlign: 'top',
       wordBreak: 'break-word',
       overflowWrap: 'break-word'
     }
-  }, cell)))))), note && React.createElement("div", {
+  }, nowrapUnits(cell))))))), note && React.createElement("div", {
     style: {
       fontSize: '12px',
       color: 'var(--ink-3)',
@@ -14550,7 +14573,7 @@ function UpdateLog({
       borderBottom: '1px solid var(--line)',
       overflowWrap: 'anywhere'
     }
-  }, entry.content), React.createElement("td", {
+  }, nowrapUnits(entry.content)), React.createElement("td", {
     style: {
       padding: '8px 12px',
       borderBottom: '1px solid var(--line)',
@@ -14558,7 +14581,7 @@ function UpdateLog({
       fontSize: '12px',
       overflowWrap: 'anywhere'
     }
-  }, entry.reason)))))));
+  }, nowrapUnits(entry.reason))))))));
 }
 function PageVariantSwitch({
   variants,
