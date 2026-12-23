@@ -37105,11 +37105,15 @@ const BODY_SEARCH = WikiBodySearch.make({
     return out;
   }
 });
+
+/* build がデータの「110 V」の空白を U+00A0 にする（scripts/nbsp_units_babel.js の --patch）。
+   入力の普通の空白で探すと当たらないので、比べる前に両方を普通の空白にそろえる（理論は NFKC で同じことをしている） */
+const searchSp = s => String(s).replace(/[\u00a0\u202f]/g, ' ');
 function searchIndex(idx, q, data) {
   if (!q || !q.trim()) return [];
-  const lower = q.toLowerCase();
-  const re = new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'i');
-  const head = idx.filter(i => i.terms.toLowerCase().includes(lower)).slice(0, 12).map(i => {
+  const lower = searchSp(q).toLowerCase();
+  const re = new RegExp(`(${searchSp(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[ \\u00a0\\u202f]')})`, 'i');
+  const head = idx.filter(i => searchSp(i.terms).toLowerCase().includes(lower)).slice(0, 12).map(i => {
     return {
       ...i,
       titleHtml: i.title.replace(re, '<mark>$1</mark>')
