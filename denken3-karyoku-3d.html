@@ -99,6 +99,12 @@ body.paused svg .fl, body.paused svg .gf{animation-play-state:paused}
 #pbody .chain button.loss{color:var(--ink-3);margin-left:14px;width:calc(100% - 14px)}
 #panel .legend{margin:0;font-size:11.5px;color:var(--ink-3)}
 @media (max-width:900px){ #panel{left:12px;right:12px;width:auto;top:auto;max-height:52vh} }
+/* ツアーの「次へ」は、本文が長い歩でも送らずに押せるよう、パネルの下端に留める */
+@media (max-width:900px),(max-height:500px){ #pbody .step .nav{position:sticky;bottom:-10px;background:#12171b;padding:6px 0 10px} #panel:has(.step){scroll-padding-bottom:56px} }
+/* スマホの横向きは高さが 400px ほどしかなく、上下に分けると 3D が帯になって設備が点に縮む。パネルを右に置き、左に 3D を出す */
+@media (max-height:500px) and (orientation:landscape){ #panel{left:auto;right:12px;width:min(360px,46vw);top:96px;bottom:12px;max-height:none} #stats{display:none}
+  /* 折り返すとタブと系統だけでパネルが埋まるので、1行にして横へ送る */
+  #tabs{flex:none} #tabs,#panel .pseg .seg{flex-wrap:nowrap;overflow-x:auto} #panel .pseg .seg{max-width:100%} #tabs button,#panel .pseg .seg button,#panel .pseg .cap{flex:none;white-space:nowrap} }
 @media (max-width:600px){ header h1{font-size:14px} .seg button{padding:5px 9px;font-size:12px} .seg .cap{display:none} #note{font-size:12px} .lab{font-size:11.5px} #stats{display:none} }
 </style>
 </head>
@@ -1316,6 +1322,13 @@ let hidKey = '', hidMap = new Map();
 const SYS_LAB = { G: new Set(['boiler', 'furnace', 'sh', 'rh', 'eco', 'scr', 'ah', 'esp', 'idf', 'fgd', 'stack', 'cc_comb', 'cc_gt', 'cc_hrsg', 'cc_sh', 'cc_eva', 'cc_eco', 'cc_stack']),
   A: new Set(['fdf', 'ah', 'wb', 'furnace', 'cc_air', 'cc_comp', 'cc_comb']), C: new Set(['intake', 'cwp', 'cond', 'outfall']),
   W: new Set(['boiler', 'furnace', 'sh', 'rh', 'dc', 'eco', 'drum', 'cond', 'cp', 'lph', 'dea', 'bfp', 'hph', 'hp', 'msv', 'ip', 'lp', 'gen', 'hall', 'sv', 'cc_hrsg', 'cc_sh', 'cc_eva', 'cc_eco', 'cc_st', 'cc_cond', 'cc_bfp', 'cc_gen2']) };
+/* 狭い画面では、設備の上に出る凡例が操作帯の裏に入る。帯のすぐ下まで下げる（光っている凡例は必ず、ほかは 45px まで） */
+function clearHeader(l){
+  if (!compactMq.matches) return;
+  if (!l.bw){ l.el.style.display = ''; l.bw = l.el.offsetWidth; l.bh = l.el.offsetHeight; }
+  const need = hdrBottom + 4 + l.bh + 14 - l.y;
+  if (need > 0 && (l.hot || need <= 45)) l.y += need;
+}
 function placeLabels(){
   const w = innerWidth, h = innerHeight, shown = new Set(G.userData.labels(state));
   /* 隠れの判定（光線）は、カメラと見せ方が変わったときだけやり直す（流れの点が動くたびに全部を測っていた。ChatGPT 監査 #19） */
@@ -1324,11 +1337,11 @@ function placeLabels(){
   const isHidden = l => { if (!hidMap.has(l)) hidMap.set(l, hidden(l.anchor)); return hidMap.get(l); };
   const cand = [], sysK = SYS_LAB[state.sys];
   for (const l of LABELS){
-    const on = shown.has(l) && (!l.near || cam.dist < 320 || l.hot) && (!sysK || sysK.has(l.k) || l.hot);   // 系統を1つに絞ったら、その系統の設備の凡例だけを出す   // 細かい凡例は寄ったときだけ（全体では重なって読めない）
+    const on = shown.has(l) && (!l.near || cam.dist < 320*freeK || l.hot) && (!sysK || sysK.has(l.k) || l.hot);   // 系統を1つに絞ったら、その系統の設備の凡例だけを出す   // 細かい凡例は寄ったときだけ（全体では重なって読めない）
     const p = l.anchor.clone().project(camera);
     const vis = on && p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05 && !isHidden(l);
     l.el.classList.toggle('hot', !!l.hot);
-    if (vis){ l.x = (p.x*.5+.5)*w; l.y = (-p.y*.5+.5)*h; l.d = l.anchor.distanceTo(camera.position); cand.push(l); } else l.el.style.display = 'none';
+    if (vis){ l.x = (p.x*.5+.5)*w; l.y = (-p.y*.5+.5)*h; clearHeader(l); l.d = l.anchor.distanceTo(camera.position); cand.push(l); } else l.el.style.display = 'none';
   }
   /* 凡例どうしが重なったら、光っている凡例と手前の凡例を残し、奥の凡例を消す
      （「流れ」では外殻が半透明なので、ボイラの裏の取水口などの凡例まで重なって出ていた。監修者さん 2026-11-08「みにくい」） */
@@ -1350,13 +1363,13 @@ const cam = { target: V3(0, 20, 0), dist: 360, theta: .62, phi: 1.08, want: null
 const SITE = new THREE.Box3(V3(-275, 0, -132), V3(248, STACK.h + 4, 48));   // 東のコンバインドの場面（x 140〜245）も入れる
 const VIEWS = {
   /* 縦長の画面では、敷地の長い辺（x）を奥行きの向きに回して見る */
-  all:     { target: SITE.getCenter(V3()), dist: 0, theta: innerWidth < innerHeight ? 1.25 : .62, phi: 1.2, fit: SITE },
+  all:     { target: SITE.getCenter(V3()), dist: 0, get theta(){ return innerWidth < innerHeight ? 1.25 : .62; }, phi: 1.2, fit: SITE },
   boiler:  { target: V3(BX, 40, BZ),   dist: narrow ? 300 : 210, theta: .55, phi: 1.2 },
   turbine: { target: V3(38, 16, 0),    dist: narrow ? 210 : 135, theta: .35, phi: 1.12 },
   cc:      { target: V3(224, 14, -6),   dist: narrow ? 240 : 175, theta: .5, phi: 1.1 },   // 右のパネルに隠れないよう、注視点を東へずらす
 };
 function applyCam(){
-  cam.phi = Math.max(.15, Math.min(1.52, cam.phi)); cam.dist = Math.max(25, Math.min(1600, cam.dist));
+  cam.phi = Math.max(.15, Math.min(1.52, cam.phi)); cam.dist = Math.max(25, Math.min(3000, cam.dist));   // 上限は fitDist の探索の上限と同じ（1600 だと、幅の狭い画面で「全体」の距離が切り詰められて下端がパネルに入った）
   const s = Math.sin(cam.phi);
   camera.position.set(cam.target.x + cam.dist*s*Math.sin(cam.theta), cam.target.y + cam.dist*Math.cos(cam.phi), cam.target.z + cam.dist*s*Math.cos(cam.theta));
   if (camera.position.y < 2) camera.position.y = 2;
@@ -1376,7 +1389,8 @@ function freeRect(){
 }
 /* 箱の8隅が見える範囲へ収まる最小の距離を二分探索で求める。見える範囲の中央に来るよう、注視点も横にずらす */
 function fitDist(box, theta, phi, target){
-  const R = freeRect();
+  syncOffset();
+  const R = freeRect(), off = compactMq.matches;
   const corners = []; for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) corners.push(V3(x, y, z));
   const save = { t: cam.target.clone(), d: cam.dist, th: cam.theta, ph: cam.phi };
   const cx = (R.left + R.right)/2, cy = (R.top + R.bottom)/2, hw = (R.right - R.left)/2, hh = (R.top - R.bottom)/2;
@@ -1384,30 +1398,56 @@ function fitDist(box, theta, phi, target){
   for (let i=0;i<30;i++){
     const mid = (lo+hi)/2, s = Math.sin(phi);
     camera.position.set(target.x + mid*s*Math.sin(theta), target.y + mid*Math.cos(phi), target.z + mid*s*Math.cos(theta)); camera.lookAt(target); camera.updateMatrixWorld();
-    const ok = corners.every(c => { const p = c.clone().project(camera); return p.z < 1 && Math.abs(p.x) < hw && Math.abs(p.y) < hh; });
+    const ok = corners.every(c => { const p = c.clone().project(camera); return p.z < 1 && Math.abs(p.x - (off ? cx : 0)) < hw && Math.abs(p.y - (off ? cy : 0)) < hh; });   // 狭い画面では、投影の中心が (cx, cy) にずれている
     if (ok) hi = mid; else lo = mid;
   }
   /* 中央からのずれ（cx, cy）を、注視点の横と縦の移動に直す */
   const s = Math.sin(phi);
   camera.position.set(target.x + hi*s*Math.sin(theta), target.y + hi*Math.cos(phi), target.z + hi*s*Math.cos(theta)); camera.lookAt(target); camera.updateMatrixWorld();
   const vh = 2*hi*Math.tan(camera.fov*Math.PI/360), vw = vh*camera.aspect;
-  const right = V3(Math.cos(theta), 0, -Math.sin(theta)), up = V3().crossVectors(right, camera.getWorldDirection(V3())).negate();
-  const t2 = target.clone().addScaledVector(right, -cx*vw/2).addScaledVector(up, -cy*vh/2);
+  const right = V3(Math.cos(theta), 0, -Math.sin(theta)), up = V3().crossVectors(right, camera.getWorldDirection(V3()));   // 右 × 前 ＝ 上（2026-12-27 まで負号が付いて下向きになり、幅 390 で発電所がパネルの裏に入っていた）
+  const t2 = target.clone().addScaledVector(right, off ? 0 : -cx*vw/2).addScaledVector(up, off ? 0 : -cy*vh/2);
   cam.target.copy(save.t); cam.dist = save.d; cam.theta = save.th; cam.phi = save.ph; applyCam();
   return { dist: hi, target: t2 };
 }
+/* 狭い画面（1列、またはスマホの横向き）では、画面の中央がパネルの縁に当たる。カメラの注視点は動かさず、投影の中心だけを
+   見える範囲の中央へずらす（注視点を地面の下へ動かす方式では、拡大すると発電所が画面の外へ逃げた。2026-12-27 監査）。
+   広い画面では投影の中心を動かさない */
+const compactMq = matchMedia('(max-width:900px),(max-height:500px)');
+let freeK = 1, hdrBottom = 0;   // freeK: 見える高さが減った分だけ離れる倍率。細かい凡例を出す距離のしきい値にも同じ倍率を掛ける
+function syncOffset(){
+  const R = freeRect();
+  if (compactMq.matches){
+    camera.setViewOffset(innerWidth, innerHeight, -(R.left + R.right)/4*innerWidth, (R.top + R.bottom)/4*innerHeight, innerWidth, innerHeight);
+    freeK = Math.min(1.8, Math.max(1, 1.1/Math.max(.1, R.top - R.bottom)));
+    hdrBottom = document.querySelector('header').getBoundingClientRect().bottom;
+  } else { freeK = 1; if (camera.view) camera.clearViewOffset(); }
+  invalidate();
+}
+function toFree(v){ syncOffset(); return Object.assign({}, v, { dist: v.dist*freeK }); }
+/* 「視点」の画角のまま触っていない間は、パネルの高さ・画面の幅が変わったら収まる距離を計算し直す（端末を回す・タブで高さが変わる）。
+   自分で回した・寄った後と、設備へ飛んだ後は、画角を動かさない */
+let homeView = null;
+function refit(){
+  syncOffset();
+  if (!homeView) return;
+  const v = viewOf(homeView);
+  if (cam.want) cam.want = v;
+  else { cam.target.copy(v.target); cam.dist = v.dist; cam.theta = v.theta; cam.phi = v.phi; applyCam(); }
+}
+new ResizeObserver(refit).observe(document.getElementById('panel'));
 function viewOf(v){
   const d = VIEWS[v];
-  if (!d.fit) return { target: d.target.clone(), dist: d.dist, theta: d.theta, phi: d.phi };
+  if (!d.fit) return toFree({ target: d.target.clone(), dist: d.dist, theta: d.theta, phi: d.phi });
   const f = fitDist(d.fit, d.theta, d.phi, d.target);
   return { target: f.target, dist: f.dist, theta: d.theta, phi: d.phi };
 }
-function setView(v){ cam.want = viewOf(v); invalidate(); }
+function setView(v){ homeView = v; cam.want = viewOf(v); invalidate(); }
 function flyTo(objs){
   const bb = new THREE.Box3(); (Array.isArray(objs) ? objs : [objs]).forEach(o => o && bb.expandByObject(o));
   if (bb.isEmpty()) return;
   const c = bb.getCenter(V3()), r = bb.getSize(V3()).length();
-  cam.want = { target: c, dist: Math.max(60, r*1.6), theta: cam.theta, phi: Math.min(cam.phi, 1.2) }; invalidate();
+  homeView = null; cam.want = toFree({ target: c, dist: Math.max(60, r*1.6), theta: cam.theta, phi: Math.min(cam.phi, 1.2) }); invalidate();
 }
 window.cam = cam; window.applyCam = applyCam;
 
@@ -1415,7 +1455,7 @@ window.cam = cam; window.applyCam = applyCam;
 {
   const el = renderer.domElement, ptr = new Map(); let pinch = 0;
   el.addEventListener('contextmenu', e => e.preventDefault());
-  el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); ptr.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button, shift: e.shiftKey }); cam.want = null; });
+  el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); ptr.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button, shift: e.shiftKey }); cam.want = null; homeView = null; });
   const up = e => { ptr.delete(e.pointerId); pinch = 0; };
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
   el.addEventListener('pointermove', e => {
@@ -1429,7 +1469,7 @@ window.cam = cam; window.applyCam = applyCam;
     else { cam.theta -= dx*.005; cam.phi -= dy*.005; }
     applyCam();
   });
-  el.addEventListener('wheel', e => { e.preventDefault(); cam.want = null; cam.dist *= Math.exp(e.deltaY*.001); applyCam(); }, { passive: false });
+  el.addEventListener('wheel', e => { e.preventDefault(); cam.want = null; homeView = null; cam.dist *= Math.exp(e.deltaY*.001); applyCam(); }, { passive: false });
   function pan(dx, dy){
     const k = cam.dist*.0016;
     const right = V3(Math.cos(cam.theta), 0, -Math.sin(cam.theta)), fwd = V3(Math.sin(cam.theta), 0, Math.cos(cam.theta));
@@ -1500,8 +1540,8 @@ function renderTour(){
     <p><span class="tag">操作</span>${mark(s.op)}</p><p><span class="tag">画面</span>${mark(s.see)}</p><p><span class="tag so">だから</span>${mark(s.so)}</p>
     ${s.q && s.q.length ? `<details class="qs"><summary>この流れを問う過去問（${s.q.length}）</summary><ul>${qList(s.q)}</ul></details>` : ''}
     <div class="nav"><button id="tPrev" ${i === 0 ? 'disabled' : ''}>← 前へ</button><button id="tNext" ${i === T.length-1 ? 'disabled' : ''}>次へ →</button></div></div>`;
-  document.getElementById('tPrev').onclick = () => { state.step = i-1; goStep(); };
-  document.getElementById('tNext').onclick = () => { state.step = i+1; goStep(); };
+  document.getElementById('tPrev').onclick = () => { state.step = i-1; goStep(); toTop(pbody); };
+  document.getElementById('tNext').onclick = () => { state.step = i+1; goStep(); toTop(pbody); };
 }
 function goStep(){
   const T = STUDY.karyoku.tour; state.step = Math.max(0, Math.min(T.length-1, state.step|0));
@@ -1511,7 +1551,7 @@ function goStep(){
   hot(keys);
   if (!keys.length) setView('all'); else flyTo(keys.map(OBJ_OF));
   /* 復水器はタービン架台の下にあるので、上からでは見えない。建屋の開いた前側から、低い目線で見る */
-  if (s.focus === 'condenser' && cam.want) Object.assign(cam.want, { theta: .12, phi: 1.43, dist: 55, target: V3(31, 6, 0) });
+  if (s.focus === 'condenser' && cam.want) cam.want = toFree({ theta: .12, phi: 1.43, dist: 55, target: V3(31, 6, 0) });
   renderPanel();   // タブの強調（aria-selected）も更新する。renderTour を直に呼ぶと、前のタブの強調が残っていた
 }
 let oq = null, picked = [];
@@ -1524,7 +1564,7 @@ function renderOrder(){
       oq = ORDER_Q[+b.dataset.i]; picked = []; oq._sh = null; oq._rec = false;
       /* 答える前は流れの点を出さない（点の動きが答えになる。ChatGPT 監査 #5）。答え合わせの後に、その系統の流れを再生する */
       setState({ sys: 'none', mode: 'flow', boiler: oq.boiler || state.boiler });
-      hot([]); flyTo(oq.seq.map(OBJ_OF)); renderOrder();
+      hot([]); flyTo(oq.seq.map(OBJ_OF)); renderOrder(); toTop(pbody);
     });
     return;
   }
@@ -1540,7 +1580,7 @@ function renderOrder(){
     ${done ? `<p class="src">正解の出典: ${esc(oq.src)}</p>` : '<p class="src">正解の出典は、答えた後に出る（出典の文に並びが書いてあるため）</p>'}`;
   pbody.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { if (picked.includes(b.dataset.k) || picked.length >= oq.seq.length) return; picked.push(b.dataset.k); hot([b.dataset.k]); renderOrder(); });
   document.getElementById('oUndo').onclick = () => { picked.pop(); renderOrder(); };
-  document.getElementById('oBack').onclick = () => { oq._sh = null; oq = null; picked = []; hot([]); renderOrder(); };
+  document.getElementById('oBack').onclick = () => { oq._sh = null; oq = null; picked = []; hot([]); renderOrder(); toTop(pbody); };
   if (done && !oq._rec){
     oq._rec = true;   // タブを切り替えて描き直しても、二重に記録しない
     const key = `denken_check::${REC_SUBJ}_3d-karyoku::order::${oq.id}`;   // 題を直しても記録がずれないよう、キーは問いの id
@@ -1553,6 +1593,7 @@ function renderOrder(){
     document.getElementById('ores').innerHTML = `<b class="${ok ? 'ok' : 'ng'}">${ok ? '正解' : '惜しい'}</b>　正しい順: ${esc(oq.seq.map(k => NAME[k]).join(' → '))}`
       + (rec ? `<br><small>${esc(REC_MARK[rec.status])} をこの端末に記録した（Wiki の間違いノートが読む形式）</small>` : '');
     hot(oq.seq);
+    intoPanel('ores');
     oq._sh = null;
   }
 }
@@ -1567,6 +1608,8 @@ function renderPairs(){
     document.getElementById('pv').innerHTML = `<table><tr><th></th><th>${esc(NAME[p.a] || p.a)}</th><th>${esc(NAME[p.b] || p.b)}</th></tr>`
       + p.rows.map(r => `<tr><th>${esc(r[0])}</th><td>${mark(r[1])}</td><td>${mark(r[2])}</td></tr>`).join('') + '</table>'
       + (p.q.length ? `<details class="qs"><summary>この違いを問う過去問</summary><ul>${qList(p.q)}</ul></details>` : '');
+    /* 狭い画面では違いの説明が一覧の下に出て、押しても何も起きないように見えた。説明の先頭へ送る */
+    toTop(document.getElementById('pv'));
   });
 }
 /* ============================================================ 原理: T-s 線図と状態量（汽力発電所ラボと同じ IAPWS-IF97 の事前計算 D） */
@@ -1633,7 +1676,7 @@ function renderTs(){
     <svg class="ts" viewBox="0 0 ${W} ${H}" role="img" aria-label="T-s 線図。横軸は比エントロピー、縦軸は温度">${ticksT}${ticksS}
       <polygon points="${dome}" fill="rgba(91,155,239,.10)" stroke="#5B9BEF" stroke-dasharray="3 3"/>${lines}${pts}
       <text x="${W-R}" y="${H-4}" text-anchor="end">比エントロピー s [kJ/(kg·K)]</text><text x="${L+2}" y="${T+10}">温度 T [℃]</text></svg>
-    ${sel ? `<p><b>${esc(sel.lab)}</b>: ${sel.T.toFixed(1)} ℃・${sel.P >= 1 ? sel.P.toFixed(2) + ' MPa' : (sel.P*1000).toFixed(1) + ' kPa'}・比エンタルピー ${sel.h.toFixed(0)} kJ/kg・比エントロピー ${sel.s.toFixed(3)} kJ/(kg·K)${sel.x !== null ? `・乾き度 ${sel.x.toFixed(3)}` : ''}</p>` : '<p class="src">点を押すと、その状態の温度・圧力・比エンタルピー・比エントロピーが出る</p>'}
+    ${sel ? `<p id="tsSel"><b>${esc(sel.lab)}</b>: ${sel.T.toFixed(1)} ℃・${sel.P >= 1 ? sel.P.toFixed(2) + ' MPa' : (sel.P*1000).toFixed(1) + ' kPa'}・比エンタルピー ${sel.h.toFixed(0)} kJ/kg・比エントロピー ${sel.s.toFixed(3)} kJ/(kg·K)${sel.x !== null ? `・乾き度 ${sel.x.toFixed(3)}` : ''}</p>` : '<p class="src">点を押すと、その状態の温度・圧力・比エンタルピー・比エントロピーが出る</p>'}
     <div class="pts">${PT_ORDER.filter(k => c.pts[k]).map((k, i) => `<button data-pt="${k}" class="${state.pt === k ? 'on' : ''}">${i+1}. ${esc(c.pts[k].lab)}</button>`).join('')}</div>
     <p><b>理論熱効率 ${eta0.toFixed(1)} %</b>・タービン出口の乾き度 ${c.xout.toFixed(3)}</p>
     <div class="band" aria-label="蒸気が受け取る熱を100としたときの行き先"><span style="width:${eta0}%;background:#F2C14E">正味の仕事 ${eta0.toFixed(1)}</span><span style="width:${100-eta0}%;background:#14B39A">復水器で捨てる熱 ${(100-eta0).toFixed(1)}</span></div>
@@ -1642,7 +1685,7 @@ function renderTs(){
     <div class="opts"><label>タービン効率 η<sub>T</sub>（この図だけ） <input type="range" id="tsEtaT" min="0.80" max="1" step="0.01" value="${+state.tsEtaT}"> <output id="tsEtaTv"></output></label><span class="src">1.00 は理想。下げると、実際の膨張が破線で出る。効率タブの η<sub>T</sub> とは連動しない</span></div>
     <div id="hbox"></div>
     <p class="guard">この数値は<b>理想サイクル</b>（タービン・ポンプは可逆断熱、配管の圧力損失なし）の計算値で、<b>実プラントの効率ではない</b>。前提: 再熱圧力＝主蒸気圧力の20%、再熱温度＝主蒸気温度、給水加熱器は混合式1段（3D の脱気器にあたる）・抽気圧力 0.5 MPa。3D にある低圧・高圧の給水加熱器と、節炭器で給水を温める区間は、計算では別の点にしていない（給水ポンプ出口からの加熱は、ボイラの線にまとめている）。抽気点を押すと中圧タービンへ飛ぶ（抽気口の印は作っていない）。ドラム式と貫流式を切り替えると、方式と主蒸気の条件（圧力・温度）が一緒に変わる。効率の差は、方式だけの差ではない。上の帯は「蒸気が受け取る熱」を100とした理想サイクルの行き先で、燃料の入熱を100とした例の帯（「効率」タブ。ボイラ・タービン・発電機の損失と所内電力を含む）とは別物。状態量は IAPWS-IF97 で事前計算した（汽力発電所ラボと同じデータ）。</p>`;
-  const pick = k => { state.pt = state.pt === k ? '' : k; if (state.pt){ setState({ sys: 'W', mode: 'flow' }); hot([PT_PART[k]]); flyTo([OBJ_OF(PT_PART[k])]); } else hot([]); renderTs(); };
+  const pick = k => { state.pt = state.pt === k ? '' : k; if (state.pt){ setState({ sys: 'W', mode: 'flow' }); hot([PT_PART[k]]); flyTo([OBJ_OF(PT_PART[k])]); } else hot([]); renderTs(); intoPanel('tsSel'); };
   pbody.querySelectorAll('[data-pt]').forEach(b => { b.onclick = () => pick(b.dataset.pt); b.onkeydown = e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); pick(b.dataset.pt); } }; });
   document.getElementById('tsPc').onchange = e => { state.pc = +e.target.value; renderTs(); };
   document.getElementById('tsRh').onchange = e => { state.tsRh = e.target.checked ? 1 : 0; renderTs(); };
@@ -1710,13 +1753,14 @@ function renderProt(){
       <p class="src">出典: ${esc(P.src)}</p>` : ''}`;
   pbody.querySelectorAll('.prot .seg').forEach(sg => sg.onclick = e => { const b = e.target.closest('button'); if (!b || protDone) return; protAns[+sg.dataset.i] = b.dataset.v === '1'; renderProt(); });
   pbody.querySelectorAll('[data-go]').forEach(b => b.onclick = () => goPart(b.dataset.go));
-  document.getElementById('prReset').onclick = () => { protAns = []; protDone = false; hot([]); renderProt(); };
+  document.getElementById('prReset').onclick = () => { protAns = []; protDone = false; hot([]); renderProt(); toTop(pbody.querySelector('.prot')); };
   document.getElementById('prCheck').onclick = () => {
     protDone = true; renderProt();
     const ok = P.items.every((it, i) => protAns[i] === it.ok), wrong = P.items.map((it, i) => protAns[i] === it.ok ? '' : K[i]).filter(Boolean);
     const rec = recSave(key, ok, { itemTitle: `保護装置の正誤（${P.q}）`, memo: `A: ${P.items.map((it, i) => K[i] + ')' + (it.ok ? '適切' : '不適切')).join(' ')}（c だけ不適切。安全弁と蒸気加減弁の取り違え）\n自分の答え: ${protAns.map((v, i) => K[i] + ')' + (v ? '適切' : '不適切')).join(' ')}`,
       selectedOrder: protAns.slice(), correctOrder: P.items.map(it => it.ok), firstWrongIndex: P.items.findIndex((it, i) => protAns[i] !== it.ok) });
     document.getElementById('prRes').innerHTML = `<b class="${ok ? 'ok' : 'ng'}">${ok ? '全部正解' : '惜しい（' + wrong.join('・') + ' を取り違えた）'}</b>` + (rec ? `<br><small>${esc(REC_MARK[rec.status])} をこの端末に記録した（Wiki の間違いノートが読む形式）</small>` : '');
+    intoPanel('prRes');
     hot(P.items.map(it => it.part));
   };
 }
@@ -1775,8 +1819,9 @@ function renderH2Q(){
     const rec = recSave(key, ok, { itemTitle: `水素冷却の空白（${H2Q.q}）`, memo: `A: (${H2Q.answer}) ${H2Q.opts[H2Q.answer - 1].join('・')}\n自分の答え: (${h2Pick}) ${H2Q.opts[h2Pick - 1].join('・')}`,
       selectedOrder: [h2Pick], correctOrder: [H2Q.answer], firstWrongIndex: ok ? -1 : 0 });
     document.getElementById('h2res').innerHTML = `<b class="${ok ? 'ok' : 'ng'}">${ok ? '正解' : '惜しい'}</b>　正答は (${H2Q.answer})` + (rec ? `<br><small>${esc(REC_MARK[rec.status])} をこの端末に記録した（Wiki の間違いノートが読む形式）</small>` : '');
+    intoPanel('h2res');
   });
-  const r = document.getElementById('h2Reset'); if (r) r.onclick = () => { h2Pick = 0; renderH2Q(); };
+  const r = document.getElementById('h2Reset'); if (r) r.onclick = () => { h2Pick = 0; renderH2Q(); toTop(document.getElementById('h2q')); intoPanel([...document.querySelectorAll('[data-h2]')].pop()); };   // 問題文が長いので、選択肢まで見える位置へ
   box.querySelectorAll('.figzoom').forEach(b => b.onclick = () => figZoom(b));
   box.querySelectorAll('[data-fig3d]').forEach(b => b.onclick = () => goPart(b.dataset.fig3d, JSON.parse(b.dataset.x)));
 }
@@ -1931,8 +1976,9 @@ function renderCC(){
     const rec = recSave(key, ok, { itemTitle: `コンバインドと汽力の比較（${CCQ.q}）`, memo: `A: (${CCQ.answer}) ${CCQ.opts[CCQ.answer - 1]}\n自分の答え: (${ccPick}) ${CCQ.opts[ccPick - 1]}`,
       selectedOrder: [ccPick], correctOrder: [CCQ.answer], firstWrongIndex: ok ? -1 : 0 });
     document.getElementById('ccres').innerHTML = `<b class="${ok ? 'ok' : 'ng'}">${ok ? '正解' : '惜しい'}</b>　誤っているものは (${CCQ.answer})` + (rec ? `<br><small>${esc(REC_MARK[rec.status])} をこの端末に記録した（Wiki の間違いノートが読む形式）</small>` : '');
+    intoPanel('ccres');
   });
-  const r = document.getElementById('ccReset'); if (r) r.onclick = () => { ccPick = 0; renderCC(); };
+  const r = document.getElementById('ccReset'); if (r) r.onclick = () => { ccPick = 0; renderCC(); toTop(pbody.querySelector('.prot').previousElementSibling); };
   document.getElementById('ccScene').onclick = () => { const to = state.scene === 'cc' ? 'kiryoku' : 'cc'; hot([]); setState({ scene: to, mode: 'flow', sys: 'all' }); setView(to === 'cc' ? 'cc' : 'all'); renderCC(); };
 }
 /* ============================================================ 要点・過去問（電力3D工場「1.2 火力」の学習から移した。2026-11-08 監修者さん決定「入口を一つにする」）
@@ -2132,6 +2178,7 @@ function renderKeys(){
 function renderPanel(){
   if (state.tab !== 'cc' && state.scene === 'cc'){ setState({ scene: 'kiryoku' }); setView('all'); }   // コンバインドのタブを離れたら、汽力の場面に戻す
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === state.tab)));
+  showTab();
   if (state.tab === 'fig') renderFig(); else if (state.tab === 'tour') renderTour(); else if (state.tab === 'order') renderOrder(); else if (state.tab === 'ts') renderTs(); else if (state.tab === 'eff') renderEff(); else if (state.tab === 'prot') renderProt(); else if (state.tab === 'cc') renderCC(); else if (state.tab === 'keys') renderKeys(); else renderPairs();
 }
 document.getElementById('tabs').addEventListener('keydown', e => {
@@ -2139,7 +2186,27 @@ document.getElementById('tabs').addEventListener('keydown', e => {
   const bs = [...document.querySelectorAll('#tabs button')], i = bs.indexOf(document.activeElement); if (i < 0) return;
   const nb = bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length]; nb.focus(); nb.click(); e.preventDefault();
 });
-document.getElementById('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; state.tab = b.dataset.t; hot([]); if (state.tab === 'tour') goStep(); else renderPanel(); });
+/* 狭い画面では、パネルの高さ（1列で 52vh）をリンクと凡例の説明が使い切り、選んだタブの本文が1行も出なかった（390×844・2026-12-27 実測）。
+   設備のリンク・色の説明・ボイラの形式を本文の後ろへ移し、タブのすぐ下に本文を出す。タブと歩を替えたら本文の先頭へ戻す */
+function orderPanel(){
+  const P = document.getElementById('panel'), $ = id => document.getElementById(id);
+  const units = P.querySelector('nav.units'), legend = P.querySelector('.legend'), sys = $('segSys').closest('.pseg'), boiler = $('segBoiler').closest('.pseg');
+  if (compactMq.matches) for (const el of [boiler, legend, units]) P.insertBefore(el, $('note'));
+  else { P.insertBefore(units, sys); P.insertBefore(legend, $('tabs')); P.insertBefore(boiler, $('tabs')); }
+}
+if (compactMq.matches) orderPanel();
+compactMq.addEventListener('change', orderPanel);
+/* 押した結果が見える所へ送る（狭い画面だけ）。toTop は要素をパネルの上端へ、intoPanel は見えていないときだけ最小限 */
+function toTop(el){ if (!compactMq.matches) return; const P = document.getElementById('panel'); P.scrollTop += el.getBoundingClientRect().top - P.getBoundingClientRect().top - 8; }
+function intoPanel(x){ const el = typeof x === 'string' ? document.getElementById(x) : x; if (el && compactMq.matches) el.scrollIntoView({ block: 'nearest' }); }
+/* 横向きはタブが1行で横に送られる。選んだタブが列の外に残らないよう、見える所まで送る（縦から横へ回したときも） */
+function showTab(){
+  const t = document.getElementById('tabs'), b = t.querySelector('[aria-selected="true"]'); if (!b || t.scrollWidth <= t.clientWidth) return;
+  const T = t.getBoundingClientRect(), B = b.getBoundingClientRect();
+  if (B.left < T.left) t.scrollLeft -= T.left - B.left + 24; else if (B.right > T.right) t.scrollLeft += B.right - T.right + 24;
+}
+new ResizeObserver(showTab).observe(document.getElementById('tabs'));
+document.getElementById('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; state.tab = b.dataset.t; hot([]); if (state.tab === 'tour') goStep(); else renderPanel(); toTop(e.currentTarget); });
 document.getElementById('pToggle').addEventListener('click', () => {
   const p = document.getElementById('panel'); p.classList.toggle('min');
   document.getElementById('pToggle').textContent = p.classList.contains('min') ? '開く' : '畳む';
@@ -2167,7 +2234,7 @@ document.getElementById('note').addEventListener('toggle', () => invalidate());
 function select(id){
   state.current = id;
   for (const k in groups) groups[k].visible = k === id;
-  const v = viewOf(state.view);
+  homeView = state.view; const v = viewOf(state.view);
   cam.target.copy(v.target); cam.dist = v.dist; cam.theta = v.theta; cam.phi = v.phi; cam.want = null; applyCam();
 }
 window.select = select;
@@ -2215,7 +2282,7 @@ function frame(now){
   Object.assign(window.__stats, { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, renders });
   statsEl.textContent = `画質 ${({high:'高',std:'標準',light:'軽量'})[state.quality]} ・ 描画命令 ${renderer.info.render.calls}`;
 }
-addEventListener('resize', () => { LABELS.forEach(l => l.bw = 0); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); invalidate(); });
+addEventListener('resize', () => { LABELS.forEach(l => l.bw = 0); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); refit(); });
 
 applyQuality();
 syncState();

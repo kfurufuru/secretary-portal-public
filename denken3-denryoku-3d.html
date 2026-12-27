@@ -125,7 +125,7 @@ header h1 small{font-family:var(--font-sans);font-weight:400;color:var(--ink-3);
 .labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .lbl{position:absolute;transform:translate(-50%,-100%);font-size:11.5px;color:#E9EDF0;background:rgba(16,20,26,.72);padding:2px 8px;border-radius:3px;white-space:nowrap;letter-spacing:.02em;border-left:2px solid var(--lc,#B5601F)}
 .lbl.big{font-size:13px;font-weight:500;padding:4px 10px;pointer-events:auto;cursor:pointer}
-.hint{position:absolute;right:12px;top:10px;font-size:11.5px;color:#8E98A2;text-align:right;line-height:1.5}
+.hint{position:absolute;right:12px;top:10px;background:rgba(18,23,29,.86);border-radius:5px;padding:4px 9px;font-size:11.5px;color:#A9B3BD;text-align:right;line-height:1.5}
 .hint kbd{font-family:var(--font-mono);color:#C5CCD3}
 aside{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;padding:20px 22px 40px}
 aside h2{font-family:var(--font-serif);font-size:22px;margin:0 0 4px;line-height:1.35;text-wrap:balance}
@@ -190,7 +190,11 @@ canvas.mini{width:100%;height:150px;display:block;border:1px solid var(--line-2)
    （画面の下に浮かせると、次の問いの選択肢やリンクのタップを奪う。2026-12-03 監査） */
 .see3d{display:none;border:0;border-radius:999px;background:var(--ink);color:var(--panel);font-size:12.5px;font-weight:600;padding:7px 14px;white-space:nowrap}
 .qfb .see3d{margin:8px 10px 0 0}
-.seebar.hidden{display:none}
+.seebar.hidden,.seeval.hidden{display:none}
+/* クイズから 3D を見に来たとき、解説が指す読み値を帯のすぐ下に写す（読み値の表は操作帯の下端にあり、390×844 では画面の下に出る。2026-12-27 監査） */
+.seeval{display:grid;grid-template-columns:minmax(0,45%) minmax(0,1fr);gap:1px 8px;padding:8px 14px;background:var(--panel);color:var(--ink);font-size:12.5px;line-height:1.4}
+.seeval span:nth-child(odd){color:var(--ink-2);text-align:right}
+.seeval span:nth-child(even){font-family:var(--font-mono);color:var(--accent-ink);font-weight:600;word-break:break-word}
 /* 3D を見ている間の「戻る」は、3D と操作帯の間に置く帯。画面の上端に貼り付く（読み値の上に浮かせない） */
 .seebar{position:sticky;top:0;z-index:6;display:block;width:100%;border:0;border-top:1px solid rgba(255,255,255,.16);border-bottom:1px solid rgba(255,255,255,.16);background:var(--accent);color:var(--on-accent);font-size:13px;font-weight:600;padding:9px 14px;text-align:center}
 @media (max-width:900px){
@@ -5839,7 +5843,7 @@ function bindQuiz(st){
       fb.hidden = false;
       fb.innerHTML = '<span class="verdict '+(ok?'ok':'ng')+'">'+(ok?'正解':'惜しい')+'</span>'+esc(item.why)
         + '<br><button type="button" class="see3d">↑ 3Dの動きを見る</button><button class="again">もう一度やる</button>';
-      fb.querySelector('.see3d').onclick = ()=>{ show(); seeJump(li); };   // 後の問いが 3D を動かした後でも、この問いの状態を出し直す
+      fb.querySelector('.see3d').onclick = ()=>{ show(); seeJump(li, item.hi); };   // 後の問いが 3D を動かした後でも、この問いの状態を出し直す
       fb.querySelector('.again').onclick = ()=>{
         btns.forEach(b=>{ b.disabled=false; b.classList.remove('ok','ng','dim'); });
         li.classList.remove('done'); fb.hidden = true; fb.innerHTML='';
@@ -5902,12 +5906,24 @@ const stageBox = document.getElementById('stage');
 const seeBar = document.createElement('button');       // 「↓ 読んでいた所へ戻る」。3D と操作帯の間の帯
 seeBar.type = 'button'; seeBar.id = 'seebar'; seeBar.className = 'seebar hidden'; seeBar.textContent = '↓ 読んでいた所へ戻る';
 stageBox.insertBefore(seeBar, document.getElementById('ctrlbar'));
+const seeVal = document.createElement('div'); seeVal.id = 'seeval'; seeVal.className = 'seeval hidden';
+stageBox.insertBefore(seeVal, document.getElementById('ctrlbar'));
+let seeKey = null;
+/* 操作帯の読み値の表から、いまの値を写す（つまみを動かしても古い値を残さない） */
+function seeValSync(){
+  const dts = seeKey && readoutEl ? [...readoutEl.querySelectorAll('dt[data-k="'+seeKey+'"]')] : [];
+  seeVal.classList.toggle('hidden', !dts.length);
+  const html = dts.map(dt=>`<span>${dt.innerHTML}</span><span>${dt.nextElementSibling.innerHTML}</span>`).join('');
+  if (seeVal.innerHTML !== html) seeVal.innerHTML = html;
+}
+new MutationObserver(()=>{ if (seeKey) seeValSync(); }).observe(document.getElementById('ctrlbar'), {childList:true, subtree:true, characterData:true});
 /* 戻り先は座標ではなく「押した物」と、その時の画面内の高さで覚える。3D の状態を変えると操作帯の高さが変わり、
    画面を回すと行の折り返しが変わるので、座標で覚えるとずれる */
 let seeAnchor = null, seeArrived = false;
 const seeMark = el => ({ el: el || null, top: el ? el.getBoundingClientRect().top : 0, y: scrollY });
-function seeHide(){ seeBar.classList.add('hidden'); seeAnchor = null; seeArrived = false; }
-function seeJump(el){
+function seeHide(){ seeBar.classList.add('hidden'); seeAnchor = null; seeArrived = false; seeKey = null; seeValSync(); }
+function seeJump(el, key){
+  seeKey = key || null; seeValSync();
   seeAnchor = seeMark(el); seeArrived = false;
   seeBar.classList.remove('hidden');
   stage.scrollIntoView({behavior: reduced?'auto':'smooth', block:'start'});
