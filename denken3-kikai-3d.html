@@ -69,6 +69,11 @@ header h1 small{font-family:var(--font-sans);font-weight:400;color:var(--ink-3);
 .cg .val{font-family:var(--font-mono);color:#F0B57E;font-variant-numeric:tabular-nums}
 .cg input[type=range]{width:100%;accent-color:#D9853F;margin:0}
 .seg{display:flex;gap:4px;flex-wrap:wrap}
+.cg.phase{min-width:270px}
+.phrow{display:flex;gap:8px;align-items:center}
+.phrow input[type=range]{flex:1;min-width:90px}
+.phrow .seg{flex-wrap:nowrap}
+.phrow .seg button{white-space:nowrap}
 .seg button{background:transparent;border:1px solid rgba(255,255,255,.18);color:#E6E9E4;border-radius:4px;padding:2px 9px;font-size:12px}
 .seg button[aria-pressed="true"]{background:#D9853F;border-color:#D9853F;color:#1A2028}
 .readout{display:grid;grid-template-columns:auto auto;gap:0 10px;font-size:12px;margin:0 0 0 auto;align-self:center}
@@ -1022,7 +1027,7 @@ const STUDY = {
        so:'ON のあいだ負荷側には E がかかり、リアクトルの電流は増えていく。',
        q:['R4上/10','R5下/16a','R6下/16a']},
       {t:'OFF の期間：帰り道はダイオード', hi:['dev','path'], sec:'chopper', focus:'ダイオード', set:{peConv:'buck', peD:.6, paused:false, peDev:'igbt'},
-       op:'スイッチが暗くなる期間を見る。',
+       op:'スイッチが暗くなる期間を見る。速くて追えないときは「次の区間 ▶」で1区間ずつ止まる。ON で止まったら、もう1回押す。',
        see:'光点は電源を通らず、リアクトル→負荷→ダイオード→リアクトル の小さい輪を回る。',
        so:'リアクトルが電流を止めさせないので、行き先を失った電流はダイオードを通って負荷に流れ続ける（環流）。変わるのは帰り道だけで、負荷の電流は途切れない。',
        q:['R5下/16a','R6下/16a','H22/10']},
@@ -1042,7 +1047,7 @@ const STUDY = {
        so:'対角のスイッチを交互に ON すると、負荷の電圧は +E と −E を往復する。抵抗負荷なら電流も電圧と同時に反転する。',
        q:['R4上/16a','R4下/16a','R6上/16a','H21/16a','H21/16b','H24/15a']},
       {t:'誘導性負荷：電流は遅れて反転する', hi:['mode','dev','path'], sec:'inverter', focus:'ダイオード', set:{peConv:'inv', peLoad:'RL', peDev:'igbt'},
-       op:'負荷を「誘導性負荷」にする。',
+       op:'負荷を「誘導性負荷」にする。「次の区間 ▶」を押すと、4つのモードを1つずつ止めて見られる。',
        see:'スイッチが切り替わった直後、光点はまだ同じ向きに流れ続け、対角のダイオード（D2・D3、または D1・D4）が光る。このとき光点は電源を逆向きに通っている。',
        so:'電圧はスイッチで即反転するが、リアクトルの電流はすぐには変われない。この間は還流ダイオードが電流を電源側へ戻す。1周期は4つのモードでできていて、そのうち2つがダイオードの期間。',
        q:['R4上/16b','R4下/16b','R6上/16b','R5上/16a','R5上/16b']},
@@ -1950,12 +1955,14 @@ function animSync(g, t, st, dt){
 const PE_MAT = {
   sw:   std({color:0x3572d6, metalness:.3, roughness:.5}),
   swOn: std({color:0x6ea0f0, emissive:0x3572d6, emissiveIntensity:1.1}),
+  arrow: std({color:0xffffff, emissive:0xffb067, emissiveIntensity:.7}),
   di:   std({color:0x7fb069, metalness:.3, roughness:.5}),
   diOn: std({color:0xb2e39a, emissive:0x7fb069, emissiveIntensity:1.1}),
   wire: std({color:0x9aa5b1, metalness:.5, roughness:.5}),
   src:  std({color:0x2b2b2b, roughness:.8}),
   load: std({color:0x6b7580, metalness:.4, roughness:.6}),
 };
+const PE_UP = new THREE.Vector3(0, 1, 0);
 const PE_PERIOD = {buck:2, boost:2, bb:2, inv:6, rect:6, half:6, bridge:6};
 /* 単相半波整流の模式。Vm = 1・R = 1 に正規化し、誘導性負荷は ωL/R = √3（負荷角 60°）の例。
    消弧角 β と環流ダイオード付きの定常電流はここで1回だけ計算し、3D・読み値・波形の3つが同じ値を見る。
@@ -2016,10 +2023,17 @@ function buildPE(g){
       if (horiz) t.rotation.y = Math.PI/2; else t.rotation.x = Math.PI/2; }
     b.userData.labels.push({obj:grp, t:'負荷（抵抗＋インダクタンス）', c:'#6B7580'}); return grp; };
   /* 電流の光点が走る閉路。pts の順が電流の向き。最後に先頭へ戻して閉じる */
-  const path = (b, name, pts, n=14) => { pts = pts.concat([pts[0]]); const cum=[0];
+  const path = (b, name, pts, n=14, minV=.6) => { pts = pts.concat([pts[0]]); const cum=[0];
     for (let i=1;i<pts.length;i++) cum.push(cum[i-1] + pts[i].distanceTo(pts[i-1]));
     const dots = []; for (let i=0;i<n;i++){ const d = mesh(new THREE.SphereGeometry(.075,10,10), M.curr, b, 0,0,0); d.castShadow=false; d.visible=false; dots.push(d); }
-    b.userData.paths[name] = {pts, cum, total:cum[cum.length-1], dots}; };
+    /* 止めているあいだだけ出す電流の向きの矢印。光点が止まると向きが読めなくなるので、線の区間ごとに1つ置く */
+    const arrows = [];
+    for (let i=1;i<pts.length;i++){ const dir = pts[i].clone().sub(pts[i-1]), len = dir.length(); if (len < (Math.abs(dir.y) > .99*len ? minV : .6)) continue;   // minV … 縦の短い線にも矢印を置くときの下限
+      const a = mesh(new THREE.ConeGeometry(.12,.3,12), PE_MAT.arrow, b, 0,0,0); a.castShadow=false; a.visible=false;
+      
+      const back = pts[i-1].z < -.2 && pts[i].z < -.2;       // 盤の奥を通る線は、手前の素子の柱に隠れない所（左端から 3/4）へ置く
+      a.position.copy(pts[i-1]).lerp(pts[i], !back ? .5 : dir.x > 0 ? .75 : .25); a.position.z += .28; a.quaternion.setFromUnitVectors(PE_UP, dir.divideScalar(len)); arrows.push(a); }
+    b.userData.paths[name] = {pts, cum, total:cum[cum.length-1], dots, arrows}; };
   const yT = 1.0, yB = -1.0;
 
   /* --- 降圧チョッパ --- */
@@ -2101,7 +2115,7 @@ function buildPE(g){
     b.userData.labels.push({obj:srcs[0], t:'三相交流電源 u・v・w', c:'#D24A43'}, {obj:srcs[1], t:'三相交流電源 u・v・w', c:'#D24A43'}, {obj:srcs[2], t:'三相交流電源 u・v・w', c:'#D24A43'});
     for (let hi=0;hi<3;hi++) for (let lo=0;lo<3;lo++){ if (hi===lo) continue;
       path(b, ph[hi]+ph[lo], [V(xN,ys[hi]), V(xS-.22,ys[hi]), V(xS+.22,ys[hi]), V(xS+.5,ys[hi],zb), V(legs[hi],ys[hi],zb), V(legs[hi],ys[hi]), V(legs[hi],yT),
-        V(xR,yT), V(xR,yB), V(legs[lo],yB), V(legs[lo],ys[lo]), V(legs[lo],ys[lo],zb), V(xS+.5,ys[lo],zb), V(xS+.22,ys[lo]), V(xS-.22,ys[lo]), V(xN,ys[lo])], 22); }
+        V(xR,yT), V(xR,yB), V(legs[lo],yB), V(legs[lo],ys[lo]), V(legs[lo],ys[lo],zb), V(xS+.5,ys[lo],zb), V(xS+.22,ys[lo]), V(xS-.22,ys[lo]), V(xN,ys[lo])], 22, .35); }   // D1・D2 を通る縦の線は長さ .4
     b.userData.ph = ph; b.userData.up = up; b.userData.dn = dn;
   }
   /* --- 単相半波ダイオード整流。D は電源と負荷の間に直列、環流ダイオード DF は負荷と並列（下→上に通す）。
@@ -2136,6 +2150,19 @@ function pePosOn(p, s){
   const f = (s - p.cum[i-1]) / ((p.cum[i] - p.cum[i-1]) || 1);
   return _pePos.copy(p.pts[i-1]).lerp(p.pts[i], f);
 }
+/* 1周期を「導通する素子か電源電圧の符号が変わる所」で区切った、区間の始まり（1周期 = 1）。
+   peState の分かれ目と同じ値を使う。「次の区間」はこの区切りの真ん中へ移す */
+function peBounds(st){
+  const c = st.peConv, tw = 2*Math.PI;
+  if (c==='buck' || c==='boost' || c==='bb') return [0, st.peD];
+  if (c==='inv') return st.peLoad==='RL' ? [0, .15, .5, .65] : [0, .5];
+  if (c==='rect') return [1,3,5,7,9,11].map(k => k/12);        // 30°から 60°ごと
+  if (c==='half' && st.peHw==='RL') return [0, .5, HW.beta/tw];
+  if (c==='half' && st.peHw==='SCR' && st.peAlpha > 0) return [0, st.peAlpha/360, .5];
+  return [0, .5];
+}
+/* u（0〜1）がどの区間にいるか。最初の区切りより前は、前の周期から続く最後の区間 */
+function peSeg(b, u){ let k = b.length-1; for (let i=0;i<b.length;i++) if (u >= b[i]) k = i; return k; }
 /* いまの導通状態。3D・読み値・波形の3つがこの1関数を見る（別々に計算すると食い違う） */
 function peState(st, T){
   const conv = st.peConv, u = (T % PE_PERIOD[conv]) / PE_PERIOD[conv];
@@ -2187,16 +2214,25 @@ function peState(st, T){
     path: ph[hi]+'→'+up[hi]+'→負荷→'+dn[lo]+'→'+ph[lo],
     vo: '線間 v'+ph[hi]+ph[lo]+' = '+(v[hi]-v[lo]).toFixed(2)+'·Em'};
 }
+/* 位相を選んで電流がちょうど 0 になる瞬間に止めたとき、向きの矢印と導通の光を消し、そう書く */
+function peNow(st, T){
+  const s = peState(st, T); if (!st.paused || !s.paths.length) return s;
+  const c = st.peConv, i = c==='half' ? hwI(st.peHw, s.th) : c==='bridge' && st.peBr==='R' ? Math.sin(s.th)
+    : c==='inv' && st.peLoad==='RL' ? Math.sin((s.u - .15)*2*Math.PI) : 1;
+  if (Math.abs(i) < 1e-7) Object.assign(s, {lit:[], paths:[], dev:'切り替わり目', path:'電流 0', mode:(s.th===undefined ? '' : 'θ = '+Math.round(s.th*180/Math.PI)+'°　')+'電流がちょうど 0 の瞬間'});
+  return s;
+}
 function animPE(g, t, st, dt){
   const u = g.userData; if (!st.paused) u.T += dt*(st.ws/1.6);
   const conv = st.peConv, b = u.boards[conv];
   if (conv==='half') u.boards.half.userData.fdG.visible = st.peHw==='FD';
-  if (u.shown !== conv){ for (const k in u.boards){ u.boards[k].visible = (k===conv); for (const p of Object.values(u.boards[k].userData.paths)) p.dots.forEach(d=>d.visible=false); } u.shown = conv; }
-  const s = peState(st, u.T); u.info = s;
+  if (u.shown !== conv){ for (const k in u.boards){ u.boards[k].visible = (k===conv); for (const p of Object.values(u.boards[k].userData.paths)) [...p.dots, ...p.arrows].forEach(d=>d.visible=false); } u.shown = conv; }
+  const s = peNow(st, u.T); u.info = s;
   for (const [name, d] of Object.entries(b.userData.devs)) d.o.material = s.lit.includes(name) ? (d.kind==='sw' ? PE_MAT.swOn : PE_MAT.diOn) : (d.kind==='sw' ? PE_MAT.sw : PE_MAT.di);
-  const speed = 2.2 * (st.paused ? 0 : 1);
+  const speed = 2.2;                       // 止めているあいだは u.T が進まないので、光点もその場で止まる
   for (const [name, p] of Object.entries(b.userData.paths)){
     const on = s.paths.includes(name);
+    p.arrows.forEach(a => { a.visible = on && !!st.paused; });
     p.dots.forEach((d, i) => { d.visible = on; if (!on) return;
       const pos = pePosOn(p, u.T*speed + i/p.dots.length*p.total); d.position.set(pos.x, pos.y, pos.z + .12); });
   }
@@ -2772,7 +2808,8 @@ function buildCtrl(){
   moreEl.ontoggle = () => { moreOpen[id] = moreEl.open; };
   const adv = { appendChild: el => moreGrid.appendChild(el) };
   const runLabel = id==='power-elec' ? 'スイッチング' : id==='drive-mech' ? '運転' : '回転';
-  ctrlbar.appendChild(group(runLabel, seg([[false, id==='power-elec' ? '▶ 動かす' : '▶ 回す'],[true,'❚❚ 止める']], 'paused')));
+  ctrlbar.appendChild(group(runLabel, seg([[false, id==='power-elec' ? '▶ 動かす' : '▶ 回す'],[true,'❚❚ 止める']], 'paused', () => { phaseHeld = false; })));
+  if (id==='power-elec') ctrlbar.appendChild(phaseCtrl());
   if (id==='induction-machine'){
     /* 滑りは負まで動かせる。s<0 は同期速度より速く回される状態＝誘導発電機（回生制動） */
     const gs = range('滑り s', -.3, 1, .01, 'slip', v=>v.toFixed(2));
@@ -3264,6 +3301,48 @@ function refreshCtrl(){
   }
   drawMini(); drawMini2(); drawMini3(); drawMini4(); drawComm(); drawReact(); syncCards();
 }
+/* ---------- パワエレの位相を選ぶ ----------
+   動きのもとは userData.T の1つだけなので、T を書き換えれば 3D・読み値・波形がそろって移る。
+   つまみは時刻を選ぶだけの操作で、回路の条件（state）ではない。だから STATE0 にも比べる表示にも入れない */
+const peChop = () => ['buck','boost','bb'].includes(state.peConv);
+const peU = () => { const P = PE_PERIOD[state.peConv]; return (groups['power-elec'].userData.T % P) / P; };
+let phaseEl = null;
+/* 位相を選んで止まっただけなら、ツアーの次の歩・クイズ・別の単元では動きを戻す（直流機では「止める」が始動の瞬間の値になる）。
+   「止める」を自分で押した停止は、これまでどおり残す */
+let phaseHeld = false;
+function releasePhase(){ if (phaseHeld) state.paused = false; phaseHeld = false; }
+function peGo(u){
+  const g = groups['power-elec'].userData;
+  if (!state.paused) phaseHeld = true;
+  state.paused = true; g.T = u*PE_PERIOD[state.peConv]; g.info = peNow(state, g.T);
+  refreshCtrl(); peLive();
+}
+function peStep(dir){
+  const b = peBounds(state), n = b.length, k = (peSeg(b, peU()) + dir + n) % n;
+  const end = k+1 < n ? b[k+1] : b[0] + 1;
+  peGo(((b[k] + end)/2) % 1);
+}
+function phaseCtrl(){
+  const chop = peChop(), g = document.createElement('div'); g.className = 'cg phase';
+  const l = document.createElement('label'); l.innerHTML = (chop ? '位置 t/T' : '位相 θ')+' <span class="val"></span>';
+  const row = document.createElement('div'); row.className = 'phrow';
+  const i = document.createElement('input'); i.type = 'range'; i.min = 0; i.max = chop ? .99 : 359; i.step = chop ? .01 : 1;
+  i.setAttribute('aria-label', chop ? '1周期の中の位置 t/T' : '1周期の中の位相 θ（度）');
+  i.oninput = () => peGo(+i.value/(chop ? 1 : 360) + 1e-9);   // 切り替わる角度ちょうどは、次の区間として見せる（丸めで前後に揺れない）
+  const btn = (t, name, dir) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.setAttribute('aria-label', name); b.onclick = () => peStep(dir); return b; };
+  const s = document.createElement('div'); s.className = 'seg';
+  s.append(btn('◀ 前', '前の区間で止める', -1), btn('次の区間 ▶', '次の区間で止める', 1));
+  row.append(i, s); g.append(l, row); phaseEl = {i, val:l.querySelector('.val'), chop};
+  return g;
+}
+function syncPhase(){
+  if (!phaseEl || !phaseEl.i.isConnected || phaseEl.chop !== peChop()) return;
+  const u = peU(), b = peBounds(state), v = phaseEl.chop ? u.toFixed(2) : Math.round(u*360) % 360;
+  if (phaseEl.i.value !== String(+v)) phaseEl.i.value = v;
+  const t = v+(phaseEl.chop ? '' : '°')+'（区間 '+(peSeg(b, u)+1)+'/'+b.length+'）'
+    + (state.paused ? '　導通: '+(groups['power-elec'].userData.info || {}).dev : '');   // スマホでは読み値が画面の外なので、つまみの横にも出す
+  if (phaseEl.val.textContent !== t) phaseEl.val.textContent = t;
+}
 /* パワエレの導通状態は時間で変わるので、読み値の値だけを約20fpsで書き換える（作り直さない＝ハイライトを保つ） */
 function peLive(){
   if (!readoutEl || state.current!=='power-elec') return;
@@ -3271,7 +3350,7 @@ function peLive(){
   const put = (k, v) => { const dd = readoutEl.querySelector('dd[data-k="'+k+'"]'); if (dd && v!==undefined && dd.textContent!==v) dd.textContent = v; };
   put('mode', s.mode); put('dev', s.dev); put('path', s.path);
   if (state.peConv==='inv' || state.peConv==='rect' || state.peConv==='half' || state.peConv==='bridge') put('vo', s.vo);
-  drawMini();
+  syncPhase(); drawMini();
 }
 /* 予想クイズが当てた読み値を数秒だけ光らせる。どの数字の話かを取り違えないため。 */
 let litTimer = null;
@@ -3582,6 +3661,7 @@ function bindQuiz(st){
       if (item.set){
         for (const k of Object.keys(STATE0)) if (!['current', 'paused', 'ws'].includes(k)) state[k] = STATE0[k];   // ツアーやつまみで動かした値も戻す（解説は起動時の値から書いてある）
         for (const p of st.predict) for (const k of Object.keys(p.set || {})) if (k in STATE0) state[k] = STATE0[k];
+        releasePhase();
         Object.assign(state, item.set); state.imClamp = state.imStall = state.syncLost = false; onSetApplied(item.set, true);   // クイズは初期状態からの変化として書いてあるので、初期状態を基準にする
       }
       refreshCtrl(); openMoreFor(item.set, item.q);
@@ -4109,6 +4189,7 @@ function renderTour(apply=true){
   if (apply) applyStep(stp);
 }
 function applyStep(stp){
+  releasePhase();
   Object.assign(state, stp.set || {}); state.imClamp = state.imStall = state.syncLost = false; onSetApplied(stp.set);   // ツアーの歩の出発状態を、比べる表示の基準にする
   rdState.tourText = [stp.op, stp.see, stp.so].join(' ');
   rdState.tourKeys = stp.hi || [];
@@ -4874,6 +4955,7 @@ function select(id, nav){
     if (!backPending){ backPending = true; history.back(); }           // 戻るのは非同期。着く前の2度押しで 3D工場の外まで戻らない
     return;
   }
+  if (id !== from) releasePhase();
   state.current = id; causalReset();
   backBtn.classList.toggle('hidden', !id);
   if (reduced){ const v = VIEWS[id||'overview']; cam.target.set(...v.target); cam.dist=v.dist; cam.theta=v.theta; cam.phi=v.phi; cam.want=null; camShot = null; }
