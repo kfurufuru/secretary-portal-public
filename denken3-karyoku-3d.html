@@ -28,7 +28,8 @@ header h1 small{color:var(--ink-3);font-weight:400;font-size:12px;margin-left:6p
 #note b{color:var(--ink)}
 #labels{position:fixed;inset:0;pointer-events:none;z-index:2}
 .lab{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;font:inherit;font-size:12.5px;padding:3px 8px 3px 8px;border-radius:6px;background:rgba(12,16,20,.78);border:1px solid rgba(255,255,255,.22);color:#F2F4F5;pointer-events:auto;cursor:pointer}
-.lab::after{content:"";position:absolute;left:50%;top:100%;width:1px;height:14px;background:rgba(255,255,255,.55)}
+.lab::after{content:"";position:absolute;left:50%;top:100%;width:1px;height:var(--stick,14px);background:rgba(255,255,255,.55)}
+.lab.up::after{width:2px;margin-left:-1px;background:var(--accent)}
 .lab{margin-top:-14px}
 .lab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #stats{position:fixed;left:12px;bottom:12px;font:11px ui-monospace,Menlo,Consolas,monospace;color:var(--ink-3);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px 8px;z-index:3}
@@ -81,6 +82,7 @@ body.paused svg .fl, body.paused svg .gf{animation-play-state:paused}
 .sym{display:inline-block;min-width:1.6em;text-align:center;font:600 11px ui-monospace,Menlo,Consolas,monospace;border-radius:4px;padding:0 4px;margin-right:5px;color:#fff}
 .sym.sW{background:#2F7FE0;color:#0B0E11}.sym.sG{background:#4F565E}.sym.sA{background:#E9EEF2;color:#14181C}.sym.sC{background:#14B39A;color:#0B0E11}
 .lab.hot{background:var(--accent);color:#1b120c;border-color:#fff;z-index:2}
+.lab.hot.up{z-index:1}
 #panel.min{top:auto;height:auto;overflow:hidden}
 #panel.min > :not(.ph){display:none}
 #note{font-size:12px;color:var(--ink-3)}
@@ -100,7 +102,9 @@ body.paused svg .fl, body.paused svg .gf{animation-play-state:paused}
 #panel .legend{margin:0;font-size:11.5px;color:var(--ink-3)}
 @media (max-width:900px){ #panel{left:12px;right:12px;width:auto;top:auto;max-height:52vh} }
 /* ツアーの「次へ」は、本文が長い歩でも送らずに押せるよう、パネルの下端に留める */
-@media (max-width:900px),(max-height:500px){ #pbody .step .nav{position:sticky;bottom:-10px;background:#12171b;padding:6px 0 10px} #panel:has(.step){scroll-padding-bottom:56px} }
+@media (max-width:900px),(max-height:500px){ #pbody .step .nav{position:sticky;bottom:-10px;background:#12171b;padding:6px 0 10px} #panel:has(.step){scroll-padding-bottom:56px}
+  #panel .pseg #segBoiler{flex-wrap:nowrap;overflow-x:auto;max-width:100%} #panel .pseg #segBoiler button{flex:none;white-space:nowrap} }
+#toLegend{display:none} @media (max-width:900px),(max-height:500px){ #panel:not(.min) #toLegend{display:inline-block} #panel .ph button{white-space:nowrap} }
 /* スマホの横向きは高さが 400px ほどしかなく、上下に分けると 3D が帯になって設備が点に縮む。パネルを右に置き、左に 3D を出す */
 @media (max-height:500px) and (orientation:landscape){ #panel{left:auto;right:12px;width:min(360px,46vw);top:96px;bottom:12px;max-height:none} #stats{display:none}
   /* 折り返すとタブと系統だけでパネルが埋まるので、1行にして横へ送る */
@@ -120,7 +124,7 @@ body.paused svg .fl, body.paused svg .gf{animation-play-state:paused}
   </div>
 </header>
 <aside id="panel" aria-label="学ぶパネル">
-  <div class="ph"><b>学ぶ</b><button id="flowPause" type="button">流れを止める</button><button id="pToggle" type="button">畳む</button></div>
+  <div class="ph"><b>学ぶ</b><button id="toLegend" type="button">色の意味</button><button id="flowPause" type="button">流れを止める</button><button id="pToggle" type="button">畳む</button></div>
   <!-- 電力3D工場の設備の並び（工場の MACHINES と同じ順・番号。工場に設備を足したら、ここも足す） -->
   <nav class="units" aria-label="電力3D工場の設備"><a href="denken3-denryoku-3d.html">電力3D工場</a><span>:</span><a href="denken3-denryoku-3d.html#suiryoku">1.1 水力</a><b aria-current="page">1.2 火力（ここ）</b><a href="denken3-denryoku-3d.html#genshiryoku">1.3 原子力</a><a href="denken3-denryoku-3d.html#kaihei-hogo">2.6 変電所</a><a href="denken3-denryoku-3d.html#kakuu-souden">3.1 架空送電</a><a href="denken3-denryoku-3d.html#chichuu-souden">3.2 地中送電</a><a href="denken3-denryoku-3d.html#haiden">4.1 配電</a></nav>
   <div class="pseg"><span class="seg" id="segSys"><button data-v="all">すべて</button><button data-v="W"><span class="sym sW">W/S</span>水・蒸気</button><button data-v="G"><span class="sym sG">G</span>燃焼ガス</button><button data-v="A"><span class="sym sA">A</span>空気</button><button data-v="C"><span class="sym sC">C</span>冷却海水</button></span></div>
@@ -1345,12 +1349,22 @@ function placeLabels(){
   }
   /* 凡例どうしが重なったら、光っている凡例と手前の凡例を残し、奥の凡例を消す
      （「流れ」では外殻が半透明なので、ボイラの裏の取水口などの凡例まで重なって出ていた。監修者さん 2026-11-08「みにくい」） */
-  cand.sort((a, b) => (b.hot ? 1 : 0) - (a.hot ? 1 : 0) || a.d - b.d);
+  cand.sort((a, b) => (b.hot ? 1 : 0) - (a.hot ? 1 : 0) || (a.hot ? b.y - a.y : a.d - b.d));   // 光っている凡例は画面の下から順に置く（上へずらすとき、互いを飛び越えない）
   const placed = [];
   for (const l of cand){
     if (!l.bw){ l.el.style.display = ''; l.bw = l.el.offsetWidth; l.bh = l.el.offsetHeight; }   // 凡例の大きさは文字で決まるので、1回だけ測る
-    const r = { x0: l.x - l.bw/2 - 3, x1: l.x + l.bw/2 + 3, y0: l.y - 14 - l.bh - 3, y1: l.y + 3 };   // 凡例は点の 14px 上に、下辺の中央を合わせて出る
-    const hit = placed.some(q => r.x0 < q.x1 && q.x0 < r.x1 && r.y0 < q.y1 && q.y0 < r.y1);
+    const box = () => ({ x0: l.x - l.bw/2 - 3, x1: l.x + l.bw/2 + 3, y0: l.y - 14 - l.bh - 3, y1: l.y + 3 });   // 凡例は点の 14px 上に、下辺の中央を合わせて出る
+    let r = box(); const over = () => placed.find(q => r.x0 < q.x1 && q.x0 < r.x1 && r.y0 < q.y1 && q.y0 < r.y1);
+    let hit = over();
+    /* 光っている凡例は消さない。重なったら上へずらし、設備まで棒を伸ばす（高圧と中圧のタービンが重なって、中圧が読めなかった）。
+       下へはずらさない（棒が届かず、別の設備の名前に見える）。上に置き場が無ければ、重なったまま元の位置に出す */
+    let lift = 0;
+    if (hit && l.hot){ const y = l.y;
+      for (let i = 0; i < 5 && hit; i++){ l.y = hit.y0 - 4; r = box(); hit = over(); }
+      lift = y - l.y;
+      if (hit || r.y0 < hdrBottom || lift > 130){ l.y = y; r = box(); lift = 0; }
+    }
+    l.el.classList.toggle('up', lift > 0); l.el.style.setProperty('--stick', (14 + lift).toFixed(1)+'px');
     if (hit && !l.hot){ l.el.style.display = 'none'; continue; }
     placed.push(r);
     l.el.style.display = ''; l.el.style.left = l.x.toFixed(1)+'px'; l.el.style.top = l.y.toFixed(1)+'px';
@@ -1447,7 +1461,55 @@ function flyTo(objs){
   const bb = new THREE.Box3(); (Array.isArray(objs) ? objs : [objs]).forEach(o => o && bb.expandByObject(o));
   if (bb.isEmpty()) return;
   const c = bb.getCenter(V3()), r = bb.getSize(V3()).length();
-  homeView = null; cam.want = toFree({ target: c, dist: Math.max(60, r*1.6), theta: cam.theta, phi: Math.min(cam.phi, 1.2) }); invalidate();
+  /* 手前の物に隠れて凡例が出ない設備があれば、目線を少しずつ上げて、出る設備がいちばん多い高さを採る。
+     上げた分は覚えておき、次に寄るときは元の高さから始める（続けて寄るうちに真上からの眺めにならないように） */
+  const phi0 = Math.min(cam.lifted && (cam.want === cam.lifted.want || Math.abs(cam.phi - cam.lifted.want.phi) < .01) ? cam.lifted.from : cam.phi, 1.2);
+  let best = null;
+  for (const up of [0, .1, .2, .3, .4]){
+    const phi = phi0 - up; if (up && phi < .6) break;
+    const f = fitLabels(toFree({ target: c.clone(), dist: Math.max(60, r*1.6), theta: cam.theta, phi }), objs);
+    if (!best || f.hid < best.hid) best = f;
+    if (!best.hid) break;
+  }
+  cam.lifted = best.phi < phi0 ? { from: phi0, want: best } : null;
+  homeView = null; cam.want = best; invalidate();
+}
+/* 寄った設備とその凡例が、操作帯・パネルの裏に入らないように、足りない分だけ注視点をずらす。
+   凡例の並びが見える範囲より広いときは 1.7 倍、設備の本体が広いときは 1.3 倍まで離れる。両方は入らないときは凡例を優先し、残りの余地で設備を見せる */
+function fitLabels(v, objs){
+  const list = (Array.isArray(objs) ? objs : [objs]).filter(Boolean), ls = LABELS.filter(l => list.includes(l.obj) && (!l.boiler || l.boiler === state.boiler));
+  v.hid = 0; if (!ls.length) return v;
+  for (const l of ls) if (!l.bw){ l.el.style.display = ''; l.bw = l.el.offsetWidth; l.bh = l.el.offsetHeight; }
+  const pts = []; for (const l of ls){ const b = new THREE.Box3().setFromObject(l.obj); for (let i = 0; i < 8; i++) pts.push(V3(i&1 ? b.max.x : b.min.x, i&2 ? b.max.y : b.min.y, i&4 ? b.max.z : b.min.z)); }
+  const R = freeRect(), w = innerWidth, h = innerHeight, x0 = (R.left+1)/2*w, x1 = (R.right+1)/2*w, y0 = (1-R.top)/2*h, y1 = (1-R.bottom)/2*h;
+  const soft = !compactMq.matches ? 0 : ls.length > 1 ? 20 : 45;   // 狭い画面では、光っている凡例は操作帯のすぐ下まで自分で下がる（clearHeader）。その分は上へはみ出してよい。2つ以上のときは、下がった凡例どうしが重なるので少なめ
+  const base = v.dist, s = Math.sin(v.phi), right = V3(Math.cos(v.theta), 0, -Math.sin(v.theta));
+  v.target = v.target.clone();
+  /* 1方向のずらし量。a〜b は凡例、p〜q は設備と凡例を合わせた範囲、lo〜hi は見える範囲 */
+  const shift = (a, b, p, q, lo, hi, head) => {
+    if (b-a > hi-lo) return head ? lo-a : (lo+hi-a-b)/2;
+    const want = q-p > hi-lo ? (lo+hi-p-q)/2 : p < lo ? lo-p : q > hi ? hi-q : 0;
+    return Math.min(hi-b, Math.max(lo-a, want));
+  };
+  for (let i = 0; i < 8; i++){
+    camera.position.set(v.target.x + v.dist*s*Math.sin(v.theta), v.target.y + v.dist*Math.cos(v.phi), v.target.z + v.dist*s*Math.cos(v.theta)); camera.lookAt(v.target); camera.updateMatrixWorld();
+    const xy = p => { p = p.clone().project(camera); return [(p.x+1)/2*w, (1-p.y)/2*h]; };
+    let a = 1e9, b = -1e9, c = 1e9, d = -1e9;
+    for (const l of ls){ const [x, y] = xy(l.anchor); a = Math.min(a, x - l.bw/2 - 4); b = Math.max(b, x + l.bw/2 + 4); c = Math.min(c, y - 14 - l.bh - 4 + soft); d = Math.max(d, y + 4); }
+    let a2 = a, b2 = b, c2 = c, d2 = d;
+    for (const q of pts){ const [x, y] = xy(q); a2 = Math.min(a2, x); b2 = Math.max(b2, x); c2 = Math.min(c2, y); d2 = Math.max(d2, y); }
+    const over = Math.max((b-a)/(x1-x0), (d-c)/(y1-y0)), over2 = Math.max((b2-a2)/(x1-x0), (d2-c2)/(y1-y0));
+    const next = Math.max(v.dist, over > 1 ? Math.min(base*1.7, v.dist*over*1.03) : 0, over2 > 1 ? Math.min(base*1.3, v.dist*over2*1.03) : 0);
+    if (next > v.dist*1.005){ v.dist = next; continue; }
+    const dx = shift(a, b, a2, b2, x0, x1, false), dy = shift(c, d, c2, d2, y0, y1, true);
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) break;
+    const k = 2*v.dist*Math.tan(camera.fov*Math.PI/360)/h, up = V3().crossVectors(right, camera.getWorldDirection(V3()));
+    v.target.addScaledVector(right, -dx*k).addScaledVector(up, dy*k);
+  }
+  camera.position.set(v.target.x + v.dist*s*Math.sin(v.theta), v.target.y + v.dist*Math.cos(v.phi), v.target.z + v.dist*s*Math.cos(v.theta));
+  v.hid = ls.filter(l => hidden(l.anchor)).length;   // この視点で、手前の物に隠れる凡例の数
+  applyCam();   // 今の視点へ戻す（want へは少しずつ動く）
+  return v;
 }
 window.cam = cam; window.applyCam = applyCam;
 
@@ -1521,7 +1583,7 @@ const pbody = document.getElementById('pbody');
    建屋の中なら断面にして見せる（ChatGPT 段2監査 #6）。火炉も、外観では水冷壁と炎が見えないので断面にする */
 function inHall(k){ const o = OBJ_OF(k); if (!o) return false; const c = new THREE.Box3().setFromObject(o).getCenter(V3());
   return c.x > TX0 && c.x < TX1 && Math.abs(c.z - TZ) < TW/2 && c.y < TH; }
-function goPart(k, extra){ hot([k]); flyTo([OBJ_OF(k)]); setState(Object.assign({ sys: 'all', mode: (inHall(k) || k === 'furnace') ? 'cut' : 'outside', scene: k.startsWith('cc_') ? 'cc' : 'kiryoku' }, extra)); }   // コンバインドの設備なら、その場面に切り替える
+function goPart(k, extra){ hot([k]); setState(Object.assign({ sys: 'all', mode: (inHall(k) || k === 'furnace') ? 'cut' : 'outside', scene: k.startsWith('cc_') ? 'cc' : 'kiryoku' }, extra)); flyTo([OBJ_OF(k)]); }   // コンバインドの設備なら、その場面に切り替える
 function hot(keys){ const ks = keys.map(LK); for (const l of LABELS) l.hot = ks.includes(l.k); invalidate(); }
 function setState(set){
   if (!set) return;
@@ -1540,9 +1602,11 @@ function renderTour(){
     <p><span class="tag">操作</span>${mark(s.op)}</p><p><span class="tag">画面</span>${mark(s.see)}</p><p><span class="tag so">だから</span>${mark(s.so)}</p>
     ${s.q && s.q.length ? `<details class="qs"><summary>この流れを問う過去問（${s.q.length}）</summary><ul>${qList(s.q)}</ul></details>` : ''}
     <div class="nav"><button id="tPrev" ${i === 0 ? 'disabled' : ''}>← 前へ</button><button id="tNext" ${i === T.length-1 ? 'disabled' : ''}>次へ →</button></div></div>`;
-  document.getElementById('tPrev').onclick = () => { state.step = i-1; goStep(); toTop(pbody); };
-  document.getElementById('tNext').onclick = () => { state.step = i+1; goStep(); toTop(pbody); };
+  document.getElementById('tPrev').onclick = () => { state.step = i-1; goStep(); toTop(pbody); refocus('tPrev', 'tNext'); };
+  document.getElementById('tNext').onclick = () => { state.step = i+1; goStep(); toTop(pbody); refocus('tNext', 'tPrev'); };
 }
+/* 描き直しで消えたボタンのフォーカスを、同じ役目のボタンへ戻す（キーボードで続けて押せる）。端の歩では、もう一方のボタンへ */
+function refocus(...ids){ const b = ids.map(i => document.getElementById(i)).find(e => e && !e.disabled); if (b){ b.focus({ preventScroll: true }); if (!compactMq.matches) intoPanel(b); } }
 function goStep(){
   const T = STUDY.karyoku.tour; state.step = Math.max(0, Math.min(T.length-1, state.step|0));
   const s = T[state.step];
@@ -1609,7 +1673,7 @@ function renderPairs(){
       + p.rows.map(r => `<tr><th>${esc(r[0])}</th><td>${mark(r[1])}</td><td>${mark(r[2])}</td></tr>`).join('') + '</table>'
       + (p.q.length ? `<details class="qs"><summary>この違いを問う過去問</summary><ul>${qList(p.q)}</ul></details>` : '');
     /* 狭い画面では違いの説明が一覧の下に出て、押しても何も起きないように見えた。説明の先頭へ送る */
-    toTop(document.getElementById('pv'));
+    toTop(document.getElementById('pv')); if (!compactMq.matches) intoPanel('pv');
   });
 }
 /* ============================================================ 原理: T-s 線図と状態量（汽力発電所ラボと同じ IAPWS-IF97 の事前計算 D） */
@@ -2178,6 +2242,7 @@ function renderKeys(){
 function renderPanel(){
   if (state.tab !== 'cc' && state.scene === 'cc'){ setState({ scene: 'kiryoku' }); setView('all'); }   // コンバインドのタブを離れたら、汽力の場面に戻す
   document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === state.tab)));
+  if (compactMq.matches) orderPanel();
   showTab();
   if (state.tab === 'fig') renderFig(); else if (state.tab === 'tour') renderTour(); else if (state.tab === 'order') renderOrder(); else if (state.tab === 'ts') renderTs(); else if (state.tab === 'eff') renderEff(); else if (state.tab === 'prot') renderProt(); else if (state.tab === 'cc') renderCC(); else if (state.tab === 'keys') renderKeys(); else renderPairs();
 }
@@ -2191,14 +2256,17 @@ document.getElementById('tabs').addEventListener('keydown', e => {
 function orderPanel(){
   const P = document.getElementById('panel'), $ = id => document.getElementById(id);
   const units = P.querySelector('nav.units'), legend = P.querySelector('.legend'), sys = $('segSys').closest('.pseg'), boiler = $('segBoiler').closest('.pseg');
-  if (compactMq.matches) for (const el of [boiler, legend, units]) P.insertBefore(el, $('note'));
+  if (compactMq.matches){
+    for (const el of [boiler, legend, units]) P.insertBefore(el, $('note'));
+    if (state.tab === 'fig' || state.tab === 'ts') P.insertBefore(boiler, $('pbody'));   // 中身がボイラの形式で変わるタブでは、切り替えを本文のすぐ上に置く
+  }
   else { P.insertBefore(units, sys); P.insertBefore(legend, $('tabs')); P.insertBefore(boiler, $('tabs')); }
 }
 if (compactMq.matches) orderPanel();
 compactMq.addEventListener('change', orderPanel);
-/* 押した結果が見える所へ送る（狭い画面だけ）。toTop は要素をパネルの上端へ、intoPanel は見えていないときだけ最小限 */
+/* 押した結果が見える所へ送る。toTop は要素をパネルの上端へ（狭い画面だけ）、intoPanel は見えていないときだけ最小限（広い画面でも） */
 function toTop(el){ if (!compactMq.matches) return; const P = document.getElementById('panel'); P.scrollTop += el.getBoundingClientRect().top - P.getBoundingClientRect().top - 8; }
-function intoPanel(x){ const el = typeof x === 'string' ? document.getElementById(x) : x; if (el && compactMq.matches) el.scrollIntoView({ block: 'nearest' }); }
+function intoPanel(x){ const el = typeof x === 'string' ? document.getElementById(x) : x; if (el) el.scrollIntoView({ block: 'nearest' }); }
 /* 横向きはタブが1行で横に送られる。選んだタブが列の外に残らないよう、見える所まで送る（縦から横へ回したときも） */
 function showTab(){
   const t = document.getElementById('tabs'), b = t.querySelector('[aria-selected="true"]'); if (!b || t.scrollWidth <= t.clientWidth) return;
@@ -2212,6 +2280,7 @@ document.getElementById('pToggle').addEventListener('click', () => {
   document.getElementById('pToggle').textContent = p.classList.contains('min') ? '開く' : '畳む';
   setTimeout(() => { setView(state.view); }, 50);
 });
+document.getElementById('toLegend').addEventListener('click', () => toTop(document.querySelector('#panel .legend')));
 document.getElementById('flowPause').addEventListener('click', e => { flowsPaused = !flowsPaused; document.body.classList.toggle('paused', flowsPaused); e.target.textContent = flowsPaused ? '流れを動かす' : '流れを止める'; });
 
 /* ============================================================ 操作帯 */
