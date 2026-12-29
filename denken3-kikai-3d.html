@@ -513,10 +513,10 @@ const MACHINES = {
   'power-elec': {
     num:'2.2', title:'パワーエレクトロニクス', x:22,
     kicker:'変換器。スイッチの ON/OFF だけで電圧を作る',
-    lead:'盤の中に4枚の回路を置いた。降圧／昇圧チョッパ（直流→直流）、単相ブリッジインバータ（直流→交流）、三相ダイオード整流と単相半波整流（交流→直流）。橙の光点が電流の通り道で、いま導通している素子だけが明るくなる。',
+    lead:'盤の中に7種類の回路を置き、1つずつ切り替えて見る。降圧・昇圧・昇降圧チョッパ（直流→直流）、単相ブリッジインバータ（直流→交流）、三相・単相半波・単相全波の整流（交流→直流）。橙の光点が電流の通り道で、いま導通している素子だけが明るくなる。',
     parts:[
       ['#3572D6','スイッチ素子（IGBT）','ゲート信号で ON/OFF する自己消弧素子。導通すると明るくなる。ON 時間の割合が通流率 d'],
-      ['#7FB069','ダイオード','電流の向きが順方向のときだけ通す。制御端子は無い。スイッチが切れた瞬間の「帰り道」を作る（環流）'],
+      ['#7FB069','ダイオード','電流の向きが順方向のときだけ通す。制御端子は無い。スイッチが切れた瞬間の「帰り道」を作る（還流）'],
       ['#C07A3A','リアクトル L','電流を急に変えさせない。スイッチが切れても電流は流れ続けようとするので、その分をダイオードが受ける'],
       ['#E6D3A3','コンデンサ C','電圧を平滑にする。インバータでは直流側に、チョッパでは出力側に置く'],
       ['#6B7580','負荷（抵抗＋インダクタンス）','**誘導性負荷**では電流が電圧に遅れる。電圧が反転しても電流はしばらく同じ向きに流れ、その間はダイオードが導通する'],
@@ -524,8 +524,8 @@ const MACHINES = {
     ],
     sections:[
       ['devices','1. 主な半導体素子','IGBT とパワーMOSFET はどちらも電圧駆動。大容量・高耐圧は IGBT、高速スイッチングは MOSFET。ダイオードだけは制御端子を持たない'],
-      ['rectifier','2. 整流回路','三相ダイオードブリッジは常に2素子が導通し、出力は線間電圧の一番高いところをなぞる。平均は (3√2/π)·V線間 ≒ 1.35·V線間。単相半波は抵抗負荷で 0.45·V。誘導性負荷だけだと電流が π を越えて流れて負の電圧が出るので平均が下がり、環流ダイオードを入れると 0.45·V に戻る'],
-      ['chopper','3. チョッパ（DC-DC変換）','降圧は Vo = d·E、昇圧は Vo = E/(1−d)。ON の期間は電源から、OFF の期間はダイオードを通って負荷に電流が流れ続ける'],
+      ['rectifier','2. 整流回路','三相ダイオードブリッジは常に2素子が導通し、出力は線間電圧の一番高いところをなぞる。平均は (3√2/π)·V線間 ≒ 1.35·V線間。単相半波は抵抗負荷で 0.45·V。誘導性負荷だけだと電流が π を越えて流れて負の電圧が出るので平均が下がり、還流ダイオードを入れると 0.45·V に戻る'],
+      ['chopper','3. チョッパ（DC-DC変換）','降圧は Vo = d·E、昇圧は Vo = E/(1−d)。降圧の負荷の電流は、ON では電源から、OFF ではダイオードを通って流れ続ける。昇圧の負荷は、ON のあいだコンデンサから、OFF では電源とリアクトルから電流をもらう'],
       ['inverter','4. インバータと PWM','電圧はスイッチで即反転するが、誘導性負荷の電流は遅れて反転する。その間はダイオードが電流を電源へ戻す'],
       ['example','5. 例題','通流率・平均電圧・脈動の計算はWiki側で数値を追う'],
       ['quick-review','6. 1分復習（即答チェック）','3Dで経路を見たあとに回すと抜けが出る'],
@@ -993,10 +993,10 @@ const STUDY = {
     exam: [
       ['降圧チョッパ', 'Vo = d·E　d = Ton/(Ton+Toff)', '通流率＝ON 時間の割合。負荷電流の平均は Vo/R。**下の回路を「降圧チョッパ」にして通流率を動かす**'],
       ['昇圧チョッパ', 'Vo = E/(1−d)', 'ON でリアクトルにためて、OFF で電源電圧に上乗せして押し出す。d→1 で理想式は発散するが実機は損失で頭打ち'],
-      ['電流の経路', 'ON: 電源→S→L→負荷／OFF: L→負荷→D→L', '**変わるのは帰り道だけ**。リアクトルの電流は途切れない（環流）'],
+      ['降圧の電流の経路', 'ON: 電源→S→L→負荷／OFF: L→負荷→D→L', '**変わるのは帰り道だけ**。リアクトルの電流は途切れない（還流）。昇圧の OFF は 電源→L→D→負荷 で、電源を通る'],
       ['インバータの4モード', '電圧は即反転・電流は遅れて反転', '遅れの期間はダイオードが導通し電源へ電流を戻す。**抵抗負荷ではこの期間は無い**'],
       ['三相ダイオード整流', 'Ed = (3√2/π)·V線間 ≒ 1.35·V線間', '常に2素子導通・60°ごとに交代・6パルス。単相全波は ≒0.9·V、単相半波は ≒0.45·V（どの実効値に掛けるかまで一緒に覚える）'],
-      ['単相半波と環流ダイオード', 'Vd = (√2/π)·V ≒ 0.45·V（抵抗負荷・環流ダイオード付き）', '誘導性負荷だけだと電流が π を越えて流れ、その間の**負の電圧**が平均を下げる。環流ダイオードを入れると負の部分が消え、0.45·V に戻る。**下の回路を「単相半波整流」にして負荷を切り替える**'],
+      ['単相半波と還流ダイオード', 'Vd = (√2/π)·V ≒ 0.45·V（抵抗負荷・還流ダイオード付き）', '誘導性負荷だけだと電流が π を越えて流れ、その間の**負の電圧**が平均を下げる。還流ダイオードを入れると負の部分が消え、0.45·V に戻る。**下の回路を「単相半波整流」にして負荷を切り替える**'],
     ],
     predict: [
       { q:'E = 200 V の降圧チョッパを通流率 0.4 で運転した。出力電圧の平均値は？',
@@ -1004,7 +1004,7 @@ const STUDY = {
         why:'Vo = d·E = 0.4 × 200 = 80 V。ON の割合そのもの。同じ d で昇圧チョッパなら E/(1−d) = 333 V になる。3Dではスイッチが明るい時間が 4 割になっている。' },
       { q:'降圧チョッパでスイッチが OFF の期間、負荷電流はどこを通るか。',
         opts:['流れない','電源→スイッチ→負荷','リアクトル→負荷→ダイオード→リアクトル','電源→ダイオード→負荷'], ans:2, set:{peConv:'buck', peD:.5, peDev:'igbt'}, hi:'path',
-        why:'リアクトルが電流を維持しようとするので、行き先を失った電流はダイオードを通る小さな輪で流れ続ける（環流）。電源を通らないのがポイント。3Dでスイッチが暗い期間の光点を追うと、電源の前を通っていない。' },
+        why:'リアクトルが電流を維持しようとするので、行き先を失った電流はダイオードを通る小さな輪で流れ続ける（還流）。電源を通らないのがポイント。3Dでスイッチが暗い期間の光点を追うと、電源の前を通っていない。' },
       { q:'単相ブリッジインバータで誘導性負荷を駆動している。S1・S4 を切って S2・S3 にゲートを入れた直後、電流が流れる素子は？',
         opts:['S2・S3','D2・D3','D1・D4','S1・S4'], ans:1, set:{peConv:'inv', peLoad:'RL', peDev:'igbt'}, hi:'dev',
         why:'電流はまだ a→b の向きに流れ続けている。S2・S3 はゲートは入っているが電流の向きが逆なので通せず、並列のダイオード D2・D3 が導通して電源へ電流を戻す。抵抗負荷ならこの期間は無い。' },
@@ -1024,12 +1024,12 @@ const STUDY = {
       {t:'ON の期間：電源から負荷へ', sec:'chopper', focus:'スイッチ素子', set:{peConv:'buck', peD:.6, paused:false, peDev:'igbt'},
        op:'回路を「降圧チョッパ」にし、スイッチが明るくなっている期間を見る。',
        see:'光点が 電源→スイッチ→リアクトル→負荷→電源 と一周する。ダイオードは暗いまま。',
-       so:'ON のあいだ負荷側には E がかかり、リアクトルの電流は増えていく。',
+       so:'ON のあいだリアクトルの手前（ダイオードの両端）には E がかかる。負荷の電圧はならされた Vo なので、差の E−Vo がリアクトルにかかり、電流は増えていく。',
        q:['R4上/10','R5下/16a','R6下/16a']},
       {t:'OFF の期間：帰り道はダイオード', hi:['dev','path'], sec:'chopper', focus:'ダイオード', set:{peConv:'buck', peD:.6, paused:false, peDev:'igbt'},
        op:'スイッチが暗くなる期間を見る。速くて追えないときは「次の区間 ▶」で1区間ずつ止まる。ON で止まったら、もう1回押す。',
        see:'光点は電源を通らず、リアクトル→負荷→ダイオード→リアクトル の小さい輪を回る。',
-       so:'リアクトルが電流を止めさせないので、行き先を失った電流はダイオードを通って負荷に流れ続ける（環流）。変わるのは帰り道だけで、負荷の電流は途切れない。',
+       so:'リアクトルが電流を止めさせないので、行き先を失った電流はダイオードを通って負荷に流れ続ける（還流）。変わるのは帰り道だけで、負荷の電流は途切れない。',
        q:['R5下/16a','R6下/16a','H22/10']},
       {t:'通流率が出力電圧を決める', hi:['vo'], sec:'chopper', focus:'スイッチ素子', set:{peConv:'buck', peD:.3, peDev:'igbt'},
        op:'通流率 d を 0.3 まで下げる。',
@@ -1065,8 +1065,8 @@ const STUDY = {
        see:'θ が 180° を過ぎて電源電圧が負になっても、D はしばらく光ったまま。下の波形では出力に負の部分が現れ（網掛け）、電流は β で 0 になる。',
        so:'L は電流を急に変えさせないので、電流は π を越えて消弧角 β まで流れる。その間は負の電源電圧がそのまま出力に出るので、平均 Vd は 0.45·V より小さくなる。L が大きいほど β は 2π に近づく。問題によっては π を越えて流れる分の角を β とおき、導通を 0〜π+β と書く。そのときは Vd = (√2·V/2π)(1+cosβ) になる（ここの β とは π だけずれる）。',
        q:['R3/16a','R3/16b','H26/10']},
-      {t:'環流ダイオードで負の電圧を消す', sec:'rectifier', focus:'環流ダイオード DF', set:{peConv:'half', peHw:'FD', paused:false, peDev:'igbt'},
-       op:'負荷を「誘導性＋環流ダイオード」にする。',
+      {t:'還流ダイオードで負の電圧を消す', sec:'rectifier', focus:'還流ダイオード DF', set:{peConv:'half', peHw:'FD', paused:false, peDev:'igbt'},
+       op:'負荷を「誘導性＋還流ダイオード」にする。過去問の題にある「環流ダイオード」も同じもの。',
        see:'負荷と並列に DF が現れる。電源電圧が負になった瞬間に電流は D から DF へ移り、光点は電源を通らない小さな輪を回る。出力は 0 に留まり負にならない。',
        so:'負の部分が消えるので平均は抵抗負荷と同じ 0.45·V に戻る。電流は L のエネルギーで DF を回り続け、途切れにくく平滑になる。降圧チョッパの OFF 期間のダイオードと同じ役目。',
        q:['R6上/10']},
@@ -1083,7 +1083,7 @@ const STUDY = {
       {t:'昇降圧チョッパは極性が反転する', hi:['vo','path'], sec:'chopper', focus:'リアクトル L', set:{peConv:'bb', peD:.4, paused:false, peDev:'igbt'},
        op:'回路を「昇降圧チョッパ」にし、通流率を 0.4 → 0.6 と動かす。',
        see:'ON では電源→S→L で L にため、OFF では L が負荷へ吐き出す。負荷には下から上へ流れるので、出力の上側が負になる。|Vo| は d=0.4 で 0.67·E（降圧）、d=0.6 で 1.50·E（昇圧）。',
-       so:'L の電圧は ON 中 E、OFF 中 −Vo で、1周期の平均が 0 になる（E·d = |Vo|·(1−d)）から |Vo| = d·E/(1−d)。d < 0.5 で降圧、d > 0.5 で昇圧、出力の極性は入力と逆。',
+       so:'L の電圧（上端を＋とする）は ON 中 E、OFF 中 −|Vo| で、1周期の平均が 0 になる（E·d = |Vo|·(1−d)）から |Vo| = d·E/(1−d)。d < 0.5 で降圧、d > 0.5 で昇圧、出力の極性は入力と逆。',
        q:['R3/11']},
       {t:'単相全波：負の半周期も折り返して使う', sec:'rectifier', focus:'ダイオード', set:{peConv:'bridge', peBr:'R', paused:false, peDev:'di'},
        op:'回路を「単相全波整流」にし、負荷を 抵抗 → 誘導性（L 大）と切り替える。',
@@ -1093,10 +1093,10 @@ const STUDY = {
     ],
     check: [
       ['降圧チョッパの出力平均電圧は', 'd·E。d は ON 時間の割合（通流率）。昇圧なら E/(1−d)。'],
-      ['スイッチが OFF のとき電流はどこを通るか', 'ダイオード。リアクトルが電流を維持し、負荷→ダイオード→リアクトルの輪で流れ続ける（環流）。電源は通らない。'],
+      ['降圧チョッパのスイッチが OFF のとき電流はどこを通るか', 'ダイオード。リアクトルが電流を維持し、負荷→ダイオード→リアクトルの輪で流れ続ける（還流）。電源は通らない（昇圧の OFF は電源を通る）。'],
       ['インバータでダイオードが導通するのはいつか', '電圧が反転したのに電流の向きがまだ変わっていない期間。誘導性負荷で起きる。抵抗負荷では起きない。'],
       ['三相ダイオードブリッジで同時に導通する素子数と交代の周期', '2つ。60°ごとに片方が交代し、1周期で6回。出力は6パルス。'],
-      ['単相半波の誘導性負荷に環流ダイオードを入れると何が変わるか', '負の半周期に電流を DF が引き受けるので、出力に負の電圧が出なくなる。平均電圧は 0.45·V に戻り（入れる前は β までの負の部分で下がっていた）、電流は途切れにくくなる。'],
+      ['単相半波の誘導性負荷に還流ダイオードを入れると何が変わるか', '負の半周期に電流を DF が引き受けるので、出力に負の電圧が出なくなる。平均電圧は 0.45·V に戻り（入れる前は β までの負の部分で下がっていた）、電流は途切れにくくなる。'],
     ],
     cards: ['pepath','peavg'],
   },
@@ -1198,7 +1198,7 @@ const CARDS = {
   pz:   { t:'短絡試験から %Z へ、%Z から短絡電流へ', body:'pz' },
   eff:  { t:'効率の出し方（通常・全日・規約）と損失の分類', body:'eff' },
   conn3:{ t:'三相結線の組み合わせとスコット結線', body:'conn3', q:['H23/8','H29/7','R5上/8','H24/8','H27/7'] },
-  pepath:{ t:'なぜ OFF でも電流が流れるのか（環流）', body:'pepath' },
+  pepath:{ t:'なぜ OFF でも電流が流れるのか（還流）', body:'pepath' },
   peavg:{ t:'平均電圧のものさし（0.45／0.9／1.35）', body:'peavg' },
   dmpow:{ t:'効率を掛けるのか割るのか（所要動力の型）', body:'dmpow' },
   dmload:{ t:'負荷の3分類と、交点が安定かどうか', body:'dmload' },
@@ -1948,7 +1948,7 @@ function animSync(g, t, st, dt){
 }
 
 /* ---------- パワーエレクトロニクス ----------
-   盤の中に4枚の回路（降圧／昇圧チョッパ・単相ブリッジインバータ・三相ダイオード整流・単相半波整流）を置き、
+   盤の中に7枚の回路（降圧・昇圧・昇降圧チョッパ・単相ブリッジインバータ・三相ダイオード整流・単相半波整流・単相全波整流）を置き、
    1枚だけを表示する。電流は光点が経路をなぞる模式で、導通している素子だけを明るくする。
    周期は目で追える速さ（チョッパ 2 s・インバータ 6 s・整流 6 s・単相半波 6 s）にしてあり、実機の周波数ではない。
    ---------- */
@@ -1965,9 +1965,9 @@ const PE_MAT = {
 const PE_UP = new THREE.Vector3(0, 1, 0);
 const PE_PERIOD = {buck:2, boost:2, bb:2, inv:6, rect:6, half:6, bridge:6};
 /* 単相半波整流の模式。Vm = 1・R = 1 に正規化し、誘導性負荷は ωL/R = √3（負荷角 60°）の例。
-   消弧角 β と環流ダイオード付きの定常電流はここで1回だけ計算し、3D・読み値・波形の3つが同じ値を見る。
+   消弧角 β と還流ダイオード付きの定常電流はここで1回だけ計算し、3D・読み値・波形の3つが同じ値を見る。
    β は i(θ) = [sin(θ−φ) + sinφ·e^(−θ/tanφ)]/Z が 0 に戻る角（θ = 0 で電流 0 から始まる不連続モード）。
-   環流ダイオード付きは「正の半周期は電源、負の半周期は 0 V」を定常になるまで数値積分する */
+   還流ダイオード付きは「正の半周期は電源、負の半周期は 0 V」を定常になるまで数値積分する */
 const HW_K = Math.sqrt(3);
 const HW = (() => {
   const phi = Math.atan(HW_K), Z = Math.hypot(1, HW_K);
@@ -2018,17 +2018,21 @@ function buildPE(g){
     mesh(new THREE.BoxGeometry(.2,.05,.05), M.brass, b, x, y-.36, .2);                                                                    // −印
     b.userData.labels.push({obj:o, t:'直流電源 E（上が＋）', c:'#2B2B2B'}); return o; };
   const load = (b, x, y, horiz) => { const grp = new THREE.Group(); grp.position.set(x,y,0); b.add(grp);
-    mesh(new THREE.BoxGeometry(horiz? .7:.3, horiz? .3:.7, .3), PE_MAT.load, grp, horiz? -.3:0, horiz? 0:.3, 0);
-    for (let i=0;i<3;i++){ const t = mesh(new THREE.TorusGeometry(.12,.045,8,16), M.copper, grp, horiz? .3+i*.13:0, horiz? 0:-.3-i*.13, 0);
+    const res = mesh(new THREE.BoxGeometry(horiz? .7:.3, horiz? .3:.7, .3), PE_MAT.load, grp, horiz? -.3:0, horiz? 0:.3, 0);
+    const coil = new THREE.Group(); grp.add(coil);
+    /* 抵抗負荷のときはコイルを消し、抵抗を負荷の真ん中へ寄せる（コイルが残ると誘導性負荷に見える） */
+    b.userData.setR = onlyR => { coil.visible = !onlyR; if (horiz) res.position.x = onlyR ? 0 : -.3; else res.position.y = onlyR ? 0 : .3; };
+    for (let i=0;i<3;i++){ const t = mesh(new THREE.TorusGeometry(.12,.045,8,16), M.copper, coil, horiz? .3+i*.13:0, horiz? 0:-.3-i*.13, 0);
       if (horiz) t.rotation.y = Math.PI/2; else t.rotation.x = Math.PI/2; }
     b.userData.labels.push({obj:grp, t:'負荷（抵抗＋インダクタンス）', c:'#6B7580'}); return grp; };
   /* 電流の光点が走る閉路。pts の順が電流の向き。最後に先頭へ戻して閉じる */
-  const path = (b, name, pts, n=14, minV=.6) => { pts = pts.concat([pts[0]]); const cum=[0];
+  const path = (b, name, pts, n=14, minV=.6, onlyX) => { pts = pts.concat([pts[0]]); const cum=[0];
     for (let i=1;i<pts.length;i++) cum.push(cum[i-1] + pts[i].distanceTo(pts[i-1]));
     const dots = []; for (let i=0;i<n;i++){ const d = mesh(new THREE.SphereGeometry(.075,10,10), M.curr, b, 0,0,0); d.castShadow=false; d.visible=false; dots.push(d); }
     /* 止めているあいだだけ出す電流の向きの矢印。光点が止まると向きが読めなくなるので、線の区間ごとに1つ置く */
     const arrows = [];
     for (let i=1;i<pts.length;i++){ const dir = pts[i].clone().sub(pts[i-1]), len = dir.length(); if (len < (Math.abs(dir.y) > .99*len ? minV : .6)) continue;   // minV … 縦の短い線にも矢印を置くときの下限
+      if (onlyX !== undefined && !(pts[i].x === onlyX && pts[i-1].x === onlyX)) continue;             // onlyX … ほかの道と重なる線には矢印を置かず、この縦の線だけに置く
       const a = mesh(new THREE.ConeGeometry(.12,.3,12), PE_MAT.arrow, b, 0,0,0); a.castShadow=false; a.visible=false;
       
       const back = pts[i-1].z < -.2 && pts[i].z < -.2;       // 盤の奥を通る線は、手前の素子の柱に隠れない所（左端から 3/4）へ置く
@@ -2052,6 +2056,7 @@ function buildPE(g){
     path(b, 'on',    [V(xE,.5), V(xE,yT), V(xA,yT), V(xA,yB), V(xE,yB), V(xE,-.5)], 14);
     path(b, 'cload', [V(xB,yT), V(xR,yT), V(xR,yB), V(xB,yB)], 8);
     path(b, 'off',   [V(xE,.5), V(xE,yT), V(xR,yT), V(xR,yB), V(xE,yB), V(xE,-.5)], 18);
+    path(b, 'cchg',  [V(xE,.5), V(xE,yT), V(xB,yT), V(xB,yB), V(xE,yB), V(xE,-.5)], 14, .6, xB);   // OFF のあいだに C を充電する分（iC = iL − io > 0。リプルが小さい場合）
   }
   /* --- 昇降圧チョッパ（反転形）。S が直列、L が並列、D は出力側から X 点へ向けて入る。
      ON: 電源→S→X→L→電源（L にためる）。OFF: L→下の線→負荷（下から上へ）→D→X→L。
@@ -2063,7 +2068,8 @@ function buildPE(g){
     path(b, 'on',    [V(xE,.5), V(xE,yT), V(xA,yT), V(xA,yB), V(xE,yB), V(xE,-.5)], 14);
     path(b, 'cload', [V(xR,yB), V(xR,yT), V(xB,yT), V(xB,yB)], 8);
     path(b, 'off',   [V(xA,yT), V(xA,yB), V(xR,yB), V(xR,yT), V(xA,yT)], 14);
-    b.userData.labels.push({obj:b.userData.devs.D.o, t:'出力の上側（右上の線）は共通線より低い＝負', c:'#D24A43'});
+    path(b, 'cchg',  [V(xA,yT), V(xA,yB), V(xB,yB), V(xB,yT), V(xA,yT)], 12, .6, xB);   // C も負荷と同じく下から上へ充電される
+    b.userData.labels.push({obj:b.userData.devs.D.o, t:'出力の上側は負（極性反転）', c:'#D24A43'});
   }
   /* --- 単相全波ダイオードブリッジ。左脚 D1（上）・D2（下）、右脚 D3（上）・D4（下）。
      正の半周期は D1→負荷→D4、負の半周期は D3→負荷→D2。負荷にはいつも上から下へ流れる --- */
@@ -2086,19 +2092,22 @@ function buildPE(g){
     path(b, 'neg', [...botR, V(x2,yT), V(xR,yT), V(xR,yB), V(x1,yB), ...topR.slice().reverse()], 22);
   }
   /* --- 単相ブリッジ電圧形インバータ。a＝左脚の中点、b＝右脚の中点。負荷電流の正は a→b --- */
-  { const b = makeBoard('inv'); const xE=-2.6, xC=-1.9, x1=-.5, x2=.9, d=.35;
+  { const b = makeBoard('inv'); const xE=-2.6, xC=-1.9, x1=-.5, x2=.9, d=.35, xa=x1-.45;   // xa … D1・D2 の線。負荷と反対の外側に置く（内側だと負荷の途中につながって見える）
     src(b, xE, 0); cap(b, xC, 0);
     sw(b,'S1', x1, .55); sw(b,'S2', x1, -.55); sw(b,'S3', x2, .55); sw(b,'S4', x2, -.55);
-    di(b,'D1', x1+d, .55, 'up'); di(b,'D2', x1+d, -.55, 'up'); di(b,'D3', x2+d, .55, 'up'); di(b,'D4', x2+d, -.55, 'up');
-    load(b, .2, 0, true);
+    di(b,'D1', xa, .55, 'up'); di(b,'D2', xa, -.55, 'up'); di(b,'D3', x2+d, .55, 'up'); di(b,'D4', x2+d, -.55, 'up');
+    const ld = load(b, .2, 0, true);
+    b.userData.labels.pop();
+    b.userData.labels.push({obj:ld, t:'負荷（抵抗）', c:'#6B7580', when: st => st.peLoad==='R'},
+                           {obj:ld, t:'負荷（抵抗＋インダクタンス）', c:'#6B7580', when: st => st.peLoad!=='R'});
     wire(b, [V(xE,.5), V(xE,yT), V(x2+d,yT)]); wire(b, [V(xE,-.5), V(xE,yB), V(x2+d,yB)]);
     wire(b, [V(xC,yT), V(xC,yB)]); wire(b, [V(x1,yT), V(x1,yB)]); wire(b, [V(x2,yT), V(x2,yB)]);
-    wire(b, [V(x1+d,yT), V(x1+d,yB)]); wire(b, [V(x2+d,yT), V(x2+d,yB)]);
-    wire(b, [V(x1,0), V(x2,0)]); wire(b, [V(x1,0), V(x1+d,0)]); wire(b, [V(x2,0), V(x2+d,0)]);
+    wire(b, [V(xa,yT), V(xa,yB)]); wire(b, [V(x2+d,yT), V(x2+d,yB)]);
+    wire(b, [V(x1,0), V(x2,0)]); wire(b, [V(x1,0), V(xa,0)]); wire(b, [V(x2,0), V(x2+d,0)]);
     path(b, 'm1', [V(xE,.5), V(xE,yT), V(x1,yT), V(x1,0), V(x2,0), V(x2,yB), V(xE,yB), V(xE,-.5)], 18);
-    path(b, 'm2', [V(x1,0), V(x2,0), V(x2+d,0), V(x2+d,yT), V(xE,yT), V(xE,.5), V(xE,-.5), V(xE,yB), V(x1+d,yB), V(x1+d,0)], 18);
+    path(b, 'm2', [V(x1,0), V(x2,0), V(x2+d,0), V(x2+d,yT), V(xE,yT), V(xE,.5), V(xE,-.5), V(xE,yB), V(xa,yB), V(xa,0)], 18);
     path(b, 'm3', [V(xE,.5), V(xE,yT), V(x2,yT), V(x2,0), V(x1,0), V(x1,yB), V(xE,yB), V(xE,-.5)], 18);
-    path(b, 'm4', [V(x2,0), V(x1,0), V(x1+d,0), V(x1+d,yT), V(xE,yT), V(xE,.5), V(xE,-.5), V(xE,yB), V(x2+d,yB), V(x2+d,0)], 18);
+    path(b, 'm4', [V(x2,0), V(x1,0), V(xa,0), V(xa,yT), V(xE,yT), V(xE,.5), V(xE,-.5), V(xE,yB), V(x2+d,yB), V(x2+d,0)], 18);
   }
   /* --- 三相ダイオードブリッジ整流。上側 D1(u)・D3(v)・D5(w)、下側 D4(u)・D6(v)・D2(w) --- */
   { const b = makeBoard('rect'); const xN=-3.0, xS=-2.2, legs=[-1.1,-.3,.5], ys=[.6,0,-.6], xR=1.9, zb=-.3;
@@ -2111,15 +2120,15 @@ function buildPE(g){
       di(b, up[i], legs[i], (yT+ys[i])/2, 'up'); di(b, dn[i], legs[i], (yB+ys[i])/2, 'up'); }
     wire(b, [V(xN,ys[0]), V(xN,ys[2])]);
     wire(b, [V(legs[0],yT), V(xR,yT), V(xR,yB), V(legs[0],yB)]);
-    cap(b, 1.2, 0); wire(b, [V(1.2,yT), V(1.2,yB)]); load(b, xR, 0, false);
+    load(b, xR, 0, false);                      // 平滑コンデンサは置かない（置くと 120° 導通でなくなり、下の導通と合わない）
     b.userData.labels.push({obj:srcs[0], t:'三相交流電源 u・v・w', c:'#D24A43'}, {obj:srcs[1], t:'三相交流電源 u・v・w', c:'#D24A43'}, {obj:srcs[2], t:'三相交流電源 u・v・w', c:'#D24A43'});
     for (let hi=0;hi<3;hi++) for (let lo=0;lo<3;lo++){ if (hi===lo) continue;
       path(b, ph[hi]+ph[lo], [V(xN,ys[hi]), V(xS-.22,ys[hi]), V(xS+.22,ys[hi]), V(xS+.5,ys[hi],zb), V(legs[hi],ys[hi],zb), V(legs[hi],ys[hi]), V(legs[hi],yT),
         V(xR,yT), V(xR,yB), V(legs[lo],yB), V(legs[lo],ys[lo]), V(legs[lo],ys[lo],zb), V(xS+.5,ys[lo],zb), V(xS+.22,ys[lo]), V(xS-.22,ys[lo]), V(xN,ys[lo])], 22, .35); }   // D1・D2 を通る縦の線は長さ .4
     b.userData.ph = ph; b.userData.up = up; b.userData.dn = dn;
   }
-  /* --- 単相半波ダイオード整流。D は電源と負荷の間に直列、環流ダイオード DF は負荷と並列（下→上に通す）。
-     DF とその配線は fdG にまとめ、「誘導性＋環流ダイオード」のときだけ見せる --- */
+  /* --- 単相半波ダイオード整流。D は電源と負荷の間に直列、還流ダイオード DF は負荷と並列（下→上に通す）。
+     DF とその配線は fdG にまとめ、「誘導性＋還流ダイオード」のときだけ見せる --- */
   { const b = makeBoard('half'); const xE=-2.5, xD=-1.2, xF=.6, xR=1.9;
     const o = mesh(new THREE.CylinderGeometry(.34,.34,.3,24), M.u, b, xE, 0, 0); o.rotation.x = Math.PI/2;
     const wave = []; for (let i=0;i<=16;i++){ const f=i/16; wave.push(V(xE-.22+f*.44, Math.sin(f*Math.PI*2)*.12, .17)); }
@@ -2135,7 +2144,7 @@ function buildPE(g){
     wire(b, [V(xE,.34), V(xE,yT), V(xR,yT), V(xR,yB), V(xE,yB), V(xE,-.34)]);
     const fdG = new THREE.Group(); b.add(fdG); fdG.userData = b.userData;              // devs・labels は盤と共有
     di(fdG, 'DF', xF, 0, 'up'); wire(fdG, [V(xF,yT), V(xF,yB)]);
-    b.userData.labels.pop(); b.userData.labels.push({obj:fdG, t:'環流ダイオード DF', c:'#7FB069', when: st => st.peHw==='FD'});
+    b.userData.labels.pop(); b.userData.labels.push({obj:fdG, t:'還流ダイオード DF', c:'#7FB069', when: st => st.peHw==='FD'});
     b.userData.fdG = fdG;
     path(b, 'pos', [V(xE,.34), V(xE,yT), V(xR,yT), V(xR,yB), V(xE,yB), V(xE,-.34)], 18);
     path(b, 'fw',  [V(xF,yT), V(xR,yT), V(xR,yB), V(xF,yB)], 10);
@@ -2169,12 +2178,12 @@ function peState(st, T){
   if (conv==='buck' || conv==='boost' || conv==='bb'){
     const on = u < st.peD;
     return {u, on, lit: on ? ['S'] : ['D'],
-      paths: on ? (conv==='buck' ? ['on'] : ['on','cload']) : ['off'],
+      paths: on ? (conv==='buck' ? ['on'] : ['on','cload']) : (conv==='buck' ? ['off'] : ['off','cchg']),
       mode: on ? 'ON（スイッチ導通）' : 'OFF（ダイオード導通）',
       dev: on ? 'S' : 'D',
       path: conv==='buck' ? (on ? '電源→S→L→負荷→電源' : 'L→負荷→D→L（電源を通らない）')
-          : conv==='bb' ? (on ? '電源→S→L→電源（L にためる。負荷はCから）' : 'L→負荷（下から上へ）→D→L（電源を通らない）')
-                        : (on ? '電源→L→S→電源（負荷はCから）' : '電源→L→D→負荷→電源')};
+          : conv==='bb' ? (on ? '電源→S→L→電源（L にためる。負荷はCから）' : 'L→負荷（下から上へ）→D→L（電源を通らない。Cも充電）')
+                        : (on ? '電源→L→S→電源（負荷はCから）' : '電源→L→D→負荷→電源（Cも充電）')};
   }
   if (conv==='bridge'){
     const th = u*Math.PI*2, pos = th < Math.PI;
@@ -2200,7 +2209,7 @@ function peState(st, T){
     const dOn = scr ? (th >= hwA() && th < Math.PI) : th < (m==='RL' ? HW.beta : Math.PI), fOn = m==='FD' && !dOn;
     return {u, th, lit: dOn ? ['D'] : fOn ? ['DF'] : [], paths: dOn ? ['pos'] : fOn ? ['fw'] : [],
       mode: 'θ = '+Math.round(th*180/Math.PI)+'°　' + (dOn ? (scr ? 'Th 導通（α で点弧してから π まで）' : neg ? 'D 導通（電源電圧は負。L が電流を押し続ける）' : 'D 導通（正の半周期）')
-                                  : fOn ? 'DF 導通（環流）' : scr && th < hwA() ? '電流 0（順電圧だがゲート前で阻止）' : '電流 0（どの素子も導通しない）'),
+                                  : fOn ? 'DF 導通（還流）' : scr && th < hwA() ? '電流 0（順電圧だがゲート前で阻止）' : '電流 0（どの素子も導通しない）'),
       dev: dOn ? nm : fOn ? 'DF' : 'なし',
       path: dOn ? '電源→'+nm+'→負荷→電源' : fOn ? '負荷→DF→負荷（電源を通らない）' : '—',
       vo: 'vd = '+hwV(m, th).toFixed(2)+'·Vm' + (dOn && neg ? '（負）' : '')};
@@ -2228,6 +2237,7 @@ function animPE(g, t, st, dt){
   if (conv==='half') u.boards.half.userData.fdG.visible = st.peHw==='FD';
   if (u.shown !== conv){ for (const k in u.boards){ u.boards[k].visible = (k===conv); for (const p of Object.values(u.boards[k].userData.paths)) [...p.dots, ...p.arrows].forEach(d=>d.visible=false); } u.shown = conv; }
   const s = peNow(st, u.T); u.info = s;
+  if (b.userData.setR) b.userData.setR(conv==='inv' ? st.peLoad==='R' : conv==='half' ? st.peHw==='R' || st.peHw==='SCR' : conv==='bridge' && st.peBr==='R');
   for (const [name, d] of Object.entries(b.userData.devs)) d.o.material = s.lit.includes(name) ? (d.kind==='sw' ? PE_MAT.swOn : PE_MAT.diOn) : (d.kind==='sw' ? PE_MAT.sw : PE_MAT.di);
   const speed = 2.2;                       // 止めているあいだは u.T が進まないので、光点もその場で止まる
   for (const [name, p] of Object.entries(b.userData.paths)){
@@ -2514,6 +2524,16 @@ const isNarrow = () => window.matchMedia('(max-width:900px)').matches;
 
 lgshow.onclick = ()=>{ legendEl.classList.remove('hidden'); lgshow.classList.add('hidden'); };
 
+/* 負荷を替えて凡例の中身だけが変わるときに使う。指している行と、スマホで開いた凡例を保つ（名前が変わる負荷の行は「負荷」で引き継ぐ） */
+function rebuildLabelsKeep(){
+  const key = n => n.startsWith('負荷（') ? '負荷' : n;
+  const was = pinIdx != null && legendRows[pinIdx] ? key(legendRows[pinIdx].name) : null, open = !legendEl.classList.contains('hidden');
+  rebuildLabels();
+  const k = was ? legendRows.findIndex(row => key(row.name) === was) : -1;
+  if (k >= 0) pinIdx = k;
+  legendEl.classList.toggle('hidden', !open); lgshow.classList.toggle('hidden', open);
+  paintLegend();
+}
 function rebuildLabels(){
   for (const n of labelNodes) if (n.el) n.el.remove();
   labelNodes.length = 0; legendRows = []; hoverIdx = pinIdx = null;
@@ -2610,13 +2630,13 @@ function setHighlight(obj){
       if (!e){ e = new THREE.EdgesGeometry(obj.geometry, 24); _edgeCache.set(obj.geometry.uuid, e); }
       hl.geometry = e;
     } else {
-      hl.geometry = hlOwn = cornerGeo(_box.setFromObject(obj));
+      hl.geometry = hlOwn = cornerGeo(_box.copy(visibleBox([{obj}])));
     }
     hl.computeLineDistances();
   } else if (!single){
     /* まとまりは中身が動くので、箱だけ毎フレーム取り直す */
     if (hlOwn) hlOwn.dispose();
-    hl.geometry = hlOwn = cornerGeo(_box.setFromObject(obj));
+    hl.geometry = hlOwn = cornerGeo(_box.copy(visibleBox([{obj}])));
     hl.computeLineDistances();
   }
   if (single) hl.matrix.copy(obj.matrixWorld); else hl.matrix.identity();
@@ -2897,7 +2917,7 @@ function buildCtrl(){
     adv.appendChild(group('素子を比べる（読み値）', seg([['igbt','IGBT'],['mos','MOSFET'],['gto','GTO'],['thy','サイリスタ'],['di','ダイオード']], 'peDev')));
     if (state.peConv==='inv') ctrlbar.appendChild(group('負荷', seg([['R','抵抗負荷'],['RL','誘導性負荷']], 'peLoad')));
     if (state.peConv==='half'){
-      ctrlbar.appendChild(group('負荷', seg([['R','抵抗負荷'],['RL','誘導性負荷'],['FD','誘導性＋環流ダイオード'],['SCR','抵抗＋サイリスタ']], 'peHw')));
+      ctrlbar.appendChild(group('負荷', seg([['R','抵抗負荷'],['RL','誘導性負荷'],['FD','誘導性＋還流ダイオード'],['SCR','抵抗＋サイリスタ']], 'peHw')));
       if (state.peHw==='SCR') ctrlbar.appendChild(range('制御角 α', 0, 150, 5, 'peAlpha', v=>v+'°'));
     }
   } else if (id==='drive-mech'){
@@ -2966,14 +2986,14 @@ function syncCtrl(){
   ctrlbar.querySelectorAll('.cg[data-key]').forEach(g=>{ if(g._input){ g._input.value = state[g.dataset.key]; g.querySelector('.val').textContent = g._fmt(state[g.dataset.key]); } });
   ctrlbar.querySelectorAll('.seg[data-key]').forEach(d=>{ [...d.children].forEach(b=>b.setAttribute('aria-pressed', String(b.dataset.v===String(state[d.dataset.key])))); });
 }
-let _lastTfSig = null, _lastPeConv = null, _lastDmView = null, _lastPeHw = null, _lastDcSig = null, _lastImWound = null, _lastSyncPar = null, _lastSyncSig = null;
+let _lastTfSig = null, _lastPeConv = null, _lastDmView = null, _lastPeHw = null, _lastPeLd = null, _lastDcSig = null, _lastImWound = null, _lastSyncPar = null, _lastSyncSig = null;
 const tfSig = () => state.tfView + '/' + state.bankV + '/' + (state.tfView==='core' && state.tfTest==='sc');
 function refreshCtrl(){
   /* 回路を切り替えると操作帯の中身（通流率／負荷）と凡例が変わる */
   if (state.current==='power-elec' && state.peConv !== _lastPeConv){
     _lastPeConv = state.peConv; buildCtrl(); rebuildLabels(); return;   // buildCtrl から refreshCtrl が呼び直される
   }
-  /* 単相半波で環流ダイオードを出し入れしたら、凡例の DF 行も出し入れする */
+  /* 単相半波で還流ダイオードを出し入れしたら、凡例の DF 行も出し入れする */
   /* 直流機は運転（電動機／発電機）と励磁方式で操作帯の中身（負荷の名前・界磁抵抗）が変わる */
   if (state.current==='synchronous' && state.syncPar !== _lastSyncPar){
     const had = _lastSyncPar !== null; _lastSyncPar = state.syncPar; if (had){ buildCtrl(); return; }
@@ -2989,9 +3009,14 @@ function refreshCtrl(){
   if (state.current==='dc-machine' && state.dcMode+'/'+state.dcExc !== _lastDcSig){
     _lastDcSig = state.dcMode+'/'+state.dcExc; buildCtrl(); return;
   }
+  /* インバータ・単相全波は、負荷を替えたら凡例の負荷の名前（抵抗／誘導性）だけを替える */
+  if (state.current==='power-elec' && (state.peConv==='inv' || state.peConv==='bridge')){
+    const k = state.peConv + '/' + (state.peConv==='inv' ? state.peLoad : state.peBr);
+    if (k !== _lastPeLd){ _lastPeLd = k; rebuildLabelsKeep(); }
+  }
   if (state.current==='power-elec' && state.peConv==='half' && state.peHw !== _lastPeHw){  // DF の行・負荷の名前・α のスライダー
     const rb = (state.peHw==='SCR') !== !!ctrlbar.querySelector('.cg[data-key="peAlpha"]');
-    _lastPeHw = state.peHw; rebuildLabels();
+    _lastPeHw = state.peHw; rebuildLabelsKeep();
     if (rb){ buildCtrl(); return; }
   }
   if (state.current==='drive-mech' && state.dmView+'/'+state.dmCw !== _lastDmView){   // おもりの有無でも m_c のつまみが出入りする
@@ -3133,7 +3158,7 @@ function refreshCtrl(){
       mos:['パワー MOSFET','ゲート電圧でオン・オフ（自己消弧形・電圧駆動）','高速スイッチング。多数キャリア素子で、オン状態は抵抗として振る舞う。小〜中容量'],
       gto:['GTO','正のゲート電流でオン、負のゲート電流でオフ（自己消弧形・電流駆動）','大容量。オフにも大きなゲート電流が要る'],
       thy:['サイリスタ','ゲート電流でオン。自分ではオフできない（電流が保持電流より下がると消弧）','大容量・低速。位相制御の整流・交流電力調整に使う'],
-      di:['ダイオード','制御端子なし。順電圧で導通、逆電圧で阻止','整流・環流用。オン・オフを外から決められない'],
+      di:['ダイオード','制御端子なし。順電圧で導通、逆電圧で阻止','整流・還流用。オン・オフを外から決められない'],
     }[state.peDev];
     rows.push(['devn','比べている素子', DEV[0]], ['devc','オン・オフの制御', DEV[1]], ['devu','特徴', DEV[2]]);
     if (c==='half'){
@@ -3146,11 +3171,11 @@ function refreshCtrl(){
       if (state.peHw==='RL') rows.push(['beta','消弧角 β', Math.round(b)+'°（180° を超えて流れる）']);
     }
     note = c==='bridge' ? '※ V は交流電圧の実効値（Vm = √2·V）。ダイオードの順電圧降下は無視'
-         : c==='bb' ? '※ 連続導通・損失無視の理想式。d < 0.5 で降圧、d > 0.5 で昇圧、出力の極性は入力と逆'
+         : c==='bb' ? '※ 連続導通・損失無視の理想式。C の充電は、リプルが小さく iL が負荷電流より大きい場合の図。d < 0.5 で降圧、d > 0.5 で昇圧、出力の極性は入力と逆'
          : c==='half' ? '※ V は交流電圧の実効値（Vm = √2·V）。誘導性負荷は ωL/R = √3（負荷角 60°）の例で、β と電流の形はこの R と L で決まる模式の値'
          : c==='inv' ? '※ 電流の遅れは模式（誘導性で半周期の 3 割）。実際の遅れは負荷の R と L で決まる'
          : c==='rect' ? '※ Em は相電圧の最大値。導通は 60°ごとに交代し、1周期で6回'
-         : '※ 周期は目で追える速さにしてある。連続導通（電流が途切れない）を前提にした表示';
+         : '※ 周期は目で追える速さにしてある。連続導通（電流が途切れない）を前提にした表示' + (c==='boost' ? '。C の充電は、リプルが小さく iL が負荷電流より大きい場合の図' : '');
   }
   if (id==='drive-mech'){
     const G = 9.8;
@@ -3716,8 +3741,9 @@ function cardBody(k){
   if (k==='pepath') return `
     <p><b>リアクトルは電流を急に変えさせない。</b>v = L·di/dt なので、スイッチが切れて電流を止めようとすると、
     リアクトルは電流を続ける向きに大きな電圧を出す。行き先が無いとその電圧はスイッチを壊す。
-    そこでダイオードを1本置いて「帰り道」を作る。これが環流（フリーホイール）で、
-    <b>変わるのは帰り道だけ、負荷の電流は途切れない</b>。</p>
+    そこでダイオードを1本置いて「帰り道」を作る。これが還流（フリーホイール）で、
+    降圧チョッパでは<b>変わるのは帰り道だけ、負荷の電流は途切れない</b>。
+    昇圧チョッパの OFF は、電源とリアクトルが直列になって負荷へ送るので、電流は電源も通る。</p>
     <p>降圧チョッパでは ON の期間に電流が増え（di/dt = (E−Vo)/L）、OFF の期間に減る（di/dt = −Vo/L）。
     1周期で増えた分と減った分が釣り合う条件から Vo = d·E が出る。増減の幅（リプル）は L が大きいほど、
     スイッチング周波数が高いほど小さい。数値の追い方はWikiの節3。</p>`;
@@ -4466,24 +4492,25 @@ function drawMini(){
         + (LL ? 'L が大きく直流側の電流が一定なので、入力電流は半周期ごとに向きが変わる方形波になる。' : '抵抗負荷なので、入力電流は電源電圧と同じ形の正弦波。');
     } else if (c==='buck' || c==='boost' || c==='bb'){
       /* 上段: スイッチの ON/OFF（2周期）。下段: リアクトル電流の増減。平均線は Vo */
-      const d = state.peD, yHi = T+16, yLo = T+70, yAvg = c==='buck' ? yLo-(yLo-yHi)*d : yHi;
+      /* 降圧は L の手前＝ダイオード両端の電圧（ON で E）、昇圧・昇降圧はスイッチ両端の電圧（ON で 0）。だから ON の段の高さが逆になる */
+      const d = state.peD, yHi = T+16, yLo = T+70, bk = c==='buck', yOn = bk ? yHi : yLo, yOff = bk ? yLo : yHi, yAvg = yLo-(yLo-yHi)*d;
       ctx.strokeStyle=steel; ctx.beginPath();
-      for (let k=0;k<2;k++){ const x0=xOf(k/2), x1=xOf((k+d)/2), x2=xOf((k+1)/2); ctx.moveTo(x0,yLo); ctx.lineTo(x0,yHi); ctx.lineTo(x1,yHi); ctx.lineTo(x1,yLo); ctx.lineTo(x2,yLo); }
+      for (let k=0;k<2;k++){ const x0=xOf(k/2), x1=xOf((k+d)/2), x2=xOf((k+1)/2); ctx.moveTo(x0,yOff); ctx.lineTo(x0,yOn); ctx.lineTo(x1,yOn); ctx.lineTo(x1,yOff); ctx.lineTo(x2,yOff); }
       ctx.stroke();
-      ctx.strokeStyle=acc; ctx.setLineDash([6,6]); ctx.beginPath(); ctx.moveTo(L,yAvg); ctx.lineTo(R,yAvg); ctx.stroke(); ctx.setLineDash([]);
+      if (bk){ ctx.strokeStyle=acc; ctx.setLineDash([6,6]); ctx.beginPath(); ctx.moveTo(L,yAvg); ctx.lineTo(R,yAvg); ctx.stroke(); ctx.setLineDash([]); }
       const iT = B-60, iA = 34; ctx.strokeStyle=acc; ctx.beginPath();
       for (let k=0;k<2;k++){ const x0=xOf(k/2), x1=xOf((k+d)/2), x2=xOf((k+1)/2); if(k===0) ctx.moveTo(x0, iT+iA/2); ctx.lineTo(x1, iT-iA/2); ctx.lineTo(x2, iT+iA/2); }
       ctx.stroke();
       const xm = xOf(u/2); ctx.strokeStyle=ink3; ctx.setLineDash([2,4]); ctx.beginPath(); ctx.moveTo(xm,T); ctx.lineTo(xm,B); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle=ink3; ctx.fillText('ON', xOf(d/4)-12, yHi-4); ctx.fillText('OFF', xOf((1+d)/4)-18, yLo+22);
-      ctx.fillStyle=ink; ctx.fillText(c==='buck' ? '出力の平均 Vo = d·E' : 'スイッチの電圧（ON=0）', xOf(.52), yHi-4);
+      ctx.fillStyle=ink3; ctx.fillText('ON', xOf(d/4)-12, bk ? yHi-4 : yLo+22); ctx.fillText('OFF', xOf((1+d)/4)-18, yLo+22);
+      ctx.fillStyle=ink; ctx.fillText(bk ? 'Lの手前の電圧（平均=Vo）' : 'スイッチの電圧（ON=0・OFF='+(c==='bb' ? 'E+|Vo|' : 'Vo')+'）', xOf(bk ? .4 : .02), yHi-4);
       ctx.fillText('リアクトル電流 iL', xOf(.02), iT-iA/2-8);
       ctx.fillStyle=ink3; ctx.fillText('t →', R-40, B+30);
       cap.textContent = c==='bb'
-        ? '上: スイッチ両端の電圧（ON で 0）。下: リアクトル電流は ON（電源から）でため込み、OFF で負荷側へ吐き出す。ON 中の L の電圧 E×d と OFF 中の電圧 Vo×(1−d) が釣り合うので |Vo| = d·E/(1−d)。出力の極性は入力と逆。'
+        ? '上: スイッチ両端の電圧（ON で 0、OFF で E+|Vo|）。下: リアクトル電流は ON（電源から）でため込み、OFF で負荷側へ吐き出す。L の電圧×時間は、ON 中の E·d と OFF 中の |Vo|·(1−d) が釣り合うので |Vo| = d·E/(1−d)。出力の極性は入力と逆。'
         : c==='buck'
-        ? '上: スイッチが ON のあいだ負荷側の電圧は E、OFF で 0。破線が平均 Vo = d·E。下: リアクトル電流は ON で増え OFF で減り、1周期で釣り合う。縦の点線がいまの位置。'
-        : '上: スイッチ両端の電圧（ON で 0）。下: リアクトル電流は ON でため込み OFF で押し出す。出力は E/(1−d) で電源より高い。縦の点線がいまの位置。';
+        ? '上: リアクトルの手前（ダイオードの両端）の電圧。ON で E、OFF で 0。負荷の電圧はこれを L と C でならしたもので、破線の平均 Vo = d·E。下: リアクトル電流は ON で増え OFF で減り、1周期で釣り合う。縦の点線がいまの位置。'
+        : '上: スイッチ両端の電圧（ON で 0、OFF で Vo）。下: リアクトル電流は ON でため込み OFF で押し出す。出力は E/(1−d) で電源より高い。縦の点線がいまの位置。';
     } else if (c==='inv'){
       const lag = state.peLoad==='RL' ? .3 : 0, mid=(T+B)/2, A=(B-T)*.36;
       ctx.strokeStyle=line; ctx.beginPath(); ctx.moveTo(L,mid); ctx.lineTo(R,mid); ctx.stroke();
@@ -4501,7 +4528,7 @@ function drawMini(){
         : '抵抗負荷では電流が電圧と同じ形で同時に反転する。ダイオードが導通する区間は無い。負荷を「誘導性負荷」にすると差が出る。';
     } else if (c==='half'){
       /* 1周期（θ = 0〜2π）。青い細線が電源電圧 v、橙が出力電圧 vd、濃い破線が負荷電流 id（R = 1 なので同じ尺度）。
-         網掛けは「電源電圧が負なのに電流が流れている」区間: 誘導性は π〜β（D が導通）、環流付きは π〜2π（DF が導通） */
+         網掛けは「電源電圧が負なのに電流が流れている」区間: 誘導性は π〜β（D が導通）、還流付きは π〜2π（DF が導通） */
       const m = state.peHw, mid=(T+B)/2, A=(B-T)*.40, th = f => f*Math.PI*2;
       const avg = m==='RL' ? HW.vdRL : m==='SCR' ? (1+Math.cos(hwA()))/(2*Math.PI) : 1/Math.PI;
       const shadeTo = m==='RL' ? HW.beta/(2*Math.PI) : m==='FD' ? 1 : .5;
@@ -5025,7 +5052,7 @@ const CAUSAL = {
   },
   'power-elec': {
     ctx: ['peConv'],
-    inputs: [['peD','通流率 d', v => f1(v,2), 1], ['peAlpha','制御角 α', v => v+'°'], ['peHw','負荷', v => ({R:'抵抗', RL:'誘導性', FD:'誘導性＋環流ダイオード', SCR:'抵抗＋サイリスタ'})[v]],
+    inputs: [['peD','通流率 d', v => f1(v,2), 1], ['peAlpha','制御角 α', v => v+'°'], ['peHw','負荷', v => ({R:'抵抗', RL:'誘導性', FD:'誘導性＋還流ダイオード', SCR:'抵抗＋サイリスタ'})[v]],
              ['peBr','負荷', v => v==='R' ? '抵抗' : '誘導性'], ['peLoad','負荷', v => v==='R' ? '抵抗' : '誘導性'], ['peDev','比べる素子', v => v]],
     outs: () => { const d = state.peD, c = state.peConv;
       if (c==='buck') return [['vo', '出力電圧 Vo/E = d', d]];
