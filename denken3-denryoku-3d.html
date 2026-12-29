@@ -48,7 +48,7 @@ header h1 small{font-family:var(--font-sans);font-weight:400;color:var(--ink-3);
 .wikilink:hover{color:var(--accent-ink)}
 .stage{display:flex;flex-direction:column;background:var(--canvas);min-height:0}
 .view{position:relative;flex:1;min-height:0}
-.view canvas{display:block;width:100%;height:100%}
+.view canvas{display:block;width:100%;height:100%;touch-action:pinch-zoom}   /* 指でなぞる操作を回転に使う（指定が無いとブラウザがスクロールに取り、回転が途中で止まる）。2本指の拡大はブラウザに任せる */
 /* PC で高さが低い画面: 操作帯が高くなると 3D が潰れた（901×600 で実測。機械3D工場 #1862 と同じ直し方）。
    3D に表示領域の半分を最低保証し、入りきらない操作帯はその中で縦にスクロールさせる */
 @media (min-width:901px){
@@ -199,6 +199,7 @@ canvas.mini{width:100%;height:150px;display:block;border:1px solid var(--line-2)
 .seebar{position:sticky;top:0;z-index:6;display:block;width:100%;border:0;border-top:1px solid rgba(255,255,255,.16);border-bottom:1px solid rgba(255,255,255,.16);background:var(--accent);color:var(--on-accent);font-size:13px;font-weight:600;padding:9px 14px;text-align:center}
 @media (max-width:900px){
   .app{grid-template-columns:1fr;grid-template-rows:auto auto 1fr}
+  .view canvas{touch-action:pan-y pinch-zoom}   /* 横になぞると回転、縦になぞるとページが動く */
   .view{flex:none;height:46vh;min-height:260px}
   /* チップが縦に折り返すとヘッダだけで画面を食う。横1列の横スクロールにする。
      flex だと flex-basis:100% が本質サイズ計算で中身の幅に落ちてページごと横に伸びるため、
@@ -4555,9 +4556,12 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 let drag=null;
 const cv = renderer.domElement;
-cv.addEventListener('pointerdown', e=>{ drag={x:e.clientX,y:e.clientY,moved:false}; cv.setPointerCapture(e.pointerId); });
-cv.addEventListener('pointermove', e=>{ if(!drag) return; const dx=e.clientX-drag.x, dy=e.clientY-drag.y; if (Math.abs(dx)+Math.abs(dy)>3) drag.moved=true; cam.theta -= dx*.006; cam.phi = Math.min(1.5, Math.max(.25, cam.phi - dy*.006)); drag.x=e.clientX; drag.y=e.clientY; cam.want=null; });
-cv.addEventListener('pointerup', e=>{ if (drag && !drag.moved) pick(e); drag=null; });
+/* 追うのは 3D に最初に触れた1本の指だけ。2本目が触れたら回転はそこで終える（拡大と同時に回らないように）。isPrimary で見ないのは、3D の外に別の指があるとタップを捨ててしまうため。
+   縦のスクロールや2本指の拡大にブラウザが取ったら（pointercancel）、取られるまでに動いた分を戻して終える */
+cv.addEventListener('pointerdown', e=>{ if (drag && drag.id !== e.pointerId){ drag=null; return; } drag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false,theta:cam.theta,phi:cam.phi}; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', e=>{ if(!drag || drag.id !== e.pointerId) return; const dx=e.clientX-drag.x, dy=e.clientY-drag.y; if (Math.abs(dx)+Math.abs(dy)>3) drag.moved=true; cam.theta -= dx*.006; cam.phi = Math.min(1.5, Math.max(.25, cam.phi - dy*.006)); drag.x=e.clientX; drag.y=e.clientY; cam.want=null; });
+cv.addEventListener('pointercancel', e=>{ if (drag && drag.id === e.pointerId){ cam.theta=drag.theta; cam.phi=drag.phi; drag=null; } });
+cv.addEventListener('pointerup', e=>{ if (!drag || drag.id !== e.pointerId) return; if (!drag.moved) pick(e); drag=null; });
 cv.addEventListener('wheel', e=>{ e.preventDefault(); cam.dist = Math.min(60, Math.max(4, cam.dist * (1 + Math.sign(e.deltaY)*.08))); cam.want=null; }, {passive:false});
 const ray = new THREE.Raycaster();
 function pick(e){
@@ -5586,7 +5590,7 @@ function renderPanel(){
       <h3 id="pick">設備を選ぶ</h3>
       <p class="recsum">${recOverviewLine()}</p>
       <div class="overview-grid">${ORDER.map(k=>`<button data-id="${k}"><span class="num">${MACHINES[k].num}</span><span class="t">${MACHINES[k].title}</span><span class="c">過去問 ${cnt[k]}問${k==='karyoku' ? '・専用の3Dあり' : ''}</span><span class="s">${esc(MACHINES[k].kicker)}</span><span class="p">${recStatsLine(recStats(k))}</span></button>`).join('')}</div>
-      <div class="note"><b>使い方は3つだけ。</b>ドラッグで回す、ホイールで寄る、凡例の行に触れると部品を指す。<br>
+      <div class="note"><b>使い方は3つだけ。</b>ドラッグで回す（スマホは横になぞる）、ホイールで寄る、凡例の行に触れると部品を指す。<br>
       <b>過去問の答えはここに書かない。</b>この3Dは形と動きと式の向きを担当し、過去問の解答・解説は電力Wiki側だけが正本として持つ。予想クイズの数値は自作の練習用の算数で、過去問の解答ではない。過去問台帳（H18〜R08上の${KAKOMON.length}問）は電力Wikiの「分野別一覧」から7つの設備に当たる分を抜き出したもの。題名は出典（電験王）の題名の写しで、問題冊子との一次照合はしていない。誘導障害・直流送電など3Dに無い論点は、行のリンク先が別ページになる。</div>`;
     panel.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>select(b.dataset.id));
     return;
