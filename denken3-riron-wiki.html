@@ -62398,6 +62398,107 @@ const InductanceFormulasTab = ({
 }, "図：たて＝磁束鎖交数 λ（＝NΦ）、よこ＝電流。色をぬった三角形がたくわえたエネルギー W で、点線の長方形 LI² のちょうど半分（コンデンサ W=½CV² と双対）。")));
 
 /* 解説タブ */
+/* コモンモードチョーク：2本の線に入れた同じ巻き方のコイル。電流の向きだけで差動（往復の電流）と和動（ノイズ）が入れ替わる。
+   ● は両方とも左端。● から入る電流は右向きの Φ、● から出る電流は左向きの Φ をつくる（この節の判別図と同じ約束） */
+const CommonModeChokeSvg = () => {
+  const coil = y => `M112,${y} q8,-20 16,0 q8,-20 16,0 q8,-20 16,0 q8,-20 16,0 q8,-20 16,0`;
+  const arrow = (x, y, right, color) => /*#__PURE__*/React.createElement("polygon", {
+    points: right ? `${x + 5},${y} ${x - 5},${y - 5} ${x - 5},${y + 5}` : `${x - 5},${y} ${x + 5},${y - 5} ${x + 5},${y + 5}`,
+    fill: color
+  });
+  const flux = (y, right, name) => /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("line", {
+    x1: right ? 124 : 180,
+    y1: y,
+    x2: right ? 172 : 132,
+    y2: y,
+    stroke: "var(--accent-ink)",
+    strokeWidth: "2",
+    strokeDasharray: "4,3"
+  }), arrow(right ? 177 : 127, y, right, "var(--accent-ink)"), /*#__PURE__*/React.createElement("text", {
+    x: "200",
+    y: y + 4,
+    fontSize: "12",
+    fill: "var(--accent-ink)"
+  }, name));
+  const wire = (y, right, label, color) => /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("path", {
+    d: `M52,${y} H112`,
+    stroke: "var(--ink)",
+    strokeWidth: "2",
+    fill: "none"
+  }), /*#__PURE__*/React.createElement("path", {
+    d: coil(y),
+    stroke: "var(--ink)",
+    strokeWidth: "2",
+    fill: "none"
+  }), /*#__PURE__*/React.createElement("path", {
+    d: `M192,${y} H308`,
+    stroke: "var(--ink)",
+    strokeWidth: "2",
+    fill: "none"
+  }), /*#__PURE__*/React.createElement("circle", {
+    cx: "112",
+    cy: y,
+    r: "4",
+    fill: color
+  }), arrow(82, y, right, color), arrow(262, y, right, color), /*#__PURE__*/React.createElement("text", {
+    x: "6",
+    y: y + 4,
+    fontSize: "12",
+    fill: "var(--ink)"
+  }, label));
+  const panel = (y0, title, secondRight, color, result) => /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("text", {
+    x: "6",
+    y: y0,
+    fontSize: "13",
+    fontWeight: "700",
+    fill: color
+  }, title), /*#__PURE__*/React.createElement("text", {
+    x: "52",
+    y: y0 + 21,
+    fontSize: "11",
+    fill: "var(--ink-soft)"
+  }, "電源側"), /*#__PURE__*/React.createElement("text", {
+    x: "308",
+    y: y0 + 21,
+    textAnchor: "end",
+    fontSize: "11",
+    fill: "var(--ink-soft)"
+  }, "負荷側"), wire(y0 + 36, true, "線1", color), flux(y0 + 54, true, "Φ₁"), wire(y0 + 92, secondRight, "線2", color), flux(y0 + 110, secondRight, "Φ₂"), /*#__PURE__*/React.createElement("text", {
+    x: "6",
+    y: y0 + 134,
+    fontSize: "12",
+    fill: "var(--ink)"
+  }, result));
+  return /*#__PURE__*/React.createElement("figure", {
+    style: {
+      margin: "10px 0"
+    }
+  }, /*#__PURE__*/React.createElement("svg", {
+    viewBox: "0 0 320 326",
+    role: "img",
+    "aria-label": "コモンモードチョークの2通りの電流。上：往復で流れる本来の電流は、線1では●から入り線2では●から出るので、磁束Φ1とΦ2が逆向きになり打ち消し合う（差動）。下：2本の線を同じ向きに流れるノイズは、どちらも●から入るので、Φ1とΦ2が同じ向きになり強め合う（和動）",
+    style: {
+      display: "block",
+      width: "100%",
+      height: "auto",
+      maxWidth: "400px",
+      margin: "0 auto"
+    }
+  }, panel(16, "① 往復で流れる本来の電流 → 差動", false, "var(--warn)", "Φ が打ち消し合う → 邪魔をしない"), /*#__PURE__*/React.createElement("line", {
+    x1: "6",
+    y1: "162",
+    x2: "314",
+    y2: "162",
+    stroke: "var(--rule)",
+    strokeWidth: "1"
+  }), panel(182, "② 同じ向きに流れるノイズ → 和動", true, "var(--ok)", "Φ が強め合う → 通しにくい")), /*#__PURE__*/React.createElement("figcaption", {
+    style: {
+      fontSize: "12px",
+      color: "var(--ink-soft)",
+      marginTop: 6
+    }
+  }, "2つのコイルは、同じ鉄心に同じ巻き方で巻いてある。● = 同名端子／実線上の矢頭 = 電流／破線矢印 = 鉄心の中の磁束の向き。"));
+};
 const InductanceExplainTab = ({
   onNav,
   switchTab
@@ -64478,7 +64579,67 @@ const InductanceExplainTab = ({
   style: {
     marginTop: 6
   }
-}, "和動・差動との対応で覚える：電圧が", /*#__PURE__*/React.createElement("strong", null, "足し合わさる加極性つなぎ＝和動的"), "、", /*#__PURE__*/React.createElement("strong", null, "打ち消し合う減極性つなぎ＝差動的"), "。出題は主に", /*#__PURE__*/React.createElement("strong", null, "機械科目"), "（変圧器の極性試験・並行運転条件「極性の一致」）だが、根は本ページの同名端子と同じ1つの概念。")), /*#__PURE__*/React.createElement("p", {
+}, "和動・差動との対応で覚える：電圧が", /*#__PURE__*/React.createElement("strong", null, "足し合わさる加極性つなぎ＝和動的"), "、", /*#__PURE__*/React.createElement("strong", null, "打ち消し合う減極性つなぎ＝差動的"), "。出題は主に", /*#__PURE__*/React.createElement("strong", null, "機械科目"), "（変圧器の極性試験・並行運転条件「極性の一致」）だが、根は本ページの同名端子と同じ1つの概念。")), /*#__PURE__*/React.createElement(Callout, {
+  variant: "tip",
+  title: "🏭 実物ではどう使うか：差動は「正常な分を消す」、和動は「強める」"
+}, /*#__PURE__*/React.createElement("p", {
+  style: {
+    margin: "0 0 6px"
+  }
+}, "結論：差動の代表的な使い道は、", /*#__PURE__*/React.createElement("span", {
+  className: "marker"
+}, "正常な分や要らない分を打ち消し、見たい分だけを残す"), "こと。和動は、磁束や L を大きくしたいときに使う。"), /*#__PURE__*/React.createElement("table", {
+  className: "data-table",
+  style: {
+    margin: "4px 0"
+  }
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "実物"), /*#__PURE__*/React.createElement("th", null, "足し引きするもの"), /*#__PURE__*/React.createElement("th", null, "何に役立つか"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "零相変流器（ZCT）"), /*#__PURE__*/React.createElement("br", null), "差動の考え方"), /*#__PURE__*/React.createElement("td", null, "回路の電線を", /*#__PURE__*/React.createElement("strong", null, "全部"), "（三相3線なら3本）まとめて通し、その電流がつくる磁束"), /*#__PURE__*/React.createElement("td", null, "正常なら合計はほぼ 0。漏電（地絡）した分だけ磁束が残り、検出できる")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "差動変圧器"), "（変位を測るセンサ。電力用の変圧器ではない）", /*#__PURE__*/React.createElement("br", null), "差動の考え方"), /*#__PURE__*/React.createElement("td", null, "逆向きに直列につないだ二次コイル2個の電圧"), /*#__PURE__*/React.createElement("td", null, "鉄心が中央なら出力はほぼ 0。ずれた分だけ電圧が出る")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "無誘導巻きの抵抗器"), /*#__PURE__*/React.createElement("br", null), "差動"), /*#__PURE__*/React.createElement("td", null, "折り返して並べて巻いた線の磁束"), /*#__PURE__*/React.createElement("td", null, "L が小さくなり、交流でも純抵抗に近い")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "和動複巻の直流電動機"), /*#__PURE__*/React.createElement("br", null), "和動の考え方"), /*#__PURE__*/React.createElement("td", null, "分巻と直巻の界磁の磁束"), /*#__PURE__*/React.createElement("td", null, "負荷が増えると磁束も増え、大きなトルクが出る")))), /*#__PURE__*/React.createElement("p", {
+  style: {
+    margin: "6px 0 0",
+    fontSize: 12,
+    color: "var(--ink-soft)"
+  }
+}, "※「考え方」と書いた3つは、コイル2個の直列ではないか、出力が L ではないので、L = L₁+L₂±2M をそのまま当てはめない。共通なのは「向きをそろえて足す・逆にして引く」こと。界磁の磁束を打ち消す差動複巻の電動機は、負荷が増すと速度が上がって不安定になりやすく、用途は限られる。詳しくは機械Wiki の ", /*#__PURE__*/React.createElement("a", {
+  href: "https://kfurufuru.github.io/secretary-portal-public/denken3-kikai-wiki.html#keiki-yo-henseiki",
+  target: "_blank",
+  rel: "noopener"
+}, "計器用変成器（3-7 零相変流器）"), "・", /*#__PURE__*/React.createElement("a", {
+  href: "https://kfurufuru.github.io/secretary-portal-public/denken3-kikai-wiki.html#dc-machine",
+  target: "_blank",
+  rel: "noopener"
+}, "直流機"), " へ。")), /*#__PURE__*/React.createElement(Callout, {
+  variant: "note",
+  title: "1つの部品で両方が起きる：コモンモードチョーク"
+}, /*#__PURE__*/React.createElement("p", {
+  style: {
+    margin: 0
+  }
+}, "公式を覚えるための部品ではなく、和動・差動の意味をつかむための例。インバータや電源で、2本の線を同じ向きに流れるノイズ（コモンモードノイズ）を減らすのに使う。配線は同じでも、", /*#__PURE__*/React.createElement("strong", null, "線2の電流が線1と逆向きか、同じ向きか"), "で、差動と和動が入れ替わる。"), /*#__PURE__*/React.createElement(CommonModeChokeSvg, null), /*#__PURE__*/React.createElement("p", {
+  style: {
+    margin: "0 0 6px"
+  }
+}, /*#__PURE__*/React.createElement("strong", null, "上の①を式で見る"), "：電流は線1で行き、負荷を通り、線2で帰る。だから2つのコイルは負荷をはさんで直列になる。L₁ = L₂ = L とすると、合成は L + L − 2M。漏れ磁束がほとんど無ければ M ≒ L なので、", /*#__PURE__*/React.createElement("strong", null, "ほぼ 0"), " になる。"), /*#__PURE__*/React.createElement("p", {
+  style: {
+    margin: "0 0 6px"
+  }
+}, /*#__PURE__*/React.createElement("strong", null, "②を式で見る"), "：このノイズは2本を同じ向きに進み、機器と大地の間の", /*#__PURE__*/React.createElement(Term, null, "静電容量"), "や接地線を通って帰る。2つのコイルは直列ではないので、L₁+L₂+2M は使わない（磁束が強め合うという意味で和動と呼んでいる）。2本に同じ大きさの電流 i が流れると、線1本あたりの電圧は L·di/dt ＋ M·di/dt。1本あたり L + M ≒ ", /*#__PURE__*/React.createElement("strong", null, "2L"), " の大きなインダクタンスとして効く。"), /*#__PURE__*/React.createElement("p", {
+  style: {
+    margin: 0,
+    fontSize: 12,
+    color: "var(--ink-soft)"
+  }
+}, "※ 上の「電流の向きは自分で決めてよい」は、直列の1本道で、2つのコイルの", /*#__PURE__*/React.createElement("strong", null, "電流の向き"), "が同時に変わる場合の話。ここでは線2の電流だけが逆になるので、判定が変わる。")), /*#__PURE__*/React.createElement(Callout, {
+  variant: "warn",
+  title: "名前が似ているが別の物：差動継電器（器具番号 87）"
+}, /*#__PURE__*/React.createElement("p", {
+  style: {
+    margin: 0
+  }
+}, "変圧器の内部故障などを見つける差動継電器は、", /*#__PURE__*/React.createElement("strong", null, "変流器の二次電流の差"), "を取る。コイルの磁束の差動接続ではない。「正常ならほぼ 0、異常な分だけ残る」という発想は同じ（電力Wiki ", /*#__PURE__*/React.createElement("a", {
+  href: "https://kfurufuru.github.io/secretary-portal-public/denken3-denryoku-wiki.html#hogo-keiden",
+  target: "_blank",
+  rel: "noopener"
+}, "2.5 保護継電器"), "）。")), /*#__PURE__*/React.createElement("p", {
   style: {
     fontSize: "12px",
     color: "var(--ink-soft)"
