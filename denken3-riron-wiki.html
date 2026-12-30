@@ -1269,6 +1269,20 @@ table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--b
   .cl-knobs input { grid-column: 1 / -1; grid-row: 2; }
   .cl-knobs output { grid-column: 2; }
 }
+/* === コンデンサのつなぎ替えの図（コンデンサ 解説タブ 3節 CapSwapLab。.fl と .cl の部品を使い回す）=== */
+.cs-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.fl .cs-ctrl p.fl-say { margin-top: 0; min-height: 0; }
+.cs-stage { scroll-margin: 72px 0 12px; }
+.fl p.cs-count { text-align: center; font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.cs-guess > div { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 8px; align-items: end; }
+.cs-guess > div > button { border: 1px solid var(--rule); border-radius: 8px; background: var(--bg); font-size: 18px; }
+.cs-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.cs-btns button { padding: 6px 14px; border: 1px solid var(--rule); border-radius: 8px; background: var(--bg); font-size: 14px; }
+.cs-btns button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); font-weight: 700; }
+.cs-btns button.cs-go { background: var(--accent); border-color: var(--accent); color: var(--bg-elev); font-weight: 700; }
+.fl .cs-table th, .fl .cs-table td { white-space: nowrap; padding: 7px 5px; }
+.fl .cs-eq p { font-size: 14px; line-height: 1.7; margin: 8px 0 0; }
+@container (min-width: 620px) { .cs-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; } }
 @media (prefers-reduced-motion: reduce) { .fl-picks button { transition: none; } }
 
   </style>
@@ -16770,6 +16784,457 @@ const CapacitorLab = () => {
   }, "始めの状態に戻す")));
 };
 
+/* 解説タブ 3節: 充電したコンデンサをつなぎ替えたとき、電荷が何個ずつに分かれるかを、予想してから数える図。
+   1粒＝1 μC。板の幅を容量に比例させてある（C₁ 4 μF は4列、C₂ 2 μF は2列）ので、粒を積んだ高さが電圧（1段＝1 V）になる。
+   値は、どの場面でも粒の数と電圧が整数になるように選んである。変えるときは capSwapFlow の n が整数か確かめる。
+   capSwapFlow は時刻 t（0〜1）だけで決まる。どの t でも、上の板と下の板は逆符号で同じ数、島の合計は一定。
+   電子表示では、配線の電子が片方から入ると同時に反対側から出るので、両方の板を同時に変え、飛ぶ粒は数えない
+   （出発と到着で別々に数えると、上下の板の電荷が合わないコマができる） */
+const CAP_SWAP = [{
+  name: "片方だけ充電",
+  E: 6,
+  q0: [24, 0],
+  q: [24, 0],
+  a: "C₁ だけを 6\xA0V で充電した。Q＝CV＝4×6 で 24 個。C₂ は空。",
+  b: "電源を外した。C₁ の上の板はどこにもつながっていないので、24 個は逃げられない。"
+}, {
+  name: "直列で充電",
+  E: 9,
+  q0: [12, 12],
+  q: [12, 12],
+  a: "空の2個を直列にして 9\xA0V で充電した。まん中の島（C₁ の下の板と C₂ の上の板）は外とつながらず、合計 0 のまま。だから2個の電荷は同じ数になる。合成容量 4/3\xA0μF × 9\xA0V で、12 個ずつ。",
+  b: "配線を全部外した。電荷は同じ 12 個ずつでも、高さは 3 段と 6 段。電圧は 3\xA0V と 6\xA0V で違う。"
+}, {
+  name: "逆向き",
+  E: 6,
+  q0: [24, 12],
+  q: [24, -12],
+  a: "両方を同じ 6\xA0V で充電した。24 個と 12 個。",
+  b: "電源を外し、C₂ だけを上下逆さまにした。C₂ の上の板は −12 個、上の板の合計は 24−12＝12 個になる。−の粒はマイナスの高さと数えるので、同じ 6 段でも ＋6\xA0V と −6\xA0V で、12\xA0V 違う。"
+}];
+const CAP_SWAP_C = [4, 2],
+  CAP_SWAP_FLY = 0.9,
+  CAP_SWAP_SEC = 4.3;
+const capSwapEnd = s => {
+  const v = (s.q[0] + s.q[1]) / 6;
+  return {
+    v,
+    q: [4 * v, 2 * v]
+  };
+};
+const capSwapNum = n => n > 0 ? "＋" + n : n < 0 ? "−" + -n : "0";
+const capSwapVolt = v => (v < 0 ? "−" : "") + (Number.isInteger(v) ? Math.abs(v) : Number(Math.abs(v).toFixed(2)));
+const capSwapFlow = (s, t, electron) => {
+  const move = s.q[0] - capSwapEnd(s).q[0],
+    dir = Math.sign(move),
+    n = Math.abs(move);
+  const src = dir > 0 ? 0 : 1,
+    dst = 1 - src,
+    now = t * CAP_SWAP_SEC,
+    fly = [];
+  let dep = 0,
+    arr = 0;
+  for (let i = 0; i < n; i++) {
+    const start = (CAP_SWAP_SEC - CAP_SWAP_FLY) * Math.log(1 - i / n) / Math.log(1 / n),
+      u = (now - start) / CAP_SWAP_FLY;
+    if (u > 0 && u < 1 - 1e-9) fly.push(u);
+    if (electron ? u >= 0.5 : u > 0) dep++;
+    if (u >= (electron ? 0.5 : 1 - 1e-9)) arr++;
+  }
+  const top = [...s.q],
+    bot = [-s.q[0], -s.q[1]];
+  top[src] -= dep;
+  top[dst] += arr;
+  bot[src] += dep;
+  bot[dst] -= arr;
+  return {
+    top,
+    bot,
+    fly,
+    dir
+  };
+};
+const CapSwapSvg = ({
+  s,
+  step,
+  guess,
+  t,
+  electron,
+  onPick
+}) => {
+  const X = [86, 238],
+    W = [72, 36],
+    YT = 158,
+    YB = 196,
+    C = CAP_SWAP_C;
+  const flow = step === 3 ? capSwapFlow(s, t, electron) : null,
+    end = capSwapEnd(s);
+  const top = step === 0 ? s.q0 : flow ? flow.top : s.q,
+    bot = flow ? flow.bot : top.map(v => -v);
+  const series = step === 0 && s.E === 9,
+    ink = {
+      fill: "none",
+      stroke: "var(--ink)",
+      strokeWidth: 3,
+      strokeLinecap: "round",
+      strokeLinejoin: "round"
+    };
+  const ball = (x, y, plus, key) => /*#__PURE__*/React.createElement("g", {
+    key: key
+  }, /*#__PURE__*/React.createElement("circle", {
+    cx: x,
+    cy: y,
+    r: "7.3",
+    fill: plus ? "var(--danger)" : "var(--info)"
+  }), /*#__PURE__*/React.createElement("path", {
+    d: `M${x - 3.6} ${y}h7.2${plus ? `M${x} ${y - 3.6}v7.2` : ""}`,
+    stroke: "var(--bg-elev)",
+    strokeWidth: "2"
+  }));
+  const ring = (x, y, plus, key) => /*#__PURE__*/React.createElement("circle", {
+    key: key,
+    cx: x,
+    cy: y,
+    r: "6.8",
+    fill: "none",
+    stroke: plus ? "var(--danger)" : "var(--info)",
+    strokeWidth: "2",
+    strokeDasharray: "3 2.4"
+  });
+  const mark = (x, y, plus, key) => /*#__PURE__*/React.createElement("circle", {
+    key: key,
+    cx: x,
+    cy: y,
+    r: "8.2",
+    fill: "none",
+    stroke: plus ? "var(--danger)" : "var(--info)",
+    strokeWidth: "1.4",
+    strokeDasharray: "2.4 2.4"
+  });
+  const pile = (k, q, up, draw) => Array.from({
+    length: Math.abs(q)
+  }, (_, i) => draw(X[k] + 9 + i % C[k] * 18, up ? YT - 12 - Math.floor(i / C[k]) * 16 : YB + 12 + Math.floor(i / C[k]) * 16, q > 0, i));
+  const rows = (k, q) => Math.ceil(Math.abs(q) / C[k]);
+  const island = (x, w) => /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("rect", {
+    x: x,
+    y: "6",
+    width: w,
+    height: "162",
+    rx: "9",
+    style: {
+      fill: "color-mix(in oklab, var(--danger) 12%, transparent)"
+    }
+  }), /*#__PURE__*/React.createElement("rect", {
+    x: x,
+    y: "186",
+    width: w,
+    height: "112",
+    rx: "9",
+    style: {
+      fill: "color-mix(in oklab, var(--info) 13%, transparent)"
+    }
+  }));
+  const mid = [X[0] + W[0] / 2, X[1] + W[1] / 2],
+    at = (u, d) => d > 0 ? mid[0] + (mid[1] - mid[0]) * u : mid[1] - (mid[1] - mid[0]) * u;
+  const end0 = X[0] + W[0],
+    wireAt = (u, d) => d > 0 ? end0 + (X[1] - end0) * u : X[1] - (X[1] - end0) * u;
+  const pick = k => ev => {
+    const b = ev.currentTarget.getBoundingClientRect(),
+      y = (ev.clientY - b.top) / b.height * 150,
+      x = (ev.clientX - b.left) / b.width * W[k];
+    const row = Math.max(0, Math.min(7, Math.floor((146 - y) / 16))),
+      col = Math.max(0, Math.min(C[k] - 1, Math.floor(x / 18)));
+    const n = row * C[k] + col + 1;
+    onPick(k, guess[k] === n ? n - 1 : n);
+  };
+  const state = step === 2 ? `予想は C₁ が ${capSwapNum(guess[0])} 個、C₂ が ${capSwapNum(guess[1])} 個` : `上の板の電荷は C₁ が ${capSwapNum(top[0])}、C₂ が ${capSwapNum(top[1])} マイクロクーロン`;
+  return /*#__PURE__*/React.createElement("svg", {
+    viewBox: "0 0 320 330",
+    role: "img",
+    "aria-label": `2つのコンデンサの図。左が C₁ 4マイクロファラド、右が C₂ 2マイクロファラド。${["電源で充電している", "電源から切り離した", "つないだ後の粒を予想している", "上の板どうし、下の板どうしをつないだ"][step]}。${state}`
+  }, step === 3 ? island(76, 208) : step > 0 && [0, 1].map(k => /*#__PURE__*/React.createElement("g", {
+    key: k
+  }, island(X[k] - 9, W[k] + 18))), step === 0 && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("path", _extends({
+    d: `M${X[0]} ${YT}H28V171M14 171H42`
+  }, ink)), /*#__PURE__*/React.createElement("path", _extends({
+    d: "M20 182H36"
+  }, ink, {
+    strokeWidth: "6"
+  })), /*#__PURE__*/React.createElement("path", _extends({
+    d: series ? `M28 182V322H304V${YB}H${X[1] + W[1]}` : `M28 182V${YB}H${X[0]}`
+  }, ink)), /*#__PURE__*/React.createElement("text", {
+    x: "12",
+    y: "148",
+    fontSize: "14",
+    fontWeight: "700",
+    fill: "var(--ink)"
+  }, s.E, "\xA0V")), series ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("path", _extends({
+    d: `M${X[0]} ${YB}H${X[0] + W[0]}L${X[1]} ${YT}H${X[1] + W[1]}`
+  }, ink, {
+    stroke: "var(--warn)",
+    strokeOpacity: "0.45",
+    strokeWidth: "15"
+  })), /*#__PURE__*/React.createElement("path", _extends({
+    d: `M${X[0] + W[0]} ${YB}L${X[1]} ${YT}`
+  }, ink)), /*#__PURE__*/React.createElement("text", {
+    x: "198",
+    y: "146",
+    textAnchor: "middle",
+    fontSize: "13",
+    fill: "var(--ink)"
+  }, "まん中の島"), /*#__PURE__*/React.createElement("text", {
+    x: "198",
+    y: "222",
+    textAnchor: "middle",
+    fontSize: "13",
+    fill: "var(--ink)"
+  }, "合計 0")) : [YT, YB].map(y => {
+    const shut = step === 3 || step === 0 && s.q0[1] > 0;
+    return /*#__PURE__*/React.createElement("g", {
+      key: y
+    }, /*#__PURE__*/React.createElement("path", _extends({
+      d: `M${X[0] + W[0]} ${y}H182M214 ${y}H${X[1]}`
+    }, ink)), /*#__PURE__*/React.createElement("path", _extends({
+      d: shut ? `M182 ${y}H214` : `M182 ${y}L210 ${y - 13}`
+    }, ink)), /*#__PURE__*/React.createElement("circle", {
+      cx: "182",
+      cy: y,
+      r: "3.5",
+      fill: "var(--ink)"
+    }), /*#__PURE__*/React.createElement("circle", {
+      cx: "214",
+      cy: y,
+      r: "3.5",
+      fill: "var(--ink)"
+    }));
+  }), [0, 1].map(k => {
+    const g = step === 2 ? guess[k] : top[k],
+      high = rows(k, g);
+    return /*#__PURE__*/React.createElement("g", {
+      key: k
+    }, [YT, YB].map(y => /*#__PURE__*/React.createElement("path", _extends({
+      key: y,
+      d: `M${X[k]} ${y}h${W[k]}`
+    }, ink, {
+      strokeWidth: "6"
+    }))), step === 2 ? pile(k, g, true, ring) : /*#__PURE__*/React.createElement(React.Fragment, null, pile(k, top[k], true, ball), pile(k, bot[k], false, ball)), step === 3 && guess && pile(k, guess[k], true, mark), /*#__PURE__*/React.createElement("text", {
+      x: mid[k],
+      y: YT - 9 - high * 16,
+      textAnchor: "middle",
+      fontSize: "15",
+      fontWeight: "700",
+      fill: "var(--ink)",
+      stroke: "var(--bg-elev)",
+      strokeWidth: "5",
+      strokeLinejoin: "round",
+      style: {
+        paintOrder: "stroke"
+      }
+    }, capSwapNum(g)), /*#__PURE__*/React.createElement("text", {
+      x: mid[k],
+      y: "182",
+      textAnchor: "middle",
+      fontSize: "13",
+      fontWeight: "700",
+      fill: "var(--ink)"
+    }, step === 2 ? "? V" : capSwapVolt(top[k] / C[k]) + " V"), /*#__PURE__*/React.createElement("text", {
+      x: mid[k],
+      y: "314",
+      textAnchor: "middle",
+      fontSize: "14",
+      fontWeight: "700",
+      fill: "var(--ink)"
+    }, k ? "C₂ 2 μF" : "C₁ 4 μF"), step === 2 && /*#__PURE__*/React.createElement("rect", {
+      x: X[k],
+      y: "8",
+      width: W[k],
+      height: "150",
+      fill: "transparent",
+      style: {
+        cursor: "pointer"
+      },
+      onClick: pick(k)
+    }));
+  }), flow && flow.fly.map((u, i) => /*#__PURE__*/React.createElement("g", {
+    key: i
+  }, electron ? /*#__PURE__*/React.createElement(React.Fragment, null, ball(wireAt(u, -flow.dir), YT, false), ball(wireAt(u, flow.dir), YB, false)) : /*#__PURE__*/React.createElement(React.Fragment, null, ball(at(u, flow.dir), YT, true), ball(at(u, flow.dir), YB, false)))), flow && t === 1 && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("path", {
+    d: `M162 ${YT - 4 - end.v * 16}H234`,
+    stroke: "var(--ink)",
+    strokeWidth: "1.5"
+  }), /*#__PURE__*/React.createElement("text", {
+    x: "198",
+    y: YT - 11 - end.v * 16,
+    textAnchor: "middle",
+    fontSize: "13",
+    fontWeight: "700",
+    fill: "var(--ink)"
+  }, "同じ高さ")));
+};
+const CapSwapLab = () => {
+  const [i, setI] = useState(0),
+    [step, setStep] = useState(0),
+    [guess, setGuess] = useState(null),
+    [t, setT] = useState(0);
+  const [electron, setElectron] = useState(false),
+    [play, setPlay] = useState(0),
+    stage = React.useRef(null);
+  const s = CAP_SWAP[i],
+    end = capSwapEnd(s),
+    sum = s.q[0] + s.q[1],
+    done = step === 3 && t === 1,
+    g = guess || s.q;
+  React.useEffect(() => {
+    if (!play) return undefined;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setT(1);
+      return undefined;
+    }
+    let raf = 0;
+    const t0 = performance.now();
+    const tick = now => {
+      const v = Math.min(1, Math.max(0, (now - t0) / 1000 / CAP_SWAP_SEC));
+      setT(v);
+      if (v < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [play]);
+  const go = n => {
+    setStep(n);
+    setT(0);
+    setPlay(n === 3 ? play + 1 : 0);
+    if (n === 3 && stage.current) stage.current.scrollIntoView({
+      block: "nearest"
+    });
+  };
+  const scene = n => {
+    setI(n);
+    setGuess(null);
+    setElectron(false);
+    go(0);
+  };
+  const put = (k, v) => setGuess(g.map((x, j) => j === k ? Math.max(-12, Math.min(k ? 16 : 32, v)) : x));
+  const flow = step === 3 ? capSwapFlow(s, t, electron) : null;
+  const gs = g[0] + g[1],
+    gv = [g[0] / 4, g[1] / 2],
+    hit = g[0] === end.q[0] && g[1] === end.q[1];
+  const say = step === 0 ? s.a : step === 1 ? s.b : step === 2 ? "上の板どうし、下の板どうしをつなぐ。動きが止まった後、上の板には何個ずつ残るか。粒を置いて予想する。" : !done ? "電圧が違う間、電荷は動く。" + (electron ? "上の配線では、電子が＋の粒と逆向きに動く。電子が出た板は＋に、入った板は−に近づくので、結果は同じ。配線は電子で満ちているので、板から1個入ると、同時に反対の端から別の1個が向こうの板へ出る。極板のすき間は通らない。" : "") : !guess ? "粒を動かさずにつないだ。「予想し直す」で粒を置くと、自分の考えと比べられる。" : hit ? "予想どおり。合計が変わらず、高さもそろう分け方は、これ1つだけ。" : `予想は ${capSwapNum(g[0])} と ${capSwapNum(g[1])}。` + (gs === sum ? "合計は合っている。" : `合計が ${capSwapNum(gs)} で、島にあった ${capSwapNum(sum)} と合わない。`) + (gv[0] === gv[1] ? "高さはそろっている。" : `高さは ${capSwapVolt(gv[0])} V と ${capSwapVolt(gv[1])} V で違うので、電荷はまだ動く。`);
+  const b = step === 0 ? s.q0 : s.q;
+  const w0 = s.q[0] * s.q[0] / 8 + s.q[1] * s.q[1] / 4,
+    w1 = 3 * end.v * end.v;
+  const rowsT = [["C₁ の電荷", b[0], g[0], end.q[0], capSwapNum], ["C₂ の電荷", b[1], g[1], end.q[1], capSwapNum], [step < 3 ? "上の板の合計" : "上の島の合計", b[0] + b[1], gs, sum, capSwapNum], ["C₁ の電圧", b[0] / 4, gv[0], end.v, capSwapVolt], ["C₂ の電圧", b[1] / 2, gv[1], end.v, capSwapVolt]];
+  return /*#__PURE__*/React.createElement("div", {
+    className: "fl"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "fl-card"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "fl-seg",
+    role: "group",
+    "aria-label": "場面"
+  }, CAP_SWAP.map((x, n) => /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    key: n,
+    "aria-pressed": n === i,
+    onClick: () => scene(n)
+  }, x.name))), /*#__PURE__*/React.createElement("div", {
+    className: "cs-body"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "fl-stage cs-stage",
+    ref: stage
+  }, /*#__PURE__*/React.createElement(CapSwapSvg, {
+    s: s,
+    step: step,
+    guess: step === 2 ? g : guess,
+    t: t,
+    electron: electron,
+    onPick: put
+  }), flow && /*#__PURE__*/React.createElement("p", {
+    className: "fl-note cs-count"
+  }, "上の島：", electron ? `板の上の合計 ${capSwapNum(flow.top[0] + flow.top[1])} μC` : `板の上 ${capSwapNum(flow.top[0] + flow.top[1])}、移動中 ${capSwapNum(flow.fly.length)}、合計 ${capSwapNum(sum)} μC`)), /*#__PURE__*/React.createElement("div", {
+    className: "cs-ctrl"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "fl-say",
+    "aria-live": "polite"
+  }, say), step === 2 && /*#__PURE__*/React.createElement("div", {
+    className: "fl-sliders cs-guess"
+  }, [0, 1].map(k => /*#__PURE__*/React.createElement("div", {
+    key: k,
+    role: "group",
+    "aria-label": k ? "C₂ の予想" : "C₁ の予想"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    "aria-label": "1個減らす",
+    onClick: () => put(k, g[k] - 1)
+  }, "−"), /*#__PURE__*/React.createElement("label", null, /*#__PURE__*/React.createElement("span", null, k ? "C₂" : "C₁", " の上の板"), /*#__PURE__*/React.createElement("output", null, capSwapNum(g[k]), " 個"), /*#__PURE__*/React.createElement("input", {
+    type: "range",
+    min: "-12",
+    max: k ? 16 : 32,
+    step: "1",
+    value: g[k],
+    "aria-label": (k ? "C₂" : "C₁") + " の上の板に残る電荷の予想",
+    onChange: ev => put(k, Number(ev.target.value))
+  })), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    "aria-label": "1個増やす",
+    onClick: () => put(k, g[k] + 1)
+  }, "＋")))), flow && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    className: "fl-sliders"
+  }, /*#__PURE__*/React.createElement("label", null, /*#__PURE__*/React.createElement("span", null, "時間（ゆっくり表示）"), /*#__PURE__*/React.createElement("input", {
+    type: "range",
+    min: "0",
+    max: "1000",
+    step: "1",
+    value: Math.round(t * 1000),
+    "aria-label": "つないでからの時間",
+    onChange: ev => {
+      setPlay(0);
+      setT(Number(ev.target.value) / 1000);
+    }
+  })))), /*#__PURE__*/React.createElement("div", {
+    className: "cs-btns"
+  }, step < 3 ? /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "cs-go",
+    onClick: () => go(step + 1)
+  }, ["電源を切り離す", "つないだ後を予想する", "この予想でつなぐ"][step]) : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => go(3)
+  }, "もう一度動かす"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    "aria-pressed": electron,
+    onClick: () => {
+      setElectron(!electron);
+      go(3);
+    }
+  }, "電子の動きで見る"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => go(2)
+  }, "予想し直す"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "cs-go",
+    onClick: () => scene((i + 1) % 3)
+  }, "次の場面へ")), step > 0 && step < 3 && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => go(step - 1)
+  }, "戻る")))), /*#__PURE__*/React.createElement("table", {
+    className: "data-table cl-table cs-table"
+  }, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "上の板の値"), /*#__PURE__*/React.createElement("th", null, "つなぐ前"), /*#__PURE__*/React.createElement("th", null, "予想値"), /*#__PURE__*/React.createElement("th", null, "つないだ後"))), /*#__PURE__*/React.createElement("tbody", null, rowsT.map(([name, a, b, c, f], n) => /*#__PURE__*/React.createElement("tr", {
+    key: name
+  }, /*#__PURE__*/React.createElement("td", null, name), /*#__PURE__*/React.createElement("td", {
+    "data-on": n === 2 || undefined
+  }, f(a)), /*#__PURE__*/React.createElement("td", {
+    "data-on": n === 2 || undefined
+  }, step === 3 && guess ? f(b) : "—"), /*#__PURE__*/React.createElement("td", {
+    "data-on": n === 2 || undefined
+  }, /*#__PURE__*/React.createElement("strong", null, done ? f(c) : "？")))))), /*#__PURE__*/React.createElement("p", {
+    className: "fl-note"
+  }, "単位は μC と V。電圧は、それぞれのコンデンサで、下の板を基準にした上の板の電位。"), done && /*#__PURE__*/React.createElement("div", {
+    className: "cs-eq"
+  }, /*#__PURE__*/React.createElement("p", null, "① 外とつながっていない島の合計は変わらない：Q＝", s.q[0], s.q[1] < 0 ? "−" : "＋", Math.abs(s.q[1]), "＝", /*#__PURE__*/React.createElement("strong", null, sum, "\xA0μC")), /*#__PURE__*/React.createElement("p", null, "② 電圧がそろう。並列なので容量は足す：V＝", sum, "÷(4＋2)＝", /*#__PURE__*/React.createElement("strong", null, end.v, "\xA0V")), /*#__PURE__*/React.createElement("p", null, "③ 分ける：Q₁＝4×", end.v, "＝", /*#__PURE__*/React.createElement("strong", null, end.q[0], "\xA0μC"), "、Q₂＝2×", end.v, "＝", /*#__PURE__*/React.createElement("strong", null, end.q[1], "\xA0μC")), /*#__PURE__*/React.createElement("p", null, "エネルギーは ", w0, "\xA0μJ から ", w1, "\xA0μJ に減る。差の ", w0 - w1, "\xA0μJ は配線の抵抗の熱や火花になる。")), /*#__PURE__*/React.createElement("p", {
+    className: "fl-note"
+  }, "1粒は 1\xA0μC（電子1個ではない）。板の幅を容量に比例させたので、粒を積んだ高さが電圧になる（1段＝1\xA0V。−の粒はマイナスの高さ、端の欠けた段はその分だけ低いと数える）。本物の電荷は積み上がらず、板の向かい合う面に分布する。＋の粒は電子が足りない分を表し、実際に動くのは電子。漏れ電流と、配線のコイル成分による振動は考えない。")));
+};
+
 /* 解説タブ */
 const CapacitorExplainTab = ({
   onNav,
@@ -17095,7 +17560,12 @@ const CapacitorExplainTab = ({
     fontSize: 13,
     lineHeight: 1.7
   }
-}, "接続前は ½CV² だったので", /*#__PURE__*/React.createElement("strong", null, "エネルギーは 1/3 に減る"), "。消えた 2/3 は電荷移動時に配線抵抗・火花で散逸する（抵抗がどんなに小さくても消える", /*#__PURE__*/React.createElement("strong", null, "割合"), "は変わらない）。「エネルギーが合わない」ことに驚かず、", /*#__PURE__*/React.createElement("strong", null, "保存されるのは電荷"), "・エネルギーは再計算、と手順化する。"), /*#__PURE__*/React.createElement("h2", {
+}, "接続前は ½CV² だったので", /*#__PURE__*/React.createElement("strong", null, "エネルギーは 1/3 に減る"), "。消えた 2/3 は電荷移動時に配線抵抗・火花で散逸する（抵抗がどんなに小さくても消える", /*#__PURE__*/React.createElement("strong", null, "割合"), "は変わらない）。「エネルギーが合わない」ことに驚かず、", /*#__PURE__*/React.createElement("strong", null, "保存されるのは電荷"), "・エネルギーは再計算、と手順化する。"), /*#__PURE__*/React.createElement("h3", null, "動かして確かめる：つなぎ替えると、電荷は何個ずつに分かれるか"), /*#__PURE__*/React.createElement("p", {
+  style: {
+    fontSize: 13,
+    lineHeight: 1.7
+  }
+}, "充電した2個をつなぎ替える問題も、考え方は同じ。", /*#__PURE__*/React.createElement("strong", null, "導線でつながった部分（島）の電荷の合計は、外とつながなければ変わらない"), "。先に粒を置いて予想し、つないで数える。"), /*#__PURE__*/React.createElement(CapSwapLab, null), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "粒なしで解く：4\xA0μF と 2\xA0μF を直列にして 6\xA0V で充電し、電源から切り離して、同じ極どうしを並列につなぐ。端子電圧は？（R04上問6）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "8/3\xA0V。"), "直列の合成容量は 4×2/(4＋2)＝4/3\xA0μF なので、各コンデンサの電荷は 4/3×6＝8\xA0μC。同じ極どうしをつなぐと、上の島の合計は 8＋8＝16\xA0μC。並列の容量は 6\xA0μF なので、V＝16/6＝8/3\xA0V。図の「直列で充電」と同じ手順で、図は粒を整数にするために 9\xA0V にしてある。"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "4/3\xA0V（選択肢の (2)）になったとき"), "：合計を 8\xA0μC と数えている（直列の電荷 8\xA0μC を、2個分の合計と取り違えた）。選択肢には無いが、次の2つも起きやすい。", /*#__PURE__*/React.createElement("strong", null, "3\xA0V"), "：つなぐ前の 2\xA0V と 4\xA0V を平均した（容量が違うので平均にならない）。", /*#__PURE__*/React.createElement("strong", null, "6\xA0V"), "：電源の電圧のままにした（電源は外してある）。")), /*#__PURE__*/React.createElement("h2", {
   id: "traps"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -17335,7 +17805,7 @@ const CapacitorLearnTab = ({
   }
 }, "出典: 電験王3（denken-ou.com）。電磁気（静電界）のうち平行平板コンデンサ・静電容量・エネルギー関連の代表問題を抜粋（全出題の網羅ではない）。", /*#__PURE__*/React.createElement("br", null), /*#__PURE__*/React.createElement("strong", null, "カバー"), "列: ✅本ページ完結 ／ ⚠他テーマ参照 ／ △部分カバー"), /*#__PURE__*/React.createElement("table", {
   className: "data-table"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "年度"), /*#__PURE__*/React.createElement("th", null, "問"), /*#__PURE__*/React.createElement("th", null, "形式"), /*#__PURE__*/React.createElement("th", null, "何が問われたか"), /*#__PURE__*/React.createElement("th", null, "カバー"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R07下"), /*#__PURE__*/React.createElement("td", null, "問1"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "誘電体（比誘電率5）を全挿入した C₁ と、面積の 1/2 だけ引き出した C₂ の比（部分挿入は誘電体部と空気部の", /*#__PURE__*/React.createElement("strong", null, "並列"), "として加算。正答(4) 5:3）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式タブ・部分挿入）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R07下"), /*#__PURE__*/React.createElement("td", null, "問17"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "誘電体を挿入した平行平板コンデンサ (a)各誘電体内の電界の大小と最大値 E_A1>E_A2>E_A3・9V/5d (b)蓄積エネルギー比 1.20倍（正答 (a)(5)・(b)(4)。", /*#__PURE__*/React.createElement("strong", null, "R05上問17・R03問17 と同じ問題文と図"), "。(a) は選択肢の不等号の向き、(b) は「B は A の何倍」と比の向きを変えたので、正答の番号が違う）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（R05上問17 と同じ解法）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R07上"), /*#__PURE__*/React.createElement("td", null, "問1"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "充電済 C＋未充電 2C を並列接続した後の全静電エネルギー（電荷再分配）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（解説 3節 電荷再分配）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06下"), /*#__PURE__*/React.createElement("td", null, "問1"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "2種類の誘電体を挿入したコンデンサに蓄えられる電荷"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（セクション3 解法カード）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06下"), /*#__PURE__*/React.createElement("td", null, "問17"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "並列2個の平行平板コンデンサ (a)初期の合計電荷 9.7×10⁻⁸C (b)スイッチ開放後に右側の電極間隔を広げると左側が絶縁破壊する電圧 2.5×10³V（正答 (a)(3)・(b)(2)。", /*#__PURE__*/React.createElement("strong", null, "開放後は電荷保存"), "。H28問17 と同じ問題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（電荷保存・直並列）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06上"), /*#__PURE__*/React.createElement("td", null, "問1"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "誘電体を挿入した平行平板コンデンサ内の等", /*#__PURE__*/React.createElement(Term, null, "電位"), "線分布（正解は空気層側が密の図・H18問2† と同一問題の再出題＝正答番号は別）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 4節 等電位線の読み方・公式 7節 境界条件）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06上"), /*#__PURE__*/React.createElement("td", null, "問17"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "Δ結線コンデンサの Y 変換＋直並列合成（(a) C_Y=3C_Δ=9μF・(b) 4.8μF・R05下問17／初出 H27問16 と同一問題＝3回出題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 2節 Δ→Y変換）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R05下"), /*#__PURE__*/React.createElement("td", null, "問1"), /*#__PURE__*/React.createElement("td", null, "論説"), /*#__PURE__*/React.createElement("td", null, "比誘電率 εr で満たし", /*#__PURE__*/React.createElement("strong", null, "電圧一定"), "の平行平板コンデンサ。E=V/d は εr に無関係で C・Q・W は εr に比例（誤りの組合せ。正答(1)）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（V一定 vs Q一定）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R05下"), /*#__PURE__*/React.createElement("td", null, "問17"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "Δ結線コンデンサの Y 変換＋直並列合成（R06上問17 と数値まで同一・初出 H27問16＝3回出題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 2節 Δ→Y変換）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R05上"), /*#__PURE__*/React.createElement("td", null, "問1"), /*#__PURE__*/React.createElement("td", null, "穴埋"), /*#__PURE__*/React.createElement("td", null, "比誘電率が異なる2つの並列コンデンサの E・D・Q の式（E=V₀/d は共通・D=ε₀εᵣE と Q=DS で分かれる・H21問1 と同一問題の再出題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 1節 E=V/d・公式 7節 D=εE と境界条件の表）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R05上"), /*#__PURE__*/React.createElement("td", null, "問17"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "誘電体を挿入した平行平板コンデンサの特性（R03問17 と同じ問題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R04下"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "論説"), /*#__PURE__*/React.createElement("td", null, "C 2個の並列（図1）と直列（図2）の比較5択（誤り＝「4個直列でエネルギーが図1と等しい」）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 2節・5節 比較表）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R04上"), /*#__PURE__*/React.createElement("td", null, "問1"), /*#__PURE__*/React.createElement("td", null, "論説"), /*#__PURE__*/React.createElement("td", null, "平行板コンデンサ（", /*#__PURE__*/React.createElement("strong", null, "電圧一定"), "）の等電位面・電荷・電界・電束密度・静電エネルギー。誤りは「電界が ε に依存」＝E=V/d で ε に無関係（正答(3)）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（V一定 vs Q一定）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R04上"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "C₁=4μF と C₂=2μF を直列に 6V で充電 → 電源から切離し → 同極性で並列接続したときの端子電圧（", /*#__PURE__*/React.createElement("strong", null, "電荷保存"), "。正答(3) 8/3V）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（電荷保存・合成）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R04上"), /*#__PURE__*/React.createElement("td", null, "問10"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "コンデンサに蓄えられる静電エネルギーの変化"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（セクション4 限界的練習）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R04上"), /*#__PURE__*/React.createElement("td", null, "問17"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "誘電率の異なるコンデンサの直列接続"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R03"), /*#__PURE__*/React.createElement("td", null, "問1"), /*#__PURE__*/React.createElement("td", null, "穴埋"), /*#__PURE__*/React.createElement("td", null, "比誘電率の異なる2誘電体を充填した平行板コンデンサ（電圧一定）。電気力線の密度比＝1倍・電束の比＝εr1/εr2 倍・全電束＝Q（ガウスの法則。正答(1)）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（D と E の使い分け）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R03"), /*#__PURE__*/React.createElement("td", null, "問17"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "誘電体を挿入した平行平板コンデンサの特性（R05上問17 で同じ問題が再出題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R02"), /*#__PURE__*/React.createElement("td", null, "問17"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "3種の平行平板コンデンサの電界の強さ E=V/d の大小比較と絶縁破壊電圧 E_m×d の大小比較（同一電圧なら εᵣ は E に効かないのが急所）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 1節 E=V/d。絶縁破壊電界の値は問題文で与えられる）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R01"), /*#__PURE__*/React.createElement("td", null, "問2"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "極板間距離と比誘電率が異なる平行板コンデンサの組合せに 10kV を印加したときの内部電界 E_A・E_B（直列部の εr が等しく合計 10mm なので E=V/d に帰着。正答(3) ともに 1.0kV/mm）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（直列の電界配分）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "H30"), /*#__PURE__*/React.createElement("td", null, "問17"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "平行平板コンデンサの誘電体挿入"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "H29"), /*#__PURE__*/React.createElement("td", null, "問2"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "平行平板コンデンサの静電エネルギー"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "H28"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "1μF のコンデンサ3個の直並列回路に加えられる最大電圧"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（解説 セクション4 勘違い④）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "H26"), /*#__PURE__*/React.createElement("td", null, "問1"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "平行平板コンデンサの導体板挿入"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "H18"), /*#__PURE__*/React.createElement("td", null, "問17†"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "金属板 11 枚を 1 枚おきに接続した積層コンデンサ（すき間 10 個の並列）＋静電エネルギー"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 4節 積層型）")))), /*#__PURE__*/React.createElement("p", {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "年度"), /*#__PURE__*/React.createElement("th", null, "問"), /*#__PURE__*/React.createElement("th", null, "形式"), /*#__PURE__*/React.createElement("th", null, "何が問われたか"), /*#__PURE__*/React.createElement("th", null, "カバー"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R07下"), /*#__PURE__*/React.createElement("td", null, "問1"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "誘電体（比誘電率5）を全挿入した C₁ と、面積の 1/2 だけ引き出した C₂ の比（部分挿入は誘電体部と空気部の", /*#__PURE__*/React.createElement("strong", null, "並列"), "として加算。正答(4) 5:3）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式タブ・部分挿入）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R07下"), /*#__PURE__*/React.createElement("td", null, "問17"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "誘電体を挿入した平行平板コンデンサ (a)各誘電体内の電界の大小と最大値 E_A1>E_A2>E_A3・9V/5d (b)蓄積エネルギー比 1.20倍（正答 (a)(5)・(b)(4)。", /*#__PURE__*/React.createElement("strong", null, "R05上問17・R03問17 と同じ問題文と図"), "。(a) は選択肢の不等号の向き、(b) は「B は A の何倍」と比の向きを変えたので、正答の番号が違う）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（R05上問17 と同じ解法）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R07上"), /*#__PURE__*/React.createElement("td", null, "問1"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "充電済 C＋未充電 2C を並列接続した後の全静電エネルギー（電荷再分配）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（解説 3節 電荷再分配）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06下"), /*#__PURE__*/React.createElement("td", null, "問1"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "2種類の誘電体を挿入したコンデンサに蓄えられる電荷"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（セクション3 解法カード）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06下"), /*#__PURE__*/React.createElement("td", null, "問17"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "並列2個の平行平板コンデンサ (a)初期の合計電荷 9.7×10⁻⁸C (b)スイッチ開放後に右側の電極間隔を広げると左側が絶縁破壊する電圧 2.5×10³V（正答 (a)(3)・(b)(2)。", /*#__PURE__*/React.createElement("strong", null, "開放後は電荷保存"), "。H28問17 と同じ問題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（電荷保存・直並列）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06上"), /*#__PURE__*/React.createElement("td", null, "問1"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "誘電体を挿入した平行平板コンデンサ内の等", /*#__PURE__*/React.createElement(Term, null, "電位"), "線分布（正解は空気層側が密の図・H18問2† と同一問題の再出題＝正答番号は別）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 4節 等電位線の読み方・公式 7節 境界条件）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06上"), /*#__PURE__*/React.createElement("td", null, "問17"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "Δ結線コンデンサの Y 変換＋直並列合成（(a) C_Y=3C_Δ=9μF・(b) 4.8μF・R05下問17／初出 H27問16 と同一問題＝3回出題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 2節 Δ→Y変換）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R05下"), /*#__PURE__*/React.createElement("td", null, "問1"), /*#__PURE__*/React.createElement("td", null, "論説"), /*#__PURE__*/React.createElement("td", null, "比誘電率 εr で満たし", /*#__PURE__*/React.createElement("strong", null, "電圧一定"), "の平行平板コンデンサ。E=V/d は εr に無関係で C・Q・W は εr に比例（誤りの組合せ。正答(1)）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（V一定 vs Q一定）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R05下"), /*#__PURE__*/React.createElement("td", null, "問17"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "Δ結線コンデンサの Y 変換＋直並列合成（R06上問17 と数値まで同一・初出 H27問16＝3回出題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 2節 Δ→Y変換）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R05上"), /*#__PURE__*/React.createElement("td", null, "問1"), /*#__PURE__*/React.createElement("td", null, "穴埋"), /*#__PURE__*/React.createElement("td", null, "比誘電率が異なる2つの並列コンデンサの E・D・Q の式（E=V₀/d は共通・D=ε₀εᵣE と Q=DS で分かれる・H21問1 と同一問題の再出題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 1節 E=V/d・公式 7節 D=εE と境界条件の表）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R05上"), /*#__PURE__*/React.createElement("td", null, "問17"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "誘電体を挿入した平行平板コンデンサの特性（R03問17 と同じ問題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R04下"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "論説"), /*#__PURE__*/React.createElement("td", null, "C 2個の並列（図1）と直列（図2）の比較5択（誤り＝「4個直列でエネルギーが図1と等しい」）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 2節・5節 比較表）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R04上"), /*#__PURE__*/React.createElement("td", null, "問1"), /*#__PURE__*/React.createElement("td", null, "論説"), /*#__PURE__*/React.createElement("td", null, "平行板コンデンサ（", /*#__PURE__*/React.createElement("strong", null, "電圧一定"), "）の等電位面・電荷・電界・電束密度・静電エネルギー。誤りは「電界が ε に依存」＝E=V/d で ε に無関係（正答(3)）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（V一定 vs Q一定）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R04上"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "C₁=4μF と C₂=2μF を直列に 6V で充電 → 電源から切離し → 同極性で並列接続したときの端子電圧（", /*#__PURE__*/React.createElement("strong", null, "電荷保存"), "。正答(3) 8/3V）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（解説 3節 つなぎ替えの図）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R04上"), /*#__PURE__*/React.createElement("td", null, "問10"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "コンデンサに蓄えられる静電エネルギーの変化"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（セクション4 限界的練習）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R04上"), /*#__PURE__*/React.createElement("td", null, "問17"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "誘電率の異なるコンデンサの直列接続"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R03"), /*#__PURE__*/React.createElement("td", null, "問1"), /*#__PURE__*/React.createElement("td", null, "穴埋"), /*#__PURE__*/React.createElement("td", null, "比誘電率の異なる2誘電体を充填した平行板コンデンサ（電圧一定）。電気力線の密度比＝1倍・電束の比＝εr1/εr2 倍・全電束＝Q（ガウスの法則。正答(1)）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（D と E の使い分け）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R03"), /*#__PURE__*/React.createElement("td", null, "問17"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "誘電体を挿入した平行平板コンデンサの特性（R05上問17 で同じ問題が再出題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R02"), /*#__PURE__*/React.createElement("td", null, "問17"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "3種の平行平板コンデンサの電界の強さ E=V/d の大小比較と絶縁破壊電圧 E_m×d の大小比較（同一電圧なら εᵣ は E に効かないのが急所）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 1節 E=V/d。絶縁破壊電界の値は問題文で与えられる）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R01"), /*#__PURE__*/React.createElement("td", null, "問2"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "極板間距離と比誘電率が異なる平行板コンデンサの組合せに 10kV を印加したときの内部電界 E_A・E_B（直列部の εr が等しく合計 10mm なので E=V/d に帰着。正答(3) ともに 1.0kV/mm）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（直列の電界配分）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "H30"), /*#__PURE__*/React.createElement("td", null, "問17"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "平行平板コンデンサの誘電体挿入"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "H29"), /*#__PURE__*/React.createElement("td", null, "問2"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "平行平板コンデンサの静電エネルギー"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "H28"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "1μF のコンデンサ3個の直並列回路に加えられる最大電圧"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（解説 セクション4 勘違い④）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "H26"), /*#__PURE__*/React.createElement("td", null, "問1"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "平行平板コンデンサの導体板挿入"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "H18"), /*#__PURE__*/React.createElement("td", null, "問17†"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "金属板 11 枚を 1 枚おきに接続した積層コンデンサ（すき間 10 個の並列）＋静電エネルギー"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 4節 積層型）")))), /*#__PURE__*/React.createElement("p", {
   style: {
     fontSize: 13,
     color: "var(--ink-soft)"
