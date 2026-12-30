@@ -1006,6 +1006,7 @@ table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--b
   font-weight: 600;
 }
 .glossary-gist-label { display: inline-block; margin-right: 8px; font-size: 11px; font-weight: 700; color: var(--accent-ink); }
+.glossary-learn { display: inline-block; padding: 10px 0; font-weight: 700; color: var(--accent-ink); }
 .term-pop .term-pic { float: right; width: 96px; margin: 0 0 4px 10px; }
 .term-pop-gist { display: block; margin-bottom: 4px; font-weight: 700; }
 .term-pop-cap { display: block; clear: both; margin-top: 6px; font-size: 11px; line-height: 1.5; color: var(--ink-mute); }
@@ -2640,6 +2641,7 @@ window.WIKI_DATA = {
     { term: "サセプタンス", reading: "SUSCEPTANCE", letter: "さ",
       def: "アドミタンスの虚部。Y = G + jB の B [S]。コンデンサの方向（正）・コイルの方向（負）でサインが変わる。" },
     { term: "重ね合わせの理", reading: "SUPERPOSITION", letter: "さ",
+      learn: { page: "dc-circuit", tab: "explain", anchor: "superposition", label: "重ね合わせの原理の解き方" },
       def: "線形回路で複数電源があるとき、各電源単独で計算した値の代数和が全体の応答になる。電源以外を「短絡（電圧源）」「開放（電流源）」にして計算。" },
     { term: "整流回路", reading: "RECTIFIER CIRCUIT", letter: "さ",
       def: "交流を直流に変換する回路。半波・全波・ブリッジ・三相全波があり、平均値・実効値・脈動率がそれぞれ異なる。" },
@@ -2746,6 +2748,7 @@ window.WIKI_DATA = {
     { term: "単位法", reading: "PER-UNIT SYSTEM", letter: "た",
       def: "基準値（ベース値）で各量を正規化する表現方法。電力系統の解析でよく使われる。" },
     { term: "テブナンの定理", reading: "THEVENIN", letter: "た",
+      learn: { page: "dc-circuit", tab: "explain", anchor: "thevenin", label: "テブナンの定理の解き方" },
       def: "任意の線形2端子網は、開放端電圧Vthを持つ電圧源と等価内部抵抗Rthの直列回路に置換できる。Rth計算時は電圧源短絡・電流源開放。" },
     { term: "電界", reading: "ELECTRIC FIELD", letter: "た",
       def: "単位正電荷に働く力の場。E = F/q [V/m]（一様な電界なら E = V/d。d は電界の向きの距離）。静電気の問題の基本量。電位の空間的な傾きにマイナスを付けたもの（E = −dV/dx）でもある。向きと大きさがどこでも同じ電界を平等電界という（平行平板コンデンサの極板間など）。" },
@@ -2852,6 +2855,7 @@ window.WIKI_DATA = {
     { term: "内部抵抗", reading: "INTERNAL RESISTANCE", letter: "な",
       def: "電源や計器が持つ理想的でない抵抗成分。電流が流れると内部抵抗で電圧降下が生じ、端子電圧が起電力より低下する。" },
     { term: "ノートンの定理", reading: "NORTON", letter: "な",
+      learn: { page: "dc-circuit", tab: "explain", anchor: "norton", label: "ノートンの定理の解き方" },
       def: "任意の線形2端子網を、短絡電流Isc・並列内部抵抗Rnの電流源に置換できる。テブナン（開放電圧Vth・内部抵抗Rth）と相互変換可能：Isc = Vth/Rth、Rn = Rth。" },
     { term: "二電力計法", reading: "TWO WATTMETER METHOD", letter: "な",
       def: "三相3線式の電力測定法。2台の電力計の和 P = W₁ + W₂ で全電力を測定。力率角>60°では一方がマイナスを示すが必ず代数和をとる。" },
@@ -2974,6 +2978,7 @@ window.WIKI_DATA = {
     { term: "無効電力", reading: "REACTIVE POWER", letter: "ま",
       def: "エネルギーを蓄放するだけで仕事をしない電力。Q = VI·sinφ [var]。コイルは正、コンデンサは負の無効電力を持つ。" },
     { term: "ミルマンの定理", reading: "MILLMAN", letter: "ま",
+      learn: { page: "dc-circuit", tab: "learn", anchor: "millman-drills", label: "ミルマンの定理の解き方" },
       def: "並列接続された複数電圧源の合成電圧を求める定理。V = ΣVk/Rk ÷ Σ(1/Rk)。不平衡三相回路の中性点電位計算で使用。" },
     { term: "MOSFET", reading: "MOSFET", letter: "ま",
       def: "金属－酸化膜－半導体構造のFET。ゲートが絶縁膜で隔てられ入力インピーダンスが極めて高い。エンハンスメント形とデプレション形がある。" },
@@ -83848,6 +83853,9 @@ const TrendsPage = ({
     onClick: () => onNav('glossary')
   }, "用語集 →")));
 };
+
+// 用語集の learn（解き方の節の場所）を #ページ:タブ:節 の形にする。検索の「解き方」の結果（riron-app.jsx）も使う
+const learnHash = l => `${l.page}:${l.tab}:${l.anchor}`;
 const GlossaryPage = ({
   onNav,
   target
@@ -83927,7 +83935,10 @@ const GlossaryPage = ({
     className: "glossary-gist"
   }, /*#__PURE__*/React.createElement("span", {
     className: "glossary-gist-label"
-  }, "ひとことで："), g.gist), g.def)))), /*#__PURE__*/React.createElement("div", {
+  }, "ひとことで："), g.gist), g.def, g.learn && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("a", {
+    className: "glossary-learn",
+    href: '#' + learnHash(g.learn)
+  }, g.learn.label, "を読む →")))))), /*#__PURE__*/React.createElement("div", {
     className: "page-nav"
   }, /*#__PURE__*/React.createElement("a", {
     className: "nav-prev",
@@ -84921,6 +84932,7 @@ Object.assign(window, {
   SemiconductorPage,
   TrendsPage,
   GlossaryPage,
+  learnHash,
   FormulaListPage,
   CircuitPatternsPage
 });
@@ -85339,8 +85351,31 @@ const BODY_SEARCH = WikiBodySearch.make({
   },
   fold: s => s.normalize('NFKC')
 });
+
+/* 用語集の learn（解き方の節の場所）を、節へ直接着く結果にする。用語の結果は定義だけの用語集へ着くので、
+   「テブナン」で引いても解き方に届かなかった。
+   検索語は空白で区切って全部の語が当たればよい（「テブナン 解き方」）。英字の読みは4文字以上の前方一致だけ
+   （「OR」が NORTON に当たるのを防ぐ）。出すのは検索語が用語の名前かラベルに当たったときだけ。定義文に当たっただけの用語（ノートンの定義の中のテブナンなど）では出さない */
+function learnHits(data, lower, norm) {
+  if (lower.length < 2) return []; /* 「の」1文字で全部の解き方が先頭に並ぶのを防ぐ */
+  const pages = data.chapters.flatMap(ch => ch.pages);
+  const words = lower.split(/\s+/);
+  const hit = g => words.every(w => norm(`${g.term} ${g.learn.label}`).includes(w) || w.length >= 4 && norm(g.reading).startsWith(w));
+  return data.glossary.filter(g => g.learn && hit(g)).map(g => {
+    const p = pages.find(x => x.id === g.learn.page);
+    return {
+      kind: '解き方',
+      title: g.learn.label,
+      titleHtml: g.learn.label,
+      id: g.learn.page,
+      hash: learnHash(g.learn),
+      context: p ? `${p.num} ${p.title}` : ''
+    };
+  });
+}
 function searchIndex(idx, q, data) {
-  if (!q || !q.trim()) return [];
+  q = (q || '').trim(); /* 前後の空白（全角も）が付くと、用語・ページ名に1件も当たらなかった */
+  if (!q) return [];
   // 全角英数（ｒｍｓ・Ｚ）と半角を同じに扱う。NFKC は Φ・Ω などのギリシャ文字は変えない
   const norm = s => s.normalize('NFKC').toLowerCase();
   const lower = norm(q);
@@ -85351,7 +85386,7 @@ function searchIndex(idx, q, data) {
       titleHtml: i.title.replace(re, '<mark>$1</mark>')
     };
   });
-  return BODY_SEARCH.search(head, q, data);
+  return learnHits(data, lower, norm).concat(BODY_SEARCH.search(head, q, data));
 }
 
 /* ============================================================
@@ -90098,6 +90133,14 @@ const App = () => {
     searchResults: searchResults,
     onSearchFocus: () => BODY_SEARCH.warm(data),
     onSearchSelect: r => {
+      /* 解き方の結果は #ページ:タブ:節 へ飛ぶ。節までのスクロールは PageTabs が受け持つ */
+      if (r.hash) {
+        setPage(r.id);
+        /* もう同じ節を開いているときは hash が変わらず動かないので、知らせだけ送る */
+        if (location.hash === '#' + r.hash) window.dispatchEvent(new HashChangeEvent('hashchange'));else location.hash = r.hash;
+        setSearchQuery('');
+        return;
+      }
       if (r.anchor) setGloTarget(prev => ({
         term: r.anchor,
         n: (prev ? prev.n : 0) + 1
