@@ -1287,6 +1287,14 @@ table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--b
 .fl .cs-table th, .fl .cs-table td { white-space: nowrap; padding: 7px 5px; }
 .fl .cs-eq p { font-size: 14px; line-height: 1.7; margin: 8px 0 0; }
 @container (min-width: 620px) { .cs-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; } }
+/* === 電位を高さで見る図（直流回路 解説タブ 5節 PotentialLab。.fl .cl .cs の部品を使い回す）=== */
+.pt-meter { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.pt-meter > div { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.pt-meter > div span { width: 2em; font-size: 14px; font-weight: 700; }
+.pt-meter button { min-width: 48px; border: 1px solid var(--rule); border-radius: 8px; background: var(--bg); font-size: 14px; }
+.pt-meter button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); font-weight: 700; }
+.fl .pt-meter p[aria-live] { font-size: 14px; line-height: 1.7; margin: 8px 0 0; }
+.pt-meter p strong { font-size: 20px; }
 @media (prefers-reduced-motion: reduce) { .fl-picks button { transition: none; } }
 
   </style>
@@ -51547,6 +51555,745 @@ const SpPowerSquare = () => {
     fill: "var(--accent-ink)"
   }, "0.64"));
 };
+
+/* 解説タブ 5節: 直流回路の電位を土地の高さで描き、点の高さを予想してから電源を入れる図。
+   点は [横, 奥行き, 節点名]。隣どうしの節点名が違えば、その間が抵抗。抵抗の箱の横の長さは 1 Ω＝30 で比例させてあるので、
+   坂の傾き（高さの差÷長さ）が電流になる。potRes は長さで抵抗を引くので、値を変えるときは点の座標も合わせる。
+   予想の高さから始めて、点の高さを「入る電流−出る電流」に比例して動かす（potSettle）。t＝1 で答えにぴったり合わせる。
+   粒は 1 C。粒の数は I×8、1周は 8 秒なので、1 A なら1秒に1粒が通る。枝の通過時間をそろえてあるので、合流しても間隔が崩れない */
+const POT_SER = [[0, .2, "A"], [0, 1, "A"], [18, 1, "A"], [48, 1, "B"], [78, 1, "B"], [138, 1, "C"], [168, 1, "C"], [258, 1, "G"], [300, 1, "G"]];
+const POT_SC = [{
+  name: "直列",
+  res: [{
+    o: 1,
+    a: "A",
+    b: "B"
+  }, {
+    o: 2,
+    a: "B",
+    b: "C"
+  }, {
+    o: 3,
+    a: "C",
+    b: "G"
+  }],
+  free: ["B", "C"],
+  ans: [10, 6],
+  span: 10.6,
+  I: 2,
+  pre: [[0, .2, "A"]],
+  br: [POT_SER],
+  pat: [0],
+  post: [[300, 1, "G"], [300, 0, "G"], [0, 0, "G"], [0, .2, "G"]],
+  ask: "12\xA0V の電源に、1\xA0Ω・2\xA0Ω・3\xA0Ω を1列につないだ。",
+  eq: [["道が1本なので、電流はどこも同じ", "I＝12÷(1＋2＋3)＝2\xA0A"], ["抵抗ごとに、I×R だけ下がる（電圧降下）", "2×1＝2\xA0V、2×2＝4\xA0V、2×3＝6\xA0V"], ["A から順に下る", "B＝12−2＝10\xA0V、C＝10−4＝6\xA0V"]],
+  end: "電流が同じなので、3つの坂の傾きも同じ。抵抗を通っても電流は減らない。下がるのは高さ（電位）。"
+}, {
+  name: "並列",
+  res: [{
+    o: 2,
+    a: "A",
+    b: "B"
+  }, {
+    o: 3,
+    a: "B",
+    b: "G"
+  }, {
+    o: 6,
+    a: "B",
+    b: "G"
+  }],
+  free: ["B"],
+  ans: [6],
+  span: 6,
+  I: 3,
+  pre: [[0, .2, "A"], [0, 1, "A"], [12, 1, "A"], [72, 1, "B"], [88, 1, "B"]],
+  br: [[[88, 1, "B"], [88, .4, "B"], [102, .4, "B"], [192, .4, "G"], [300, .4, "G"]], [[88, 1, "B"], [102, 1, "B"], [282, 1, "G"], [300, 1, "G"], [300, .4, "G"]]],
+  pat: [0, 1, 0],
+  post: [[300, .4, "G"], [300, 0, "G"], [0, 0, "G"], [0, .2, "G"]],
+  ask: "2\xA0Ω の先の B で、道が2つに分かれる。手前が 3\xA0Ω、奥が 6\xA0Ω。",
+  eq: [["3\xA0Ω と 6\xA0Ω をまとめる", "3×6÷(3＋6)＝2\xA0Ω"], ["電源から出る電流", "I＝12÷(2＋2)＝3\xA0A"], ["B の高さ", "B＝12−3×2＝6\xA0V"], ["2つの道は、同じ 6\xA0V を下る", "6÷3＝2\xA0A、6÷6＝1\xA0A（合わせて 3\xA0A）"]],
+  end: "両端の高さの差が同じなら、抵抗の小さい道ほど坂が急で、電流が大きい。"
+}, {
+  name: "ブリッジ",
+  res: [{
+    o: 2,
+    a: "A",
+    b: "C"
+  }, {
+    o: 4,
+    a: "C",
+    b: "G",
+    up: true
+  }, {
+    o: 3,
+    a: "A",
+    b: "D"
+  }, {
+    o: 1,
+    a: "D",
+    b: "G"
+  }],
+  free: ["C", "D"],
+  ans: [8, 3],
+  span: 8,
+  I: 5,
+  pre: [[0, .2, "A"], [0, .5, "A"]],
+  br: [[[0, .5, "A"], [72, .5, "A"], [162, .5, "D"], [192, .5, "D"], [222, .5, "G"], [300, .5, "G"]], [[0, .5, "A"], [0, 1, "A"], [12, 1, "A"], [72, 1, "C"], [102, 1, "C"], [222, 1, "G"], [300, 1, "G"], [300, .5, "G"]]],
+  pat: [0, 1, 0, 1, 0],
+  post: [[300, .5, "G"], [300, 0, "G"], [0, 0, "G"], [0, .2, "G"]],
+  ask: "電源の先で、道が2つに分かれる。奥は 2\xA0Ω と 4\xA0Ω、手前は 3\xA0Ω と 1\xA0Ω。知りたいのは C と D の高さの差。",
+  eq: [["奥の道の電流と C の高さ", "12÷(2＋4)＝2\xA0A、C＝12−2×2＝8\xA0V"], ["手前の道の電流と D の高さ", "12÷(3＋1)＝3\xA0A、D＝12−3×3＝3\xA0V"], ["高さの差", "C−D＝8−3＝5\xA0V"]],
+  end: "どちらの道も両端が 12\xA0V と 0\xA0V に決まっているので、別々に計算できる。C と D が同じ高さになる（ブリッジの平衡）のは、向かい合う抵抗の積が等しいとき。ここでは 2×1＝2 と 4×3＝12 なので、平衡していない。平衡していなければ、C と D の間を抵抗でつなぐと電流が流れ、C と D の高さも変わる。"
+}, {
+  name: "断線",
+  res: [{
+    o: 1,
+    a: "A",
+    b: "B"
+  }, {
+    o: 2,
+    a: "B",
+    b: "C",
+    cut: true
+  }, {
+    o: 3,
+    a: "C",
+    b: "G"
+  }],
+  free: ["B", "C"],
+  ans: [12, 0],
+  span: 18,
+  I: 0,
+  pre: [[0, .2, "A"]],
+  br: [POT_SER],
+  pat: [0],
+  post: [[300, 1, "G"], [300, 0, "G"], [0, 0, "G"], [0, .2, "G"]],
+  ask: "「直列」と同じ回路で、2\xA0Ω の抵抗が途中で切れている。",
+  eq: [["道が切れているので、電流は 0", "I＝0\xA0A"], ["切れていない抵抗では、高さが下がらない", "0×1＝0\xA0V なので B＝12\xA0V、0×3＝0\xA0V なので C＝0\xA0V"], ["切れた所に、全部の差が出る", "B−C＝12\xA0V"]],
+  end: "「電流が 0 だから、どこも 0\xA0V」は間違い。道が1本（直列）で切れた所が1か所なら、部品を1つずつ測ったとき、切れた部品の両端にだけ電源の電圧が出る。並列の道がある回路では、切れた所の電圧は電源の電圧とは限らない。"
+}];
+const POT_E = 12,
+  POT_SEC = 4,
+  POT_LOOP = 8;
+const potNum = v => {
+  const x = Math.round(v * 100) / 100;
+  return (x < 0 ? "−" : "") + Math.abs(x);
+};
+const potSign = v => (Math.round(v * 100) > 0 ? "＋" : "") + potNum(v);
+const potVol = (s, h) => {
+  const V = {
+    A: POT_E,
+    G: 0
+  };
+  s.free.forEach((n, i) => {
+    V[n] = h[i];
+  });
+  return V;
+};
+const potAmp = (x, V) => x.cut ? 0 : (V[x.a] - V[x.b]) / x.o;
+const potKcl = (s, n, V) => {
+  let i = 0,
+    o = 0;
+  s.res.forEach(x => {
+    const a = potAmp(x, V);
+    if (x.b === n) {
+      if (a > 0) i += a;else o -= a;
+    }
+    if (x.a === n) {
+      if (a > 0) o += a;else i -= a;
+    }
+  });
+  return {
+    i,
+    o,
+    net: i - o
+  };
+};
+const potSettle = (s, from) => {
+  const N = 900,
+    d = s.span / N,
+    out = [from];
+  let v = from;
+  for (let k = 0; k < N; k++) {
+    const V = potVol(s, v);
+    v = v.map((x, j) => x + d * potKcl(s, s.free[j], V).net);
+    out.push(v);
+  }
+  out[N] = s.ans;
+  return out;
+};
+const potP = (x, z, h) => [24 + x * .74 + 58 * z, 268 - 84 * z - 12.5 * h];
+const potD = ps => "M" + ps.map(p => p.map(n => n.toFixed(1)).join(" ")).join("L");
+const potRes = (s, a, b) => s.res.find(x => x.a === a[2] && x.b === b[2] && x.o * 30 === b[0] - a[0]);
+const potPlace = (s, n) => {
+  if (n === "A") return [0, 1];
+  if (n === "G") return [150, 0];
+  for (const b of [s.pre, ...s.br]) for (let i = 1; i < b.length; i++) if (b[i][2] === n && b[i - 1][2] === n && b[i][1] === b[i - 1][1]) return [(b[i][0] + b[i - 1][0]) / 2, b[i][1]];
+  return null;
+};
+const potWt = (a, b) => Math.abs(a[0] - b[0]) + 130 * Math.abs(a[1] - b[1]);
+const potLen = p => p.slice(1).reduce((sum, b, i) => sum + potWt(p[i], b), 0);
+const potAlong = (s, p, u, V) => {
+  let d = u * potLen(p);
+  for (let i = 1; i < p.length; i++) {
+    const a = p[i - 1],
+      b = p[i],
+      w = potWt(a, b);
+    if (d <= w || i === p.length - 1) {
+      const f = w ? Math.min(1, d / w) : 0,
+        x = a[2] !== b[2] && potRes(s, a, b);
+      return x && x.cut ? null : potP(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, V[a[2]] + (V[b[2]] - V[a[2]]) * f);
+    }
+    d -= w;
+  }
+  return null;
+};
+const potSpot = (s, k, count, ph, V) => {
+  const b = s.br[s.pat[k % s.pat.length]],
+    lift = 90,
+    l1 = potLen(s.pre),
+    l2 = Math.max(...s.br.map(potLen)),
+    l3 = potLen(s.post);
+  let u = ((k / count + ph) % 1 + 1) % 1 * (lift + l1 + l2 + l3);
+  if (u < lift) return potP(0, .2, POT_E * u / lift);
+  u -= lift;
+  if (u < l1) return potAlong(s, s.pre, u / l1, V);
+  u -= l1;
+  if (u < l2) return potAlong(s, b, u / l2, V);
+  return potAlong(s, s.post, Math.min(1, (u - l2) / l3), V);
+};
+/* 札の置き場所。先に渡した札から順に、候補のうち重ならない最初の場所へ置く（どこも重なるなら、重なりが最小の場所） */
+const potPut = wants => {
+  const used = [],
+    wide = (t, z) => [...t].reduce((n, c) => n + (c === " " ? .28 : c === "." ? .3 : c > "\u3000" ? 1 : .68), 0) * z;
+  return wants.map(w => {
+    const W = Math.max(...w.t.map(t => wide(t, w.z))),
+      H = 14 * (w.t.length - 1) + w.z * 1.1;
+    let best = null;
+    for (const c of w.at) {
+      const L = c[2] === "start" ? c[0] : c[2] === "end" ? c[0] - W : c[0] - W / 2,
+        T = c[1] - w.z * .95;
+      const bad = used.reduce((n, u) => n + Math.max(0, Math.min(L + W, u[2]) - Math.max(L, u[0])) * Math.max(0, Math.min(T + H, u[3]) - Math.max(T, u[1])), 0) + (L < 0 || L + W > 320 ? 9999 : 0) + (T < 0 || T + H > 290 ? 9999 : 0);
+      if (!best || bad < best.bad) best = {
+        bad,
+        c,
+        box: [L, T, L + W, T + H]
+      };
+      if (!bad) break;
+    }
+    used.push(best.box);
+    return {
+      ...w,
+      x: best.c[0],
+      y: best.c[1],
+      a: best.c[2]
+    };
+  });
+};
+/* 粒だけを毎コマ描き直す。図が画面の外にある間は動かさない */
+const PotDots = ({
+  s,
+  electron,
+  run
+}) => {
+  const [ph, setPh] = useState(.02),
+    box = React.useRef(null);
+  React.useEffect(() => {
+    if (!run || !s.I) return undefined;
+    let raf = 0,
+      last = performance.now();
+    const tick = now => {
+      const d = Math.max(0, Math.min(100, now - last));
+      last = now;
+      const r = box.current && box.current.ownerSVGElement.getBoundingClientRect();
+      if (r && r.bottom > 0 && r.top < window.innerHeight) setPh(p => (p + (electron ? -1 : 1) * d / 1000 / POT_LOOP + 1) % 1);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [run, electron, s]);
+  const V = potVol(s, s.ans),
+    count = s.I * POT_LOOP;
+  return /*#__PURE__*/React.createElement("g", {
+    ref: box
+  }, Array.from({
+    length: count
+  }, (_, k) => {
+    const q = potSpot(s, k, count, ph, V);
+    return q && /*#__PURE__*/React.createElement("g", {
+      key: k
+    }, /*#__PURE__*/React.createElement("circle", {
+      cx: q[0],
+      cy: q[1],
+      r: "5.6",
+      fill: electron ? "var(--info)" : "var(--danger)"
+    }), /*#__PURE__*/React.createElement("path", {
+      d: `M${q[0] - 2.9} ${q[1]}h5.8${electron ? "" : "m-2.9 -2.9v5.8"}`,
+      stroke: "var(--bg-elev)",
+      strokeWidth: "1.6",
+      fill: "none"
+    }));
+  }));
+};
+const PotSvg = ({
+  s,
+  on,
+  done,
+  V,
+  guess,
+  electron,
+  run,
+  probe,
+  onPick
+}) => {
+  const h = n => V[n],
+    ink = {
+      fill: "none",
+      stroke: "var(--ink)",
+      strokeWidth: 3,
+      strokeLinecap: "round",
+      strokeLinejoin: "round"
+    };
+  const label = (key, x, y, text, size, anchor) => /*#__PURE__*/React.createElement("text", {
+    key: key,
+    x: x,
+    y: y,
+    fontSize: size || 13,
+    fontWeight: "700",
+    textAnchor: anchor || "middle",
+    fill: "var(--ink)",
+    stroke: "var(--bg-elev)",
+    strokeWidth: "3.5",
+    strokeLinejoin: "round",
+    style: {
+      paintOrder: "stroke"
+    }
+  }, text);
+  const wall = (key, a, b, ha, hb) => ha || hb ? /*#__PURE__*/React.createElement("path", {
+    key: key,
+    d: potD([potP(a[0], a[1], 0), potP(a[0], a[1], ha), potP(b[0], b[1], hb), potP(b[0], b[1], 0)]) + "Z",
+    style: {
+      fill: "color-mix(in oklab, var(--warn) 26%, transparent)"
+    }
+  }) : null;
+  const boxOf = (key, p, q) => /*#__PURE__*/React.createElement("g", {
+    key: key
+  }, /*#__PURE__*/React.createElement("path", _extends({
+    d: potD([p, q])
+  }, ink, {
+    strokeWidth: "13",
+    strokeLinecap: "butt"
+  })), /*#__PURE__*/React.createElement("path", _extends({
+    d: potD([p, q])
+  }, ink, {
+    stroke: "var(--bg-elev)",
+    strokeWidth: "8",
+    strokeLinecap: "butt"
+  })));
+  const labels = [];
+  const track = (p, id) => p.slice(1).map((b, i) => {
+    const a = p[i],
+      x = a[2] !== b[2] && potRes(s, a, b),
+      key = id + "-" + i;
+    if (!x) return /*#__PURE__*/React.createElement("g", {
+      key: key
+    }, wall("w", a, b, h(a[2]), h(b[2])), /*#__PURE__*/React.createElement("path", _extends({
+      d: potD([potP(a[0], a[1], h(a[2])), potP(b[0], b[1], h(b[2]))])
+    }, ink)));
+    const ha = h(x.a),
+      hb = h(x.b),
+      p1 = potP(a[0], a[1], ha),
+      p2 = potP(b[0], b[1], hb),
+      m = (a[0] + b[0]) / 2,
+      mx = (p1[0] + p2[0]) / 2,
+      my = (p1[1] + p2[1]) / 2;
+    if (x.cut) {
+      const l = [m - 9, a[1]],
+        r = [m + 9, a[1]],
+        y1 = potP(m, a[1], ha),
+        y2 = potP(m, a[1], hb),
+        far = Math.abs(ha - hb) > 3;
+      const my2 = Math.max(y1[1], y2[1]),
+        mid = (y1[1] + y2[1]) / 2;
+      labels.push({
+        t: ["2\xA0Ω 断線"],
+        z: 13,
+        at: [...(far ? [[y1[0] + 8, mid, "start"], [y1[0] - 8, mid, "end"]] : []), [y1[0] - 10, my2 + 30, "middle"], [y1[0], my2 + 46, "middle"], [y1[0], Math.min(y1[1], y2[1]) - 28, "middle"]]
+      });
+      return /*#__PURE__*/React.createElement("g", {
+        key: key
+      }, wall("w1", a, l, ha, ha), wall("w2", r, b, hb, hb), boxOf("b1", p1, potP(l[0], l[1], ha)), boxOf("b2", potP(r[0], r[1], hb), p2), Math.abs(ha - hb) > .8 && /*#__PURE__*/React.createElement("path", _extends({
+        d: potD([y1, y2])
+      }, ink, {
+        stroke: "var(--danger)",
+        strokeWidth: "1.6",
+        strokeDasharray: "2.5 4"
+      })));
+    }
+    const amp = potAmp(x, V),
+      L = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]),
+      ux = (p2[0] - p1[0]) / L * Math.sign(amp),
+      uy = (p2[1] - p1[1]) / L * Math.sign(amp);
+    const z = 1.2 + Math.min(12, Math.abs(amp)) * .55,
+      len = Math.min(13, L / 2 - 5),
+      tip = [mx + ux * len, my + uy * len],
+      w = 2.6 + z * .8;
+    const low = [[mx - 13, my + 30, "middle"], [mx - 14, my + 16, "end"]],
+      hx = p1[0] + (p2[0] - p1[0]) * (x.up ? .72 : .5),
+      hy = p1[1] + (p2[1] - p1[1]) * (x.up ? .72 : .5),
+      high = [[hx + 12, hy - 20, "start"], [hx + 14, hy - 6, "start"]]; // up：坂の上側を先に試す。手前の箱から離すため、低い方へ寄せる
+    labels.push({
+      t: on ? [`${x.o} Ω`, `${done ? potNum(amp) : Math.abs(amp).toFixed(1)} A`] : [`${x.o} Ω`],
+      z: 13,
+      at: [...(x.up ? [...high, ...low] : [...low, ...high]), [mx, my + 46, "middle"], [mx, my - 40, "middle"], [mx - 24, my - 14, "end"], [mx + 34, my + 26, "start"], [mx + 34, my - 34, "start"]]
+    });
+    return /*#__PURE__*/React.createElement("g", {
+      key: key
+    }, wall("w", a, b, ha, hb), boxOf("b", p1, p2), on && !done && Math.abs(amp) > .02 && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("path", _extends({
+      d: potD([[mx - ux * len, my - uy * len], tip])
+    }, ink, {
+      stroke: "var(--danger)",
+      strokeWidth: z,
+      strokeLinecap: "butt"
+    })), /*#__PURE__*/React.createElement("path", {
+      d: potD([[tip[0] + ux * w * 1.2, tip[1] + uy * w * 1.2], [tip[0] - uy * w, tip[1] + ux * w], [tip[0] + uy * w, tip[1] - ux * w]]) + "Z",
+      fill: "var(--danger)"
+    })));
+  });
+  const parts = [track(s.br[s.br.length - 1], "far"), track(s.pre, "pre"), s.br.length > 1 ? track(s.br[0], "near") : null, track(s.post, "post")];
+  const b0 = potP(0, .2, 0),
+    b1 = potP(0, .2, POT_E),
+    by = (b0[1] + b1[1]) / 2;
+  // 点線の当たり判定は1枚にまとめ、押した所に近い点を動かす（点ごとに分けると、重なった所で別の点が動く）
+  const pick = ev => {
+    const m = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(ev.currentTarget.ownerSVGElement.getScreenCTM().inverse());
+    const near = s.free.map((n, k) => {
+      const q = potPlace(s, n),
+        z = potP(q[0], q[1], 0);
+      return {
+        k,
+        d: Math.abs(z[0] - m.x),
+        v: Math.round((z[1] - m.y) / 12.5)
+      };
+    }).sort((a, b) => a.d - b.d)[0];
+    if (near.d < 26) onPick(near.k, near.v);
+  };
+  return /*#__PURE__*/React.createElement("svg", {
+    viewBox: "0 0 320 290",
+    role: "img",
+    "aria-label": `電位を高さで描いた回路「${s.name}」。${on ? "" : "予想では、"}A は 12 V、${s.free.map(n => `${n} は ${potNum(h(n))} V`).join("、")}、G は 0 V`
+  }, /*#__PURE__*/React.createElement("path", {
+    d: potD([potP(-12, -.08, 0), potP(-12, 1.1, 0), potP(310, 1.1, 0), potP(310, -.08, 0)]) + "Z",
+    fill: "var(--bg-sunken)"
+  }), parts, /*#__PURE__*/React.createElement("path", _extends({
+    d: potD([b0, b1])
+  }, ink)), /*#__PURE__*/React.createElement("rect", {
+    x: b0[0] - 13,
+    y: by - 9,
+    width: "26",
+    height: "18",
+    fill: "var(--bg-elev)"
+  }), /*#__PURE__*/React.createElement("path", _extends({
+    d: `M${b0[0] - 12} ${by - 5}h24`
+  }, ink, {
+    strokeWidth: "2.4"
+  })), /*#__PURE__*/React.createElement("path", _extends({
+    d: `M${b0[0] - 6} ${by + 5}h12`
+  }, ink, {
+    strokeWidth: "5.5"
+  })), done && s.I > 0 && /*#__PURE__*/React.createElement(PotDots, {
+    s: s,
+    electron: electron,
+    run: run
+  }), ["A", ...s.free, "G"].map(n => {
+    const q = potPlace(s, n),
+      y = potP(q[0], q[1], h(n)),
+      k = s.free.indexOf(n),
+      ask = !on && k >= 0;
+    return /*#__PURE__*/React.createElement("g", {
+      key: n
+    }, ask && /*#__PURE__*/React.createElement("path", _extends({
+      d: potD([potP(q[0], q[1], 0), potP(q[0], q[1], POT_E)]) + Array.from({
+        length: 7
+      }, (_, j) => {
+        const z = potP(q[0], q[1], j * 2);
+        return `M${z[0] - 3} ${z[1]}h6`;
+      }).join("")
+    }, ink, {
+      strokeWidth: "1.2",
+      strokeDasharray: "2 3"
+    })), on && k >= 0 && /*#__PURE__*/React.createElement("circle", {
+      cx: potP(q[0], q[1], guess[k])[0],
+      cy: potP(q[0], q[1], guess[k])[1],
+      r: "7.5",
+      fill: "none",
+      stroke: "var(--ink)",
+      strokeWidth: "1.6",
+      strokeDasharray: "2.4 2.4"
+    }), done && ["赤", "黒"].map((c, j) => probe[j] === n && /*#__PURE__*/React.createElement("g", {
+      key: c
+    }, /*#__PURE__*/React.createElement("path", _extends({
+      d: potD([y, [y[0] + (j ? 6 : -6), y[1] + (n === "G" ? -19 : 19)]])
+    }, ink, {
+      stroke: j ? "var(--ink)" : "var(--danger)",
+      strokeWidth: "4"
+    })))), /*#__PURE__*/React.createElement("circle", {
+      cx: y[0],
+      cy: y[1],
+      r: ask ? 7.5 : 4.5,
+      fill: ask ? "var(--danger)" : "var(--ink)"
+    }));
+  }), potPut([{
+    t: ["G 0 V"],
+    z: 14,
+    at: [[...potP(150, 0, 0), "middle"]].map(q => [q[0], q[1] + 18, q[2]])
+  }, {
+    t: ["12 V"],
+    z: 13,
+    at: [[2, by - 14, "start"]]
+  }, ...["A", ...s.free].map(n => {
+    const q = potPlace(s, n),
+      y = potP(q[0], q[1], h(n)),
+      at = [[y[0] + 2, y[1] - 10, "start"], [y[0] - 5, y[1] + 21, "end"], [y[0] + 9, y[1] + 19, "start"], [y[0] - 5, y[1] - 10, "end"], [y[0] + 12, y[1] + 5, "start"], [y[0] - 12, y[1] + 5, "end"]];
+    return {
+      t: [`${n} ${on && !done && n !== "A" ? h(n).toFixed(1) : potNum(h(n))} V`],
+      z: 14,
+      at: n === "A" ? [at[3], at[0]] : n === "D" ? [at[1], at[2], at[5], at[4], at[0], at[3]] : at
+    };
+  }), ...(done ? ["赤", "黒"] : []).map((c, j) => {
+    const q = potPlace(s, probe[j]),
+      y = potP(q[0], q[1], h(probe[j])),
+      d = j ? 1 : -1,
+      g = probe[j] === "G";
+    return {
+      t: [c],
+      z: 13,
+      at: [[y[0] + 9 * d, y[1] + (g ? -23 : 32), "middle"], [y[0] + 17 * d, y[1] + (g ? -14 : 24), "middle"]]
+    };
+  }), ...labels]).map((w, k) => w.t.map((t, m) => label(k + "-" + m, w.x, w.y + 14 * m, t, w.z, w.a))), !on && /*#__PURE__*/React.createElement("rect", {
+    x: "90",
+    y: "24",
+    width: "150",
+    height: "224",
+    fill: "transparent",
+    style: {
+      cursor: "pointer"
+    },
+    onClick: pick
+  }));
+};
+const PotentialLab = () => {
+  const [i, setI] = useState(0),
+    [on, setOn] = useState(false),
+    [guess, setGuess] = useState([4, 4]),
+    [t, setT] = useState(0),
+    [play, setPlay] = useState(0);
+  const [electron, setElectron] = useState(false),
+    [hold, setHold] = useState(false),
+    [moved, setMoved] = useState(false),
+    [probe, setProbe] = useState(["B", "C"]),
+    stage = React.useRef(null),
+    go = React.useRef(null);
+  const s = POT_SC[i],
+    done = on && t === 1,
+    g = s.free.map((_, k) => guess[k]);
+  const path = React.useMemo(() => potSettle(s, g), [i, ...g]);
+  const calm = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  React.useEffect(() => {
+    if (!play) return undefined;
+    if (calm()) {
+      setT(1);
+      setHold(true);
+      return undefined;
+    }
+    let raf = 0;
+    const t0 = performance.now();
+    const tick = now => {
+      const v = Math.min(1, Math.max(0, (now - t0) / 1000 / POT_SEC));
+      setT(v);
+      if (v < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [play]);
+  const start = () => {
+    setOn(true);
+    setT(0);
+    setPlay(play + 1);
+    if (stage.current) stage.current.scrollIntoView({
+      block: "nearest"
+    });
+  };
+  const back = () => {
+    setOn(false);
+    setT(0);
+    setPlay(0);
+  };
+  const keep = () => {
+    if (go.current) go.current.focus({
+      preventScroll: true
+    });
+  }; // 押したボタンが消えても、キーボードの位置を操作部に残す
+  const scene = n => {
+    setI(n);
+    setGuess([4, 4]);
+    setElectron(false);
+    setHold(false);
+    setMoved(false);
+    const f = POT_SC[n].free;
+    setProbe(f.length > 1 ? f : ["A", "B"]);
+    back();
+  };
+  const put = (k, v) => {
+    setMoved(true);
+    setGuess(guess.map((x, j) => j === k ? Math.max(0, Math.min(POT_E, v)) : x));
+  };
+  const V = potVol(s, on ? path[Math.round(Math.pow(t, 1.7) * 900)] : g),
+    G = potVol(s, g),
+    F = potVol(s, s.ans),
+    hit = g.every((x, k) => x === s.ans[k]);
+  const say = !on ? `${s.ask}A は 12 V、G（グランド）は 0 V。${s.free.join(" と ")} は何 V になるか。` : !done ? "予想した高さから始める。矢印は電流で、太いほど大きい。入る量と出る量が違う点は、電荷がたまったり減ったりして、高さが変わる。" : (hit ? "予想どおり。どの点でも、入る電流と出る電流が等しくなる高さは、これ1組だけ。" : `${moved ? "予想は" : "高さを動かさずに電源を入れたので、始まりは"} ${s.free.map((n, k) => `${n} ${g[k]} V`).join("、")}。` + s.free.map(n => {
+    const k = potKcl(s, n, G);
+    const j = s.free.indexOf(n);
+    return Math.abs(k.net) < 1e-9 ? path.some(v => Math.abs(v[j] - g[j]) > .005) ? `${n} は始めは出入りが等しいが、つながっている隣の点が動くので、一緒に動く。` : `${n} は始めから合っていて、動かない。` : `${n} には ${potNum(k.i)} A 入って ${potNum(k.o)} A 出るので、${k.net > 0 ? "＋の電荷がたまって電位が上がり" : "＋の電荷が足りなくなって電位が下がり"}始める。`;
+  }).join("") + "入る量と出る量が等しくなった所で止まった。") + (electron ? "電子は−の電荷なので、抵抗の中を電位の低い方から高い方へ動く。" : "");
+  const cell = (x, U) => `${potNum(U[x.a] - U[x.b])} V・${potNum(potAmp(x, U))} A`,
+    names = ["A", ...s.free, "G"],
+    diff = F[probe[0]] - F[probe[1]];
+  return /*#__PURE__*/React.createElement("div", {
+    className: "fl"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "fl-card"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "fl-seg",
+    role: "group",
+    "aria-label": "回路"
+  }, POT_SC.map((x, n) => /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    key: n,
+    "aria-pressed": n === i,
+    onClick: () => scene(n)
+  }, x.name))), /*#__PURE__*/React.createElement("div", {
+    className: "cs-body"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "fl-stage cs-stage",
+    ref: stage
+  }, /*#__PURE__*/React.createElement(PotSvg, {
+    s: s,
+    on: on,
+    done: done,
+    V: V,
+    guess: g,
+    electron: electron,
+    run: !hold,
+    probe: probe,
+    onPick: put
+  }), /*#__PURE__*/React.createElement("p", {
+    className: "fl-note cs-count"
+  }, !on ? "赤い点が、予想する高さ" : s.free.map(n => {
+    const k = potKcl(s, n, V);
+    return done ? `${n}：入る ${potNum(k.i)} A＝出る ${potNum(k.o)} A` : `${n}：入 ${k.i.toFixed(1)} A、出 ${k.o.toFixed(1)} A`;
+  }).join("／"))), /*#__PURE__*/React.createElement("div", {
+    className: "cs-ctrl"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "fl-say",
+    "aria-live": "polite"
+  }, say), !on && /*#__PURE__*/React.createElement("div", {
+    className: "fl-sliders cs-guess"
+  }, s.free.map((n, k) => /*#__PURE__*/React.createElement("div", {
+    key: n,
+    role: "group",
+    "aria-label": n + " の予想"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    "aria-label": "1 V 下げる",
+    onClick: () => put(k, g[k] - 1)
+  }, "−"), /*#__PURE__*/React.createElement("label", null, /*#__PURE__*/React.createElement("span", null, n, " の高さ"), /*#__PURE__*/React.createElement("output", null, g[k], "\xA0V"), /*#__PURE__*/React.createElement("input", {
+    type: "range",
+    min: "0",
+    max: "12",
+    step: "1",
+    value: g[k],
+    "aria-label": n + " の高さの予想",
+    onChange: ev => put(k, Number(ev.target.value))
+  })), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    "aria-label": "1 V 上げる",
+    onClick: () => put(k, g[k] + 1)
+  }, "＋")))), on && /*#__PURE__*/React.createElement("div", {
+    className: "fl-sliders"
+  }, /*#__PURE__*/React.createElement("label", null, /*#__PURE__*/React.createElement("span", null, "落ち着くまでの時間（ゆっくり表示）"), /*#__PURE__*/React.createElement("input", {
+    type: "range",
+    min: "0",
+    max: "1000",
+    step: "1",
+    value: Math.round(t * 1000),
+    "aria-label": "電源を入れてからの時間",
+    onChange: ev => {
+      setPlay(0);
+      setT(Number(ev.target.value) / 1000);
+    }
+  }))), /*#__PURE__*/React.createElement("div", {
+    className: "cs-btns"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    ref: go,
+    className: on ? "" : "cs-go",
+    onClick: start
+  }, on ? "もう一度動かす" : "この予想で電源を入れる"), on && /*#__PURE__*/React.createElement(React.Fragment, null, done && s.I > 0 && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => setHold(!hold)
+  }, hold ? "粒を動かす" : "粒を止める"), done && s.I > 0 && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    "aria-pressed": electron,
+    onClick: () => setElectron(!electron)
+  }, "電子の動きで見る"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => {
+      back();
+      keep();
+    }
+  }, "予想し直す"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "cs-go",
+    onClick: () => {
+      scene((i + 1) % POT_SC.length);
+      keep();
+    }
+  }, "次の回路へ"))))), /*#__PURE__*/React.createElement("table", {
+    className: "data-table cl-table cs-table"
+  }, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "高さの差・電流"), /*#__PURE__*/React.createElement("th", null, "予想値"), /*#__PURE__*/React.createElement("th", null, "実際の値"))), /*#__PURE__*/React.createElement("tbody", null, s.res.map(x => /*#__PURE__*/React.createElement("tr", {
+    key: x.o + x.a
+  }, /*#__PURE__*/React.createElement("td", null, x.o, "\xA0Ω（", x.a, "→", x.b, "）", x.cut ? "断線" : ""), /*#__PURE__*/React.createElement("td", null, on ? cell(x, G) : "—"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, done ? cell(x, F) : "？")))), s.free.map(n => /*#__PURE__*/React.createElement("tr", {
+    key: n
+  }, /*#__PURE__*/React.createElement("td", null, n, " に入る−出る"), /*#__PURE__*/React.createElement("td", {
+    "data-on": "true"
+  }, on ? potSign(potKcl(s, n, G).net) + " A" : "—"), /*#__PURE__*/React.createElement("td", {
+    "data-on": "true"
+  }, /*#__PURE__*/React.createElement("strong", null, done ? "0 A" : "？")))))), done && /*#__PURE__*/React.createElement("div", {
+    className: "cs-eq"
+  }, s.eq.map(([a, b], n) => /*#__PURE__*/React.createElement("p", {
+    key: n
+  }, "①②③④"[n], " ", a, "：", /*#__PURE__*/React.createElement("strong", null, b))), /*#__PURE__*/React.createElement("p", null, s.end)), done && /*#__PURE__*/React.createElement("div", {
+    className: "pt-meter"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "fl-ask"
+  }, "テスター（電圧計）を当てる"), ["赤", "黒"].map((c, j) => /*#__PURE__*/React.createElement("div", {
+    key: c,
+    role: "group",
+    "aria-label": c + "の棒を当てる点"
+  }, /*#__PURE__*/React.createElement("span", null, c), names.map(n => /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    key: n,
+    "aria-pressed": probe[j] === n,
+    onClick: () => setProbe(probe.map((x, k) => k === j ? n : x))
+  }, n)))), /*#__PURE__*/React.createElement("p", {
+    "aria-live": "polite"
+  }, /*#__PURE__*/React.createElement("strong", null, potSign(diff), "\xA0V"), "\u3000赤 ", probe[0], "（", potNum(F[probe[0]]), "\xA0V）− 黒 ", probe[1], "（", potNum(F[probe[1]]), "\xA0V）", diff < 0 ? "。赤の方が低いので−になる" : "")), /*#__PURE__*/React.createElement("p", {
+    className: "fl-note"
+  }, "高さは電位で、G を 0\xA0V と決めた。点線の丸は、予想した高さ。抵抗の箱の長さを Ω に比例させたので、坂の傾きが電流の大きさになる。＋の粒は 1\xA0C で、1\xA0A なら1秒に1粒が通る（実際に動くのは電子で、向きは逆。粒の速さは実物とは違う）。粒の数は電流に比例させた。電子の表示では、−の粒1つが −1\xA0C。予想の高さから動く様子は説明用で、実際は 0\xA0V から始まり、一瞬で落ち着く。電源の内部抵抗、配線の抵抗、テスターに流れる電流は 0 とする。")));
+};
 const DcCircuitExplainTab = ({
   onNav,
   switchTab
@@ -53933,7 +54680,9 @@ const DcCircuitExplainTab = ({
   }
 }, /*#__PURE__*/React.createElement(Eq, {
   tex: "V_1 = V \\cdot \\frac{R_1}{R_1 + R_2}, \\quad V_2 = V \\cdot \\frac{R_2}{R_1 + R_2}"
-})), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "電位計算手順"), ": グランド（基準点 = 0V）を定め、そこからの電位差を経路に沿って積み上げる。抵抗を通過するたびに V", /*#__PURE__*/React.createElement("sub", null, "降下"), " = IR を引く（電流と同方向の場合）。どの経路を選んでも答えは同じ（KVL の別表現）。"), /*#__PURE__*/React.createElement("h2", {
+})), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "電位計算手順"), ": グランド（基準点 = 0V）を定め、そこからの電位差を経路に沿って積み上げる。抵抗を通過するたびに V", /*#__PURE__*/React.createElement("sub", null, "降下"), " = IR を引く（電流と同方向の場合）。どの経路を選んでも答えは同じ（KVL の別表現）。"), /*#__PURE__*/React.createElement("h3", {
+  id: "potential-map"
+}, "動かして確かめる：電位を土地の高さで見る"), /*#__PURE__*/React.createElement("p", null, "電位を高さにすると、抵抗は坂、電圧は高さの差になる。各点の高さを予想してから電源を入れると、入る電流と出る電流が等しくなる高さ（KCL）で止まる。"), /*#__PURE__*/React.createElement(PotentialLab, null), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "図なしで解く（R04上問5）：R₁＝1\xA0Ω と R₂ の直列で、R₂ の両端は 100\xA0V、電流は 5\xA0A。同じ電源のまま、R₂ と並列に R₃＝5\xA0Ω をつなぐと、R₃ に流れる電流は何 A か"), /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, "つなぐ前の値から R₂＝100÷5＝20\xA0Ω、電源の電圧＝100＋1×5＝105\xA0V。"), /*#__PURE__*/React.createElement("li", null, "R₂ と R₃ の並列は 20×5÷(20＋5)＝4\xA0Ω。電源から出る電流は 105÷(1＋4)＝21\xA0A。"), /*#__PURE__*/React.createElement("li", null, "R₃ の両端は 105−1×21＝84\xA0V。よって 84÷5＝", /*#__PURE__*/React.createElement("strong", null, "16.8\xA0A（選択肢の (2)）"), "。")), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "20\xA0A（選択肢の (3)）になったとき"), "：R₂ の両端を 100\xA0V のままにして、100÷5 と計算している。R₃ をつなぐと R₁ を流れる電流が増え、R₁ の電圧降下も増えるので、100\xA0V から 84\xA0V に下がる。変わらないのは電源の 105\xA0V。"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "21\xA0A（(4)）になったとき"), "：電源から出る電流を答えている。このうち 4.2\xA0A（(1)）は R₂ へ分かれる。", /*#__PURE__*/React.createElement("strong", null, "26.3\xA0A（(5)）になったとき"), "：105÷4 と計算して、R₁＝1\xA0Ω を忘れている。")), /*#__PURE__*/React.createElement("h2", {
   id: "sign-convention"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -56127,7 +56876,7 @@ const DcCircuitLearnTab = ({
   }
 }, "出典: 電験王3（denken-ou.com）。直流回路は問5〜問7 の枠が中心の最頻出単元。本表は代表問題の抜粋（全出題の網羅ではない）。", /*#__PURE__*/React.createElement("br", null), /*#__PURE__*/React.createElement("strong", null, "カバー"), "列: ✅本ページ完結 ／ ⚠他テーマ参照 ／ △部分カバー"), /*#__PURE__*/React.createElement("table", {
   className: "data-table"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "年度"), /*#__PURE__*/React.createElement("th", null, "問"), /*#__PURE__*/React.createElement("th", null, "形式"), /*#__PURE__*/React.createElement("th", null, "何が問われたか"), /*#__PURE__*/React.createElement("th", null, "カバー"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R07下"), /*#__PURE__*/React.createElement("td", null, "問5"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "R₁=5Ω に R₂=4Ω∥R₃=8Ω を直列接続したときの消費電力の大小（分圧して P=V²/R で比較。正答(1) P₁>P₂>P₃）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（合成抵抗・分圧）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R07下"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "内部抵抗 r の電池で R=2.25Ω→3A・R=3.45Ω→2A の2条件から起電力 E（E=(r+R)I の連立。r=0.15Ω・正答(2) 7.20V）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（内部抵抗と端子電圧）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R07下"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "2条件（R₁=90Ω,R₂=6Ω／R₁=70Ω,R₂=3Ω）で Rx の電流が等しくなる Rx（分流の法則を等置。正答(2) 2.4Ω）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（分流の法則）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R07下"), /*#__PURE__*/React.createElement("td", null, "問16"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "(a) a-d 間に R を接続し I₁=4.5A・I₂=0.5A から R=80Ω (b) b-c 間へ繋ぎ変えたときの全電流 I₃=4.2A（正答 (a)(3)・(b)(4)。網目電流法）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（キルヒホッフ・網目電流）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R07上"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "分圧の測定値 2 条件から R₁・R₂ を連立で求め、短絡時の電流を出す（100V→10V／15Ω 並列で 4V／短絡・H22問6 の数値変更版）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（解説 5節 分圧＋公式 3節 直並列）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R07上"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "直流回路の電流変化からの未知抵抗値の導出（H8問5† からの再出題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06下"), /*#__PURE__*/React.createElement("td", null, "問5"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "直流100V の直並列回路の", /*#__PURE__*/React.createElement("strong", null, "定常状態"), "でコイル2個・", /*#__PURE__*/React.createElement(Term, null, "コンデンサ"), "2個に蓄えられるエネルギーの総和（定常では", /*#__PURE__*/React.createElement("strong", null, "コイル短絡・コンデンサ開放"), "とみなし ½LI²+½CV²。正答(5) 1.52J）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（定常状態の等価回路）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06下"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "直流電源と抵抗を直並列させた回路の各抵抗の電流 I₁・I₂・I₃（2電源3抵抗・H20問7† と同一問題＝選択肢の並びだけ変更・正答番号は別）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（学習 4節 ", /*#__PURE__*/React.createElement("strong", null, "ミルマン②"), "）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06下"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "合成抵抗 Rab=1.8R から未知抵抗 Rx を逆算（R＋R∥Rx → Rx=4R）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 3節 直並列）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06上"), /*#__PURE__*/React.createElement("td", null, "問5"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "2つの電源から構成される回路の抵抗で消費される電力（R05上問5・H25問6 と同一問題＝3回出題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（解説 3節 ", /*#__PURE__*/React.createElement("strong", null, "例題①"), "＝テブナン／解説 4節 重ね合わせ の2解法）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06上"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "3つの電源と抵抗の直並列回路で、既知電流 0.3A から抵抗 R を逆算"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（KVL/KCL 連立）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06上"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "抵抗から発生するジュール熱が最大となる条件（H19問5† からの再出題・問題文と正答式 rR₁/(r+R₁) は同一だが選択肢の並びが変更＝正答番号は別）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（5節 限界的練習）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R05下"), /*#__PURE__*/React.createElement("td", null, "問5"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "100V＋10Ω 直列の先に 50Ω と未知 R が並列。電流計が 5A のとき R の消費電力（", /*#__PURE__*/React.createElement("strong", null, "R01問6 と同一問題"), "。正答(5) 200W）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（分流・電力）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R05下"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "3並列枝（21V+5Ω／6Ω／14V+10Ω）で 6\xA0Ω の端子電圧を問う（H15問5† からの再出題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（学習 4節 ", /*#__PURE__*/React.createElement("strong", null, "ミルマン①"), "）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R05下"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "スイッチ切換時の電流値からの未知の抵抗値の導出（H20問6† からの再出題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R05上"), /*#__PURE__*/React.createElement("td", null, "問5"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "2つの電源から構成される回路の抵抗で消費される電力（R06上問5 で同一問題が再出題・初出 H25問6）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（解説 3節 ", /*#__PURE__*/React.createElement("strong", null, "例題①"), "＝テブナン／解説 4節 重ね合わせ の2解法）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R05上"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "電圧源と電流源を含む回路の抵抗に流れる電流（本ページ featured・H9問5† からの再出題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（3節 解法カード）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R05上"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "抵抗温度が 20→120°C になったとき電流が何%変化するかを答える（R が 1.5 倍 → 33%減少）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 2節 温度係数）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R04下"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "抵抗温度係数からの抵抗値の変化率の導出（H23問5 と同一問題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 2節 温度係数）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R04上"), /*#__PURE__*/React.createElement("td", null, "問5"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "直並列の直流回路における電流値の導出"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R04上"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "2Ω・1Ω の既知抵抗6個で ab 間の合成抵抗が 0.6Ω となる未知 Rx（回路が左右対称なので左右の節点が等電位になり、その間の 2Ω には電流が流れない。残りは Rx と (1+2)Ω×2 の並列で、Rx∥1.5Ω＝0.6Ω。正答(1) 1.0Ω）"), /*#__PURE__*/React.createElement("td", null, "✅ 等電位の考え方はブリッジ回路ページ（平衡なら橋絡辺を外せる）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R03"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "直流安定化電源（上限 100A・20V）でスイッチを順に開いたときの電流波形（", /*#__PURE__*/React.createElement("strong", null, "定電流モードから定電圧モードへ自動切替"), "。正答(2)）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（電源の動作領域）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R03"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "電池 n 個直列＋可変抵抗で、消費電力最大時の回路電流 I を式で答える（R=nr → I=E/2r）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（5節 限界的練習＋3節末 tip「R=nr」— Rth を自分で合計する工程はこの tip が急所）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R02"), /*#__PURE__*/React.createElement("td", null, "問5"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "断面積と材質の異なる電線の抵抗の大きさの比較"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 2節 抵抗材料公式）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R02"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "R₁=3Ω に R₂=6Ω∥R₃=2Ω を直列接続したときの消費電力の大小（分圧して P=V²/R。正答(2) P₁>P₃>P₂）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（合成抵抗・分圧）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R02"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "不平衡ブリッジで、S 開放時の両端電圧 1\xA0V（＝V", /*#__PURE__*/React.createElement("sub", null, "th"), "）が与えられ、S を閉じたときの 8\xA0Ω の電流を問う"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（解説 3節 ", /*#__PURE__*/React.createElement("strong", null, "例題②"), "／学習 4節 ", /*#__PURE__*/React.createElement("strong", null, "ミルマン⑥"), "）／平衡条件は ", /*#__PURE__*/React.createElement("span", {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "年度"), /*#__PURE__*/React.createElement("th", null, "問"), /*#__PURE__*/React.createElement("th", null, "形式"), /*#__PURE__*/React.createElement("th", null, "何が問われたか"), /*#__PURE__*/React.createElement("th", null, "カバー"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R07下"), /*#__PURE__*/React.createElement("td", null, "問5"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "R₁=5Ω に R₂=4Ω∥R₃=8Ω を直列接続したときの消費電力の大小（分圧して P=V²/R で比較。正答(1) P₁>P₂>P₃）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（合成抵抗・分圧）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R07下"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "内部抵抗 r の電池で R=2.25Ω→3A・R=3.45Ω→2A の2条件から起電力 E（E=(r+R)I の連立。r=0.15Ω・正答(2) 7.20V）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（内部抵抗と端子電圧）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R07下"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "2条件（R₁=90Ω,R₂=6Ω／R₁=70Ω,R₂=3Ω）で Rx の電流が等しくなる Rx（分流の法則を等置。正答(2) 2.4Ω）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（分流の法則）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R07下"), /*#__PURE__*/React.createElement("td", null, "問16"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "(a) a-d 間に R を接続し I₁=4.5A・I₂=0.5A から R=80Ω (b) b-c 間へ繋ぎ変えたときの全電流 I₃=4.2A（正答 (a)(3)・(b)(4)。網目電流法）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（キルヒホッフ・網目電流）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R07上"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "分圧の測定値 2 条件から R₁・R₂ を連立で求め、短絡時の電流を出す（100V→10V／15Ω 並列で 4V／短絡・H22問6 の数値変更版）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（解説 5節 分圧＋公式 3節 直並列）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R07上"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "直流回路の電流変化からの未知抵抗値の導出（H8問5† からの再出題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06下"), /*#__PURE__*/React.createElement("td", null, "問5"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "直流100V の直並列回路の", /*#__PURE__*/React.createElement("strong", null, "定常状態"), "でコイル2個・", /*#__PURE__*/React.createElement(Term, null, "コンデンサ"), "2個に蓄えられるエネルギーの総和（定常では", /*#__PURE__*/React.createElement("strong", null, "コイル短絡・コンデンサ開放"), "とみなし ½LI²+½CV²。正答(5) 1.52J）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（定常状態の等価回路）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06下"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "直流電源と抵抗を直並列させた回路の各抵抗の電流 I₁・I₂・I₃（2電源3抵抗・H20問7† と同一問題＝選択肢の並びだけ変更・正答番号は別）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（学習 4節 ", /*#__PURE__*/React.createElement("strong", null, "ミルマン②"), "）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06下"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "合成抵抗 Rab=1.8R から未知抵抗 Rx を逆算（R＋R∥Rx → Rx=4R）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 3節 直並列）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06上"), /*#__PURE__*/React.createElement("td", null, "問5"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "2つの電源から構成される回路の抵抗で消費される電力（R05上問5・H25問6 と同一問題＝3回出題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（解説 3節 ", /*#__PURE__*/React.createElement("strong", null, "例題①"), "＝テブナン／解説 4節 重ね合わせ の2解法）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06上"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "3つの電源と抵抗の直並列回路で、既知電流 0.3A から抵抗 R を逆算"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（KVL/KCL 連立）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R06上"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "抵抗から発生するジュール熱が最大となる条件（H19問5† からの再出題・問題文と正答式 rR₁/(r+R₁) は同一だが選択肢の並びが変更＝正答番号は別）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（5節 限界的練習）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R05下"), /*#__PURE__*/React.createElement("td", null, "問5"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "100V＋10Ω 直列の先に 50Ω と未知 R が並列。電流計が 5A のとき R の消費電力（", /*#__PURE__*/React.createElement("strong", null, "R01問6 と同一問題"), "。正答(5) 200W）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（分流・電力）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R05下"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "3並列枝（21V+5Ω／6Ω／14V+10Ω）で 6\xA0Ω の端子電圧を問う（H15問5† からの再出題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（学習 4節 ", /*#__PURE__*/React.createElement("strong", null, "ミルマン①"), "）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R05下"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "スイッチ切換時の電流値からの未知の抵抗値の導出（H20問6† からの再出題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R05上"), /*#__PURE__*/React.createElement("td", null, "問5"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "2つの電源から構成される回路の抵抗で消費される電力（R06上問5 で同一問題が再出題・初出 H25問6）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（解説 3節 ", /*#__PURE__*/React.createElement("strong", null, "例題①"), "＝テブナン／解説 4節 重ね合わせ の2解法）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R05上"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "電圧源と電流源を含む回路の抵抗に流れる電流（本ページ featured・H9問5† からの再出題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（3節 解法カード）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R05上"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "抵抗温度が 20→120°C になったとき電流が何%変化するかを答える（R が 1.5 倍 → 33%減少）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 2節 温度係数）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R04下"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "抵抗温度係数からの抵抗値の変化率の導出（H23問5 と同一問題）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 2節 温度係数）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R04上"), /*#__PURE__*/React.createElement("td", null, "問5"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "直並列の直流回路における電流値の導出"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（解説 5節 電位の図の下）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R04上"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "2Ω・1Ω の既知抵抗6個で ab 間の合成抵抗が 0.6Ω となる未知 Rx（回路が左右対称なので左右の節点が等電位になり、その間の 2Ω には電流が流れない。残りは Rx と (1+2)Ω×2 の並列で、Rx∥1.5Ω＝0.6Ω。正答(1) 1.0Ω）"), /*#__PURE__*/React.createElement("td", null, "✅ 等電位の考え方はブリッジ回路ページ（平衡なら橋絡辺を外せる）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R03"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "直流安定化電源（上限 100A・20V）でスイッチを順に開いたときの電流波形（", /*#__PURE__*/React.createElement("strong", null, "定電流モードから定電圧モードへ自動切替"), "。正答(2)）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（電源の動作領域）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R03"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "電池 n 個直列＋可変抵抗で、消費電力最大時の回路電流 I を式で答える（R=nr → I=E/2r）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（5節 限界的練習＋3節末 tip「R=nr」— Rth を自分で合計する工程はこの tip が急所）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R02"), /*#__PURE__*/React.createElement("td", null, "問5"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "断面積と材質の異なる電線の抵抗の大きさの比較"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 2節 抵抗材料公式）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R02"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "R₁=3Ω に R₂=6Ω∥R₃=2Ω を直列接続したときの消費電力の大小（分圧して P=V²/R。正答(2) P₁>P₃>P₂）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（合成抵抗・分圧）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R02"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "不平衡ブリッジで、S 開放時の両端電圧 1\xA0V（＝V", /*#__PURE__*/React.createElement("sub", null, "th"), "）が与えられ、S を閉じたときの 8\xA0Ω の電流を問う"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（解説 3節 ", /*#__PURE__*/React.createElement("strong", null, "例題②"), "／学習 4節 ", /*#__PURE__*/React.createElement("strong", null, "ミルマン⑥"), "）／平衡条件は ", /*#__PURE__*/React.createElement("span", {
   className: "marker"
 }, "2.5 ブリッジ"))), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R01"), /*#__PURE__*/React.createElement("td", null, "問5"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "直流回路の電位計算"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（解説 5節 電位計算）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R01"), /*#__PURE__*/React.createElement("td", null, "問6"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "100V＋10Ω 直列の先に 50Ω と未知 R が並列。電流計が 5A のとき R の消費電力（", /*#__PURE__*/React.createElement("strong", null, "R05下問5 として再出題"), "。正答(5) 200W）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（分流・電力）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "R01"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "L・C を含む直流回路の", /*#__PURE__*/React.createElement("strong", null, "定常状態"), "で電源を流れる電流（L 短絡・C 開放とみなすと R₂∥R₃ に帰着。正答(4)）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（定常状態の等価回路）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "H30"), /*#__PURE__*/React.createElement("td", null, "問7"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "スイッチ閉で電流が2倍になる条件から未知抵抗 R を逆算（重ね合わせ）"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（解説 4節 重ね合わせ／学習 4節 ", /*#__PURE__*/React.createElement("strong", null, "ミルマン⑤"), "＝拡張形1行）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "H28"), /*#__PURE__*/React.createElement("td", null, "問5"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "内部抵抗 0.1\xA0Ω・起電力 9\xA0V の電池4個を並列にした電源に 0.5\xA0Ω 負荷。負荷の消費電力を問う"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（学習 4節 ", /*#__PURE__*/React.createElement("strong", null, "ミルマン③"), "）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "H24"), /*#__PURE__*/React.createElement("td", null, "問5"), /*#__PURE__*/React.createElement("td", null, "計算"), /*#__PURE__*/React.createElement("td", null, "電圧源回路を電流源回路へ等価変換したときの電流 I（=短絡電流）とコンダクタンス G の式を答える"), /*#__PURE__*/React.createElement("td", null, "✅ 本ページ完結（公式 4節 等価変換＋解説 9節 ノートン「短絡電流」）")))), /*#__PURE__*/React.createElement("p", {
   style: {
