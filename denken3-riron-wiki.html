@@ -2748,7 +2748,8 @@ window.WIKI_DATA = {
     { term: "単位法", reading: "PER-UNIT SYSTEM", letter: "た",
       def: "基準値（ベース値）で各量を正規化する表現方法。電力系統の解析でよく使われる。" },
     { term: "テブナンの定理", reading: "THEVENIN", letter: "た",
-      learn: { page: "dc-circuit", tab: "explain", anchor: "thevenin", label: "テブナンの定理の解き方" },
+      learn: { page: "dc-circuit", tab: "explain", anchor: "thevenin", label: "テブナンの定理の解き方",
+               words: "鳳テブナンの定理の解き方 鳳テヴナンの定理の解き方 テヴナンの定理の解き方 鳳テブナン定理 鳳テヴナン定理 テブナン定理 テヴナン定理 テブナンの法則 てぶなんの定理" },
       def: "任意の線形2端子網は、開放端電圧Vthを持つ電圧源と等価内部抵抗Rthの直列回路に置換できる。Rth計算時は電圧源短絡・電流源開放。" },
     { term: "電界", reading: "ELECTRIC FIELD", letter: "た",
       def: "単位正電荷に働く力の場。E = F/q [V/m]（一様な電界なら E = V/d。d は電界の向きの距離）。静電気の問題の基本量。電位の空間的な傾きにマイナスを付けたもの（E = −dV/dx）でもある。向きと大きさがどこでも同じ電界を平等電界という（平行平板コンデンサの極板間など）。" },
@@ -85359,8 +85360,12 @@ const BODY_SEARCH = WikiBodySearch.make({
 function learnHits(data, lower, norm) {
   if (lower.length < 2) return []; /* 「の」1文字で全部の解き方が先頭に並ぶのを防ぐ */
   const pages = data.chapters.flatMap(ch => ch.pages);
-  const words = lower.split(/\s+/);
-  const hit = g => words.every(w => norm(`${g.term} ${g.learn.label}`).includes(w) || w.length >= 4 && norm(g.reading).startsWith(w));
+  /* 別名（learn.words。画面には出さない）も引く。「鳳・テブナン」「鳳-テブナン」の区切りの記号は無視する。
+     別名は前方一致だけ（「法則」だけで引いたときに「テブナンの法則」が当たるのを防ぐ） */
+  const bare = s => s.replace(/[・･\-‐－=＝]/g, '');
+  const words = lower.split(/\s+/).map(bare).filter(Boolean);
+  if (!words.length) return [];
+  const hit = g => words.every(w => bare(norm(`${g.term} ${g.learn.label}`)).includes(w) || norm(g.learn.words || '').split(' ').some(a => a.startsWith(w)) || w.length >= 4 && norm(g.reading).startsWith(w));
   return data.glossary.filter(g => g.learn && hit(g)).map(g => {
     const p = pages.find(x => x.id === g.learn.page);
     return {
