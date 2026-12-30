@@ -85196,15 +85196,33 @@ const TOC = ({
         };
       });
       setItems(prev => {
-        if (prev.length === next.length && prev.every((p, i) => p.id === next[i].id)) return prev;
+        if (prev.length === next.length && prev.every((p, i) => p.id === next[i].id && p.text === next[i].text)) return prev;
         return next;
       });
     };
     update();
     const t = setTimeout(update, 200);
+    /* 公式・解説・学習のタブを切り替えると、page は変わらずに見出しだけが入れ替わる。
+       見出しを含む部品が足されたか消えたときだけ拾い直す（数式の描画や計算器の書き換えでは動かさない） */
+    let raf = 0;
+    const hasHead = n => n.nodeType === 1 && (n.matches('h2, h3') || !!n.querySelector('h2, h3'));
+    const ob = new MutationObserver(ms => {
+      if (raf || !ms.some(m => [...m.addedNodes, ...m.removedNodes].some(hasHead))) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        update();
+      });
+    });
+    const main = document.querySelector('.main');
+    if (main) ob.observe(main, {
+      childList: true,
+      subtree: true
+    });
     return () => {
       cancelled = true;
       clearTimeout(t);
+      ob.disconnect();
+      if (raf) cancelAnimationFrame(raf);
     };
   }, [page]);
   useEffect(() => {
@@ -85221,7 +85239,7 @@ const TOC = ({
     });
     onScroll();
     return () => window.removeEventListener('scroll', onScroll);
-  }, [page]);
+  }, [items]); /* 目次を作り直したら、いま読んでいる節の印も取り直す */
   if (items.length === 0) return /*#__PURE__*/React.createElement("aside", {
     className: "toc"
   });
