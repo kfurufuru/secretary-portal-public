@@ -46,7 +46,7 @@ header h1 small{font-family:var(--font-sans);font-weight:400;color:var(--ink-3);
 .chip .n{font-family:var(--font-mono);font-size:11px;color:inherit;opacity:.9;margin-right:4px}
 .wikilink{margin-left:auto;font-size:12px;color:var(--ink-2);text-decoration:none;white-space:nowrap}
 .wikilink:hover{color:var(--accent-ink)}
-.stage{display:flex;flex-direction:column;background:var(--canvas);min-height:0}
+.stage{position:relative;display:flex;flex-direction:column;background:var(--canvas);min-height:0}
 .view{position:relative;flex:1;min-height:0}
 .view canvas{display:block;width:100%;height:100%;touch-action:pinch-zoom}   /* 指でなぞる操作を回転に使う（指定が無いとブラウザがスクロールに取り、回転が途中で止まる）。2本指の拡大はブラウザに任せる */
 /* PC で高さが低い画面: 操作帯が高くなると 3D が潰れた（901×600 で実測。機械3D工場 #1862 と同じ直し方）。
@@ -124,6 +124,9 @@ header h1 small{font-family:var(--font-sans);font-weight:400;color:var(--ink-3);
 .labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .lbl{position:absolute;transform:translate(-50%,-100%);font-size:11.5px;color:#E9EDF0;background:rgba(16,20,26,.72);padding:2px 8px;border-radius:3px;white-space:nowrap;letter-spacing:.02em;border-left:2px solid var(--lc,#B5601F)}
 .lbl.big{font-size:13px;font-weight:500;padding:4px 10px;pointer-events:auto;cursor:pointer}
+.lbl.pin{width:max-content;max-width:calc(100% - 16px);white-space:normal;pointer-events:none;font-size:12px;padding:3px 10px;background:rgba(16,20,26,.86)}
+.labels .ovl{stroke:#F0B57E;stroke-width:1.2;fill:none;opacity:.85}
+.labels .ovd{fill:#F0B57E}
 .hint{position:absolute;right:12px;top:10px;background:rgba(18,23,29,.86);border-radius:5px;padding:4px 9px;font-size:11.5px;color:#A9B3BD;text-align:right;line-height:1.5}
 .hint kbd{font-family:var(--font-mono);color:#C5CCD3}
 aside{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;padding:20px 22px 40px}
@@ -205,10 +208,13 @@ canvas.mini{width:100%;height:150px;display:block;border:1px solid var(--line-2)
   .chips{grid-column:1/-1;grid-row:2;min-width:0;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px;scrollbar-width:none}
   .chips::-webkit-scrollbar{display:none}
   .chip{flex:none;white-space:nowrap;min-height:34px;display:flex;align-items:center}
-  .legend{max-width:calc(100% - 20px)}
-  /* 凡例の見出しのボタン（隠す・ほかの行も出す）の押せる範囲を、見た目を変えずに広げる（高さ 18 px・「隠す」の幅 25 px で、
-     WCAG 2.5.8 の 24×24 に高さが届かなかった。2026-11-19 監査）。見た目を 24〜32 px に大きくすると凡例が伸び、
-     幅 390 で引き出し線の先が隠れる歩が 1→3 に増えたので、透明な ::after で範囲だけを広げる（隣のボタンとは重ならない） */
+  /* 凡例は 3D に重ねず、3D のすぐ下に敷く。重ねると幅 390 で 3D の最大 51 % を覆った（2026-12-30 実測） */
+  .legend{position:static;max-width:none;border-width:1px 0;border-radius:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));padding:4px 6px}
+  /* 長い名前は1行で切り、全文は触れたときの札で見せる。折り返すと凡例が伸び、下の行に触れたとき 3D が画面の外へ出た */
+  .lgrow span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .lgcap{grid-column:1/-1}
+  /* 凡例の見出しのボタン（隠す）の押せる範囲を、見た目を変えずに広げる（高さ 18 px・幅 25 px で、
+     WCAG 2.5.8 の 24×24 に高さが届かなかった。2026-11-19 監査）。透明な ::after で範囲だけを広げる */
   .lgcap button{position:relative}
   .lgcap button::after{content:"";position:absolute;inset:-8px -4px}
   /* 過去問の行の「3D」（27×18 px）と「3Dで見る →」（83×24 px）は、ボタンそのものを大きくする。
@@ -365,11 +371,11 @@ canvas.mini{width:100%;height:150px;display:block;border:1px solid var(--line-2)
   <div class="stage" id="stage">
     <div class="view" id="view">
       <div class="labels" id="labels"><svg id="leaders"></svg></div>
-      <div class="legend" id="legend"></div>
       <button class="lgshow hidden" id="lgshow">凡例を出す</button>
       <button class="backbtn hidden" id="backbtn">← 工場全景へ</button>
       <div class="hint">ドラッグで回転 <kbd>ホイール</kbd>で拡縮<br>凡例の行に触れると、その部品を指す</div>
     </div>
+    <div class="legend" id="legend"></div>
     <div class="ctrlbar" id="ctrlbar"></div>
   </div>
   <aside id="panel"></aside>
@@ -4222,6 +4228,9 @@ function fitOverview(){
   const d = Math.max(sz.y/(2*half), sz.x/(2*half*a)) * 1.18;   // 1.18 は周囲の余白
   VIEWS.overview.target = [c.x, 2, 0];
   VIEWS.overview.dist = Math.min(140, Math.max(22, d));
+  /* スマホ幅の全景は 100 以上まで引く。霧が 70〜170 のままだと機器が霧に沈む */
+  const far = isNarrow() && stage.clientWidth < 560;
+  scene.fog.near = far ? VIEWS.overview.dist*.9 : 70; scene.fog.far = far ? VIEWS.overview.dist*2 : 170;
 }
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -4246,7 +4255,7 @@ function pick(e){
 
 /* ---------- 凡例と引き出し線 ----------
    3D上に文字を常駐させない。凡例（左上・順序固定）の行に触れた1件だけ、
-   その部品へ線を引く。回しても凡例の並びは変わらないので、
+   その部品へ線を引く（狭い画面では凡例は 3D の下にあり、線は 3D の端の札から引く）。回しても凡例の並びは変わらないので、
    「どれが何を指しているか」が分からなくなることがない。 */
 const labelsEl = document.getElementById('labels');
 const leaders = document.getElementById('leaders');
@@ -4256,19 +4265,17 @@ const labelNodes = [];   // 全景の機器名ラベル
 let legendRows = [];     // {el, name, color, key, nodes[], lines[]}
 let hoverIdx = null;     // カーソルが乗っている行
 let pinIdx = null;       // クリック固定・ツアー指定の行
-/* 狭い画面（幅 900 未満）で行を固定したら、凡例はその1行だけを出す。凡例は幅いっぱいに広がるので、全部の行を出すと
-   指す部品を覆った（2026-11-18 実測: 幅 390 で凡例を開いてツアーを当てると、引き出し線の先が凡例の下に隠れた歩が、行を固定した歩のうち
-   機械 40/68・電力 31/37・理論 2/37）。lgAll は「ほかの行も出す」で全部に戻した状態 */
-let lgAll = false, lgMoreBtn = null;
-/* 狭い画面の判定は CSS の @media (max-width:900px) と同じにする（innerWidth < 900 だと幅ちょうど 900 で CSS は1列・凡例は幅いっぱい、
-   JS は広い画面扱いになり、凡例が部品を覆った。2026-11-19 監査: 電力 幅 900 で 21/49 歩） */
+/* 狭い画面では凡例が 3D の下にあり、行から部品まで線を引けない。指した行の名前だけを札にして 3D の端に出し、線は札から引く */
+let pinTag = null, pinAt = null;      // 札の要素と、いまの置き場所
+let lgOpen = false;                   // 狭い画面で凡例を開いているか。条件を替える歩で凡例が作り直されても閉じない
+/* 狭い画面の判定は CSS の @media (max-width:900px) と同じにする */
 const isNarrow = () => window.matchMedia('(max-width:900px)').matches;
 
-lgshow.onclick = ()=>{ legendEl.classList.remove('hidden'); lgshow.classList.add('hidden'); };
+lgshow.onclick = ()=>{ lgOpen = true; legendEl.classList.remove('hidden'); lgshow.classList.add('hidden'); };
 
 function rebuildLabels(){
   for (const n of labelNodes) if (n.el) n.el.remove();
-  labelNodes.length = 0; legendRows = []; hoverIdx = pinIdx = null;
+  labelNodes.length = 0; legendRows = []; hoverIdx = pinIdx = null; pinAt = null; ovKey = '';
   leaders.innerHTML = ''; legendEl.innerHTML = '';
   legendEl.classList.add('hidden'); lgshow.classList.add('hidden');
   if (!state.current){
@@ -4278,7 +4285,11 @@ function rebuildLabels(){
       el.style.setProperty('--lc', '#F0B57E');
       el.textContent = m.short; el.title = m.num + ' ' + m.title; el.onclick = ()=>select(id);
       labelsEl.appendChild(el);
-      labelNodes.push({el, pos:new THREE.Vector3(m.x, (m.ly || 3.6) + (i % 2 ? 2.6 : 0) + (narrow && i % 2 ? 3 : 0), 0), hw:el.offsetWidth/2});
+      const ln = document.createElementNS('http://www.w3.org/2000/svg','path'), dt = document.createElementNS('http://www.w3.org/2000/svg','circle');
+      ln.setAttribute('class','ovl'); dt.setAttribute('class','ovd'); dt.setAttribute('r','2.5'); leaders.append(ln, dt);
+      const bx = new THREE.Box3().setFromObject(groups[id]);
+      labelNodes.push({el, ln, dt, pos:new THREE.Vector3(m.x, (m.ly || 3.6) + (i % 2 ? 2.6 : 0) + (narrow && i % 2 ? 3 : 0), 0), hw:el.offsetWidth/2,
+        top:new THREE.Vector3(m.x, bx.max.y, 0), base:new THREE.Vector3(m.x, .1, bx.max.z), side:[new THREE.Vector3(bx.min.x, .1, 0), new THREE.Vector3(bx.max.x, .1, 0)]});
     }
     return;
   }
@@ -4291,22 +4302,19 @@ function rebuildLabels(){
     if (!byName.has(l.t)) byName.set(l.t, {name:l.t, color:l.c, nodes:[]});
     byName.get(l.t).nodes.push({obj:l.obj});
   }
-  /* 狭い画面では畳んで開く。3Dの上に凡例が覆いかぶさるのを避ける */
+  /* 狭い画面では畳んで始める（操作帯を下へ押し下げない）。一度開いたら「隠す」まで開いたまま */
   const narrow = isNarrow();
-  legendEl.classList.toggle('hidden', narrow);
-  lgshow.classList.toggle('hidden', !narrow);
+  legendEl.classList.toggle('hidden', narrow && !lgOpen);
+  lgshow.classList.toggle('hidden', !narrow || lgOpen);
   const cap = document.createElement('div'); cap.className = 'lgcap';
   const capT = document.createElement('span'); capT.textContent = '部品（行に触れると指す）';
   const hide = document.createElement('button'); hide.textContent = '隠す';
-  hide.onclick = ()=>{ legendEl.classList.add('hidden'); lgshow.classList.remove('hidden'); };
-  lgAll = false;
-  lgMoreBtn = document.createElement('button'); lgMoreBtn.className = 'lgmore';
-  lgMoreBtn.onclick = ()=>{ lgAll = !lgAll; };
-  cap.append(capT, lgMoreBtn, hide); legendEl.appendChild(cap);
+  hide.onclick = ()=>{ lgOpen = false; legendEl.classList.add('hidden'); lgshow.classList.remove('hidden'); };
+  cap.append(capT, hide); legendEl.appendChild(cap);
   for (const row of byName.values()){
     const b = document.createElement('button'); b.className = 'lgrow';
     const chip = document.createElement('i'); chip.style.background = row.color;
-    const tx = document.createElement('span'); tx.textContent = row.name;
+    const tx = document.createElement('span'); tx.textContent = b.title = row.name;
     b.append(chip, tx); legendEl.appendChild(b);
     const i = legendRows.length; row.el = b; legendRows.push(row);
     b.onmouseenter = ()=>{ hoverIdx = i; paintLegend(); };
@@ -4398,7 +4406,6 @@ function focusRow(name){
 function resolveFocus(){
   const row = focusRow(focusReq); focusReq = undefined;
   pinIdx = row ? legendRows.indexOf(row) : null;
-  lgAll = false;
   paintLegend();
   const nodes = row ? row.nodes.filter(n=>visibleInScene(n.obj)) : [];
   /* 同じ部品の歩が続くなら、動いているかを判定する前に画角を固定する。判定を先にすると、
@@ -4466,13 +4473,163 @@ function shoot(part){
   camShot = key;
 }
 
+/* 狭い画面の全景: 機器名の札を、機器の上に積まず、枠の上端と下端の段に並べて線でつなぐ。
+   段の選び方は、線の長さに、線がほかの札・ほかの点・ほかの線をまたぐ減点を足して最小のもの。
+   段は、動き始めと止まった時だけ選び直す（回している間に札が跳ねない。選び直しは重い） */
+let ovKey = '';
+function overviewTags(w, h){
+  const px = p => { const v = _wp.copy(p).project(camera); return [(v.x+1)/2*w, (1-v.y)/2*h, v.z]; };
+  const on = [];
+  for (const n of labelNodes){
+    const a = px(n.top), b = px(n.base), k = n.k = Math.max(...n.side.map(p=>Math.abs(px(p)[0]-(a[0]+b[0])/2))), show = a[2] <= 1 && a[0] > -k && a[0] < w+k;   // 一部でも見えている機器には札を出す
+    for (const q of [a, b]) q[0] = Math.max(6, Math.min(w-6, q[0]));
+    n.el.style.display = n.ln.style.display = n.dt.style.display = show ? '' : 'none';
+    if (show) on.push(Object.assign(n, {a, b, w:n.hw*2, h:n.lh || (n.lh = n.el.offsetHeight)}));
+  }
+  if (!on.length) return;
+  const M = 4, step = on[0].h + M, ROWS = [0,1,2,3,4,5];           // 偶数 = 上端から、奇数 = 下端から
+  const tip = (t, r) => r % 2 ? t.b : t.a, rowY = r => r % 2 ? h - M - on[0].h - (r>>1)*step : M + (r>>1)*step;
+  const lay = R => { for (const r of ROWS){
+    const row = on.filter((t,i)=>R[i]===r).sort((p,q)=>tip(p,r)[0]-tip(q,r)[0]); let e = M;
+    for (const t of row){ t.X = Math.max(e, tip(t,r)[0]-t.w/2); e = t.X+t.w+M; }
+    e = w;
+    for (const t of row.reverse()){ t.X = Math.min(t.X, e-t.w-M); e = t.X; }
+    for (const t of row){ t.Y = rowY(r); t.P = tip(t,r); t.S = [Math.max(t.X+6, Math.min(t.X+t.w-6, t.P[0])), r % 2 ? t.Y : t.Y+t.h]; }
+  } };
+  const side = (p,q,r) => (q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);
+  const cross = (a,b,c,d) => side(a,b,c)*side(a,b,d) < 0 && side(c,d,a)*side(c,d,b) < 0;
+  /* 札が機器（自分のものも）を隠す分 */
+  const hides = (t, o) => { const k = o.k*.8, x0 = Math.min(o.a[0],o.b[0])-k, x1 = Math.max(o.a[0],o.b[0])+k;
+    return t.X < x1 && t.X+t.w > x0 && t.Y < Math.max(o.a[1],o.b[1]) && t.Y+t.h > Math.min(o.a[1],o.b[1]); };
+  const penalty = () => { let s = 0; for (const t of on) for (const o of on){ if (hides(t, o)) s += 200; if (o === t) continue;
+    const dx = t.P[0]-t.S[0], dy = t.P[1]-t.S[1], u = Math.max(0, Math.min(1, ((o.P[0]-t.S[0])*dx+(o.P[1]-t.S[1])*dy)/(dx*dx+dy*dy || 1)));
+    if (Math.hypot(t.S[0]+u*dx-o.P[0], t.S[1]+u*dy-o.P[1]) < 7) s += 90;
+    if (cross(t.S, t.P, [o.X,o.Y+o.h/2], [o.X+o.w,o.Y+o.h/2])) s += 150;
+    if (cross(t.S, t.P, o.S, o.P)) s += 35;
+  } return s; };
+  const key = on.map(t=>t.el.textContent).join() + w + 'x' + h + (drag || cam.want ? '動' : [cam.theta, cam.phi, cam.dist].map(x=>x.toFixed(2)));
+  if (key !== ovKey){
+    ovKey = key; let best = Infinity, pick = null;
+    /* 札が 7〜9 枚あり総当たりは重い。3 通りの初めの並びから、1枚ずつ・2枚ずつ動かして良くなる間だけ続ける */
+    const cost = R => { const use = ROWS.map(()=>M); let c = 0;
+      for (let i = 0; i < on.length; i++){ const r = R[i]; if ((use[r] += on[i].w+M) > w) return Infinity; c += Math.abs(tip(on[i],r)[1]-rowY(r)) + (r>>1)*20; }
+      if (c >= best) return c; lay(R); return c + penalty(); };
+    for (const f of [i=>i%2, i=>i%4, i=>i%6]){
+      let R = on.map((_,i)=>f(i)), c = cost(R);
+      for (let go = true; go;){ go = false;
+        for (let i = 0; i < on.length; i++) for (let j = i; j < on.length; j++) for (const p of ROWS) for (const q of i === j ? [p] : ROWS){
+          const Q = R.slice(); Q[i] = p; Q[j] = q; const d = cost(Q); if (d < c - .5){ c = d; R = Q; go = true; } } }
+      if (c < best){ best = c; pick = R; }
+    }
+    if (pick) on.forEach((t,i)=>{ t.row = pick[i]; });
+  }
+  lay(on.map(t=>t.row || 0));
+  for (const t of on){
+    t.el.style.left = (t.X+t.w/2)+'px'; t.el.style.top = (t.Y+t.h)+'px';
+    t.ln.setAttribute('d', `M${t.S[0]} ${t.S[1]}L${t.P[0]} ${t.P[1]}`); t.dt.setAttribute('cx', t.P[0]); t.dt.setAttribute('cy', t.P[1]);
+  }
+}
+/* 線の先（_wp に入れる）。部品の原点が画面でその部品の上に見えていれば原点、そうでなければ
+   「カメラから見えている部品の表面」のうち、部品の中央に近い点を光線で探す。
+   複数の物をまとめた部品は、原点も外接箱の中央も部品の無い所や別の部品の上になり、
+   線の先が別の部品を指した（2026-12-30 実測: 電力 107/336 本・理論 28/134 本）。
+   点は部品に付けて一緒に動かし、裏へ回って見えなくなったら（0.25 秒ごとに確かめる）選び直す */
+const leadRay = new THREE.Raycaster(), _nd = new THREE.Vector2(), _lp = new THREE.Vector3();
+function leadPoint(n, w, h){
+  const now = performance.now(), L = n.lead;
+  if (!L || now - L.t > 250 || !visibleInScene(L.mesh)) n.lead = findLead(n, w, h, L && visibleInScene(L.mesh) ? L : null, now);
+  return _wp.copy(n.lead.p).applyMatrix4(n.lead.mesh.matrixWorld);
+}
+function findLead(n, w, h, prev, now){
+  const mesh = [], own = [], bb = document.getElementById('backbtn');
+  const clear = m => { const mt = [].concat(m.material)[0]; return mt.transparent ? mt.opacity : 1; };
+  groups[state.current].traverseVisible(m=>{ if (m.isMesh && clear(m) > .04) mesh.push(m); });
+  n.obj.traverseVisible(m=>{ if (m.isMesh) own.push(m); });
+  const wpos = new THREE.Vector3(), home = {mesh:n.obj, p:new THREE.Vector3(), t:now, g:0};
+  if (!own.length) return home;
+  const named = new Set(legendRows.flatMap(r=>r.nodes.map(q=>q.obj))), vb = visibleBox([n]);
+  const nameOf = o => { for (; o; o = o.parent) if (named.has(o)) return o; return null; };        // 凡例の行に名前がある、いちばん近い親
+  const mine = o => { for (; o; o = o.parent) if (o === n.obj) return true; return false; };
+  const scr = p => { _lp.copy(p).project(camera); return [(_lp.x+1)/2*w, (1-_lp.y)/2*h, _lp.z]; };
+  /* 画面の1点を、その部品と読める度合いで分ける。0 = 自分の面がじかに見える／1 = 自分が薄く透けて、中や奥の別の名前の部品が見える／
+     2 = ほかの半透明の物の奥に見える／3 = 自分の中の、別の行に名前がある部品（鉄心に巻いたコイル）／9 = 見えない・選ばない */
+  const look = (x, y) => {
+    if (x < 4 || x > w-4 || y < 4 || y > h-4 || (x > bb.offsetLeft-4 && y > bb.offsetTop-4)) return {g:9};          // 枠の外と「← 工場全景へ」の下
+    leadRay.setFromCamera(_nd.set(x/w*2-1, 1-y/h*2), camera); const hs = leadRay.intersectObjects(mesh, false);
+    let veil = false, child = null;
+    for (let k = 0; k < hs.length; k++){ const t = hs[k], a = clear(t.object), nm = nameOf(t.object);
+      if (mine(t.object) && nm === n.obj){ let g = veil ? 2 : 0;
+        if (!g && a < .4) for (const u of hs.slice(k+1)){ if (nameOf(u.object) !== n.obj && nameOf(u.object)) g = 1; if (clear(u.object) >= .6) break; }
+        return {g, t}; }
+      if (mine(t.object)) child = child || t;
+      if (a >= .6) break;
+      veil = true; }
+    return child ? {g:3, t:child} : {g:9};
+  };
+  const under = (x, y) => !legendEl.classList.contains('hidden') && x < legendEl.offsetLeft+legendEl.offsetWidth+4 && y > legendEl.offsetTop-4 && y < legendEl.offsetTop+legendEl.offsetHeight+4;
+  /* 小さいほど良い。凡例の下（+10）は、ほかに無いときだけ。部品の縁（+1）は隣の部品と見分けにくい */
+  const rate = (p, max) => { const q = scr(p); if (q[2] > 1) return 99; const g = look(q[0], q[1]).g; if (g === 9) return 99;
+    const c = g*2 + (under(q[0], q[1]) ? 10 : 0); if (c > max) return 99;
+    return c + ([[6,0],[-6,0],[0,6],[0,-6]].every(d=>look(q[0]+d[0], q[1]+d[1]).g === g) ? 0 : 1); };
+  if (prev && prev.g < 99 && rate(wpos.copy(prev.p).applyMatrix4(prev.mesh.matrixWorld), 99) <= prev.g + 1) return Object.assign(prev, {t:now});
+  if (rate(n.obj.getWorldPosition(wpos), 0) === 0) return home;
+  /* 部品が占める画面の範囲に 11×11 の光線を打つ。上下左右の隣も同じ見え方の点を優先し、同じ良さなら範囲の中央に近いもの */
+  const G = 11, P = []; for (let k = 0; k < 8; k++){ const q = scr(wpos.set(k&1 ? vb.max.x : vb.min.x, k&2 ? vb.max.y : vb.min.y, k&4 ? vb.max.z : vb.min.z)); if (q[2] <= 1) P.push(q); }
+  const X = P.map(q=>q[0]), Y = P.map(q=>q[1]), x0 = Math.max(4, Math.min(...X)), x1 = Math.min(w-4, Math.max(...X)), y0 = Math.max(4, Math.min(...Y)), y1 = Math.min(h-4, Math.max(...Y));
+  const cell = [], at = (i, j) => i >= 0 && j >= 0 && i < G && j < G ? cell[j*G+i].g : 9;
+  let best = null, low = 99;
+  const take = (t, c, d) => { if (c < 99 && (c < low || (c === low && d < best.d))){ low = c; best = {mesh:t.object, p:t.object.worldToLocal(t.point.clone()), t:now, g:c, d}; } };
+  if (x1 > x0 && y1 > y0){
+    for (let j = 0; j < G; j++) for (let i = 0; i < G; i++){ const x = x0+(x1-x0)*(i+.5)/G, y = y0+(y1-y0)*(j+.5)/G; cell.push(Object.assign(look(x, y), {i, j, x, y})); }
+    for (const q of cell) if (q.g < 9) take(q.t, q.g*2 + (under(q.x, q.y) ? 10 : 0) + ([[1,0],[-1,0],[0,1],[0,-1]].every(d=>at(q.i+d[0], q.j+d[1]) === q.g) ? 0 : 1), Math.hypot(q.x-(x0+x1)/2, q.y-(y0+y1)/2));
+  }
+  if (low <= 1) return best;
+  /* 細い部品は格子の間をすり抜ける。面の中心を、範囲の中央に近い順に多くても 80 点確かめる */
+  const c = scr(vb.getCenter(wpos)), cand = [];
+  for (const m of own){ if (nameOf(m) !== n.obj) continue;
+    const g = m.geometry, ix = g.index, ps = g.attributes.position, nt = (ix ? ix.count : ps.count)/3, st = Math.max(1, Math.ceil(nt/(own.length > 8 ? 12 : 60)));
+    for (let t = 0; t < nt; t += st){ const p = new THREE.Vector3();
+      for (let k = 0; k < 3; k++) p.add(_lp.fromBufferAttribute(ps, ix ? ix.getX(t*3+k) : t*3+k));
+      p.divideScalar(3).applyMatrix4(m.matrixWorld); const q = scr(p); cand.push({object:m, point:p, d:Math.hypot(q[0]-c[0], q[1]-c[1])}); } }
+  cand.sort((a,b)=>a.d-b.d);
+  for (let k = 0, step = Math.max(1, cand.length/80); k < cand.length && low > 1; k += step){ const q = cand[Math.floor(k)]; take(q, rate(q.point, low), q.d); }
+  if (low < 99) return best;
+  /* どこも見えない（中や裏に隠れた部品）: 前の点、無ければ形の中央＝かぎ括弧の真ん中。原点に戻すと別の部品を指す */
+  return prev ? Object.assign(prev, {t:now+750}) : {mesh:n.obj, p:n.obj.worldToLocal(vb.getCenter(new THREE.Vector3())), t:now+750, g:99};   // 見えない間は1秒ごとに探し直す
+}
+/* 狭い画面で指した行の札。枠の四隅寄りと上下の中央から、部品の点に重ならず線が短い所を選ぶ。
+   今の場所が点を隠すか、枠の高さの半分以上短くなるまで動かさない（回る部品で札が跳ねない） */
+function placePinTag(row, pts, others, w, h){
+  if (!pinTag){ pinTag = document.createElement('div'); pinTag.className = 'lbl pin'; labelsEl.appendChild(pinTag); }
+  const name = row.name + (pts.every(p=>p[0] < 0 || p[0] > w || p[1] < 0 || p[1] > h) ? '（画面の外）' : '');
+  if (pinTag.textContent !== name){ pinTag.textContent = name; pinTag.style.setProperty('--lc', row.color); pinAt = null; }
+  pinTag.style.display = '';
+  const tw = pinTag.offsetWidth, th = pinTag.offsetHeight, bb = document.getElementById('backbtn');
+  const spots = [];
+  for (const y of [8, h-th-8, bb.offsetTop-th-8]) for (const x of [8, (w-tw)/2, w-tw-8]){
+    let c = 0;
+    for (const p of pts){ c += Math.hypot(Math.max(x-p[0], 0, p[0]-x-tw), Math.max(y-p[1], 0, p[1]-y-th));
+      if (p[0] > x-8 && p[0] < x+tw+8 && p[1] > y-8 && p[1] < y+th+8) c += 1000; }
+    for (const p of others) if (p[0] > x-40 && p[0] < x+tw+40 && p[1] > y-8 && p[1] < y+th+8) c += 400;   // ほかの部品も隠さない
+    if (x+tw > bb.offsetLeft-6 && y+th > bb.offsetTop-6) c += 1000;      // 「← 工場全景へ」に重ねない
+    spots.push({x, y, c});
+  }
+  const best = spots.reduce((a,b)=>b.c < a.c ? b : a);
+  if (pinAt === null || spots[pinAt].c > best.c + Math.max(120, h*.5)) pinAt = spots.indexOf(best);
+  const s = spots[pinAt];
+  pinTag.style.left = (s.x+tw/2)+'px'; pinTag.style.top = (s.y+th)+'px';
+  return p => [Math.max(s.x+6, Math.min(s.x+tw-6, p[0])), s.y < h/2 ? s.y+th : s.y];
+}
 function updateLabels(){
   const w = cv.clientWidth, h = cv.clientHeight;
+  if (pinTag) pinTag.style.display = 'none';
+  if (!state.current && isNarrow()) return overviewTags(w, h);
   if (!state.current){
     /* 隣り合う機器のラベルが横に重なると、どちらも読めなかった（電力3D工場と同じ直し方。#2003）。
        左から順に置き、先に置いたラベルと重なるものは、重ならなくなるまで上へずらす（x は機器の真上のまま） */
     const placed = [];
     for (const n of labelNodes){
+      n.ln.style.display = n.dt.style.display = 'none';
       const v = n.pos.clone().project(camera);
       const show = v.z <= 1;
       n.el.style.display = show ? '' : 'none';
@@ -4495,26 +4652,30 @@ function updateLabels(){
   const a = activeRow(), open = !legendEl.classList.contains('hidden');
   const vb = cv.getBoundingClientRect();
   hlTarget = null;
-  /* 狭い画面で固定中は、その1行だけ。固定した行が今は出せない（部品が見えていない）ときは1行にしない（空の箱になった。2026-11-19 監査） */
-  const pinRow = pinIdx != null ? legendRows[pinIdx] : null;
-  const compact = isNarrow() && !!pinRow && pinRow.nodes.some(n=>visibleInScene(n.obj)) && !lgAll;
-  if (lgMoreBtn){ lgMoreBtn.style.display = (isNarrow() && pinIdx != null) ? '' : 'none';
-    const t = lgAll ? '固定した行だけ' : 'ほかの行も出す'; if (lgMoreBtn.textContent !== t) lgMoreBtn.textContent = t; }
+  const narrow = isNarrow();
   legendRows.forEach((row, i)=>{
     /* 今そこに無い部品（かご形/巻線形・突極/円筒・反作用）は凡例からも消す。
        state を見に行かず、オブジェクト自身が表示されているかで判定する。 */
     const avail = row.nodes.some(n=>visibleInScene(n.obj));
-    row.el.style.display = (avail && (!compact || i === pinIdx)) ? '' : 'none';
+    row.el.style.display = avail ? '' : 'none';
     const lit = avail && open && i === a;
-    let ex = 0, ey = 0;
-    if (lit){ const r = row.el.getBoundingClientRect(); ex = r.right - vb.left; ey = r.top - vb.top + r.height/2; }
+    let ex = 0, ey = 0, from = null;
+    const at = (n, exact) => { if (exact) leadPoint(n, w, h); else n.obj.getWorldPosition(_wp);
+      const v = _wp.project(camera); return v.z <= 1 ? [(v.x+1)/2*w, (1-v.y)/2*h] : null; };
+    if (lit && narrow){ const pts = row.nodes.filter(n=>visibleInScene(n.obj)).map(n=>at(n, true)).filter(Boolean);
+      const others = legendRows.flatMap(q=>q === row ? [] : q.nodes.filter(n=>visibleInScene(n.obj)).map(n=>at(n)).filter(Boolean));
+      if (pts.length) from = placePinTag(row, pts, others, w, h); }
+    else if (lit){ const r = row.el.getBoundingClientRect(); ex = r.right - vb.left; ey = r.top - vb.top + r.height/2; }
     row.nodes.forEach((n, k)=>{
       const {ln, dt} = row.lines[k];
-      const v = (lit && visibleInScene(n.obj)) ? n.obj.getWorldPosition(_wp).project(camera) : null;
-      const on = !!v && v.z <= 1;
+      const p = (lit && visibleInScene(n.obj)) ? at(n, true) : null, on = !!p;
       ln.style.display = on ? '' : 'none'; dt.style.display = on ? '' : 'none';
       if (!on) return;
-      const ax = (v.x+1)/2*w, ay = (1-v.y)/2*h;
+      const [ax, ay] = p;
+      if (from) [ex, ey] = from(p);
+      /* 狭い画面では線が機器の上を長く通る。濃い色の部品（ドラム・回転子）と同じ色だと暗い地で見えないので、明るい1色にそろえる */
+      const col = from ? '#F0B57E' : row.color;
+      ln.setAttribute('stroke', col); dt.setAttribute('fill', col);
       ln.setAttribute('x1', ex); ln.setAttribute('y1', ey);
       ln.setAttribute('x2', ax); ln.setAttribute('y2', ay);
       dt.setAttribute('cx', ax); dt.setAttribute('cy', ay);
