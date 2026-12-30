@@ -28,8 +28,9 @@ header h1 small{color:var(--ink-3);font-weight:400;font-size:12px;margin-left:6p
 #note b{color:var(--ink)}
 #labels{position:fixed;inset:0;pointer-events:none;z-index:2}
 .lab{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;font:inherit;font-size:12.5px;padding:3px 8px 3px 8px;border-radius:6px;background:rgba(12,16,20,.78);border:1px solid rgba(255,255,255,.22);color:#F2F4F5;pointer-events:auto;cursor:pointer}
-.lab::after{content:"";position:absolute;left:50%;top:100%;width:1px;height:var(--stick,14px);background:rgba(255,255,255,.55)}
+.lab::after{content:"";position:absolute;left:calc(50% + var(--sx,0px));top:100%;width:1px;height:var(--stick,14px);background:rgba(255,255,255,.55)}
 .lab.up::after{width:2px;margin-left:-1px;background:var(--accent)}
+.lab.over::after{top:auto;bottom:100%}
 .lab{margin-top:-14px}
 .lab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #stats{position:fixed;left:12px;bottom:12px;font:11px ui-monospace,Menlo,Consolas,monospace;color:var(--ink-3);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px 8px;z-index:3}
@@ -1244,7 +1245,7 @@ function applyBoiler(){
 
 /* ============================================================ 凡例（試験の語にそろえる） */
 const LABELS = [
-  { obj: parts.boilerAll, t: 'ボイラ（火炉・過熱器・再熱器・節炭器）', k: 'boiler' },
+  { obj: parts.boilerAll, t: 'ボイラ（火炉・過熱器・再熱器・節炭器）', s: 'ボイラ', k: 'boiler' },
   { obj: parts.furnace, t: '火炉（水冷壁）', k: 'furnace', near: true },
   { obj: parts.sh, t: '過熱器', k: 'sh', near: true },
   { obj: parts.rh, t: '再熱器', k: 'rh', near: true },
@@ -1278,7 +1279,7 @@ const LABELS = [
   { obj: parts.sv, t: '安全弁', k: 'sv', near: true },
   { obj: parts.mt, t: '主変圧器', k: 'mt' },
   { obj: parts.ast, t: '所内変圧器', k: 'ast', near: true },
-  { obj: parts.ccAll, t: 'コンバインドサイクル発電所（「コンバインド」タブで見る）', k: 'cc_all', scene: 'kiryoku' },
+  { obj: parts.ccAll, t: 'コンバインドサイクル発電所（「コンバインド」タブで見る）', s: 'コンバインドサイクル', k: 'cc_all', scene: 'kiryoku' },
   { obj: parts.cc_air, t: '吸気フィルタ室', k: 'cc_air', scene: 'cc' },
   { obj: parts.cc_comp, t: '圧縮機', k: 'cc_comp', scene: 'cc' },
   { obj: parts.cc_comb, t: '燃焼器', k: 'cc_comb', scene: 'cc' },
@@ -1310,6 +1311,12 @@ for (const l of LABELS){
   el.setAttribute('aria-label', l.t + 'を拡大して見る'); labelHost.appendChild(el); l.el = el;
   el.addEventListener('click', () => flyTo(l.obj));
   const bb = new THREE.Box3().setFromObject(l.obj); l.anchor = bb.getCenter(V3()); l.anchor.y = bb.max.y; l.size = bb.getSize(V3()).length();
+  /* 大きなまとまり（s = 狭い画面での短い名前がある2つ）は、外接箱の上端に何も無い。箱の中央から見て近い、実際の上面を指す */
+  if (l.s){ let best = null; const c = l.anchor.clone(), dn = new THREE.Raycaster(); G.updateMatrixWorld(true);
+    for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++){ dn.set(V3(c.x + i*(bb.max.x-bb.min.x)/10, bb.max.y + 5, c.z + j*(bb.max.z-bb.min.z)/10), V3(0, -1, 0));
+      const t = dn.intersectObject(l.obj, true).find(t => t.object.isMesh); if (!t || t.point.y < bb.min.y + (bb.max.y-bb.min.y)*.3) continue;
+      const d = i*i + j*j; if (!best || d < best.d) best = { d, p: t.point.clone() }; }
+    if (best) l.anchor.copy(best.p); }
   if (l.obj === parts.furnace) l.anchor.y = 66;   // 火炉の天井の高さ（「流れ」では外殻が半透明なので見える）
 }
 /* 凡例の点とカメラの間に不透明な物があれば、その凡例を出さない */
@@ -1326,15 +1333,41 @@ let hidKey = '', hidMap = new Map();
 const SYS_LAB = { G: new Set(['boiler', 'furnace', 'sh', 'rh', 'eco', 'scr', 'ah', 'esp', 'idf', 'fgd', 'stack', 'cc_comb', 'cc_gt', 'cc_hrsg', 'cc_sh', 'cc_eva', 'cc_eco', 'cc_stack']),
   A: new Set(['fdf', 'ah', 'wb', 'furnace', 'cc_air', 'cc_comp', 'cc_comb']), C: new Set(['intake', 'cwp', 'cond', 'outfall']),
   W: new Set(['boiler', 'furnace', 'sh', 'rh', 'dc', 'eco', 'drum', 'cond', 'cp', 'lph', 'dea', 'bfp', 'hph', 'hp', 'msv', 'ip', 'lp', 'gen', 'hall', 'sv', 'cc_hrsg', 'cc_sh', 'cc_eva', 'cc_eco', 'cc_st', 'cc_cond', 'cc_bfp', 'cc_gen2']) };
-/* 狭い画面では、設備の上に出る凡例が操作帯の裏に入る。帯のすぐ下まで下げる（光っている凡例は必ず、ほかは 45px まで） */
-function clearHeader(l){
-  if (!compactMq.matches) return;
-  if (!l.bw){ l.el.style.display = ''; l.bw = l.el.offsetWidth; l.bh = l.el.offsetHeight; }
-  const need = hdrBottom + 4 + l.bh + 14 - l.y;
-  if (need > 0 && (l.hot || need <= 45)) l.y += need;
+/* パネルと画質の表示の四角。凡例はこの裏に置かない */
+let covers = [], bars = [];
+function readCovers(){ covers = ['panel', 'note'].map(i => document.getElementById(i).getBoundingClientRect()).filter(q => q.width && q.height); bars = [...document.querySelectorAll('header h1, header .seg')].map(e => e.getBoundingClientRect()); }
+const shortName = () => compactMq.matches || innerWidth < 1200;
+function sizeOf(l){ if (l.bw) return; const t = l.s && shortName() ? l.s : l.t; if (l.el.textContent !== t) l.el.textContent = t; l.el.style.display = ''; l.bw = l.el.offsetWidth; l.bh = l.el.offsetHeight; }
+/* 凡例の置き場所を決める。棒の先はいつも設備の上端（l.anchor）で、動かすのは札だけ。画面の端・パネルに当たる分だけ横へ、なめらかに
+   寄せる（指す点を替えると、手前の別の設備を指したり、回したときに札が飛んだりする）。
+   光っている凡例は必ず出す。設備の上端が帯の裏でも出し、棒を札の上から上向きに伸ばす */
+function seat(l, w, h){
+  sizeOf(l);
+  const M = 4, half = l.bw/2, a = l.anchor.clone().project(camera), ax = (a.x*.5+.5)*w, tip = (-a.y*.5+.5)*h;
+  /* 操作帯のボタンの並びに当たらなければ、そのまま上端の上に置く（帯の横の空きも使う）。当たるなら帯のすぐ下へ下げる。
+     設備の上端そのものが帯の裏にあるときは出さない（帯の下に札だけ残すと、すぐ下の別の設備の名前に見える） */
+  const cx = Math.max(M + half, Math.min(w - M - half, ax)), up = tip - 14 - l.bh;
+  l.y = tip;
+  if (up < 0 || bars.some(q => cx - half < q.right + 2 && cx + half > q.left - 2 && up < q.bottom + 2 && tip - 14 > q.top - 2)){
+    if (!l.hot && tip < hdrBottom) return false;
+    l.y = Math.max(tip, hdrBottom + 4 + l.bh + 14);
+  }
+  if (!l.hot && (ax < 0 || ax > w || l.y > h + 8)) return false;
+  let x1 = w - M;
+  for (const q of covers){
+    if (l.y - 14 <= q.top - 1 || l.y - 14 - l.bh >= q.bottom + 1) continue;                 // 縦に離れている
+    if (q.left > half && ax + half > q.left - M && ax - half < q.right){ if (ax > q.left && !l.hot) return false; x1 = Math.min(x1, q.left - M); }
+    else if (ax - half < q.right && ax + half > q.left && !l.hot){
+      if (tip < q.top + 40 && l.y === tip && q.top + 12 - 14 - l.bh > hdrBottom) l.y = q.top + 12; else return false;                // 下のパネルに少し掛かるだけなら、上へ逃がす
+    }
+  }
+  if (x1 - half < M + half && !l.hot) return false;
+  l.x = Math.max(M + half, Math.min(x1 - half, ax)); l.sx = Math.max(6 - half, Math.min(half - 6, ax - l.x));
+  l.over = l.y - 14 - l.bh - tip > 0; l.stick = l.over ? l.y - 14 - l.bh - tip : Math.max(0, tip - (l.y - 14));
+  return true;
 }
 function placeLabels(){
-  const w = innerWidth, h = innerHeight, shown = new Set(G.userData.labels(state));
+  const w = innerWidth, h = innerHeight, shown = new Set(G.userData.labels(state)); readCovers();
   /* 隠れの判定（光線）は、カメラと見せ方が変わったときだけやり直す（流れの点が動くたびに全部を測っていた。ChatGPT 監査 #19） */
   const key = camera.position.toArray().map(v => v.toFixed(2)).join() + state.mode + state.boiler + state.sys;
   if (key !== hidKey){ hidKey = key; hidMap = new Map(); }
@@ -1345,14 +1378,13 @@ function placeLabels(){
     const p = l.anchor.clone().project(camera);
     const vis = on && p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05 && !isHidden(l);
     l.el.classList.toggle('hot', !!l.hot);
-    if (vis){ l.x = (p.x*.5+.5)*w; l.y = (-p.y*.5+.5)*h; clearHeader(l); l.d = l.anchor.distanceTo(camera.position); cand.push(l); } else l.el.style.display = 'none';
+    if (vis && seat(l, w, h)){ l.d = l.anchor.distanceTo(camera.position); cand.push(l); } else l.el.style.display = 'none';
   }
   /* 凡例どうしが重なったら、光っている凡例と手前の凡例を残し、奥の凡例を消す
      （「流れ」では外殻が半透明なので、ボイラの裏の取水口などの凡例まで重なって出ていた。監修者さん 2026-11-08「みにくい」） */
   cand.sort((a, b) => (b.hot ? 1 : 0) - (a.hot ? 1 : 0) || (a.hot ? b.y - a.y : a.d - b.d));   // 光っている凡例は画面の下から順に置く（上へずらすとき、互いを飛び越えない）
   const placed = [];
   for (const l of cand){
-    if (!l.bw){ l.el.style.display = ''; l.bw = l.el.offsetWidth; l.bh = l.el.offsetHeight; }   // 凡例の大きさは文字で決まるので、1回だけ測る
     const box = () => ({ x0: l.x - l.bw/2 - 3, x1: l.x + l.bw/2 + 3, y0: l.y - 14 - l.bh - 3, y1: l.y + 3 });   // 凡例は点の 14px 上に、下辺の中央を合わせて出る
     let r = box(); const over = () => placed.find(q => r.x0 < q.x1 && q.x0 < r.x1 && r.y0 < q.y1 && q.y0 < r.y1);
     let hit = over();
@@ -1364,7 +1396,7 @@ function placeLabels(){
       lift = y - l.y;
       if (hit || r.y0 < hdrBottom || lift > 130){ l.y = y; r = box(); lift = 0; }
     }
-    l.el.classList.toggle('up', lift > 0); l.el.style.setProperty('--stick', (14 + lift).toFixed(1)+'px');
+    l.el.classList.toggle('up', lift > 0); l.el.classList.toggle('over', !lift && l.over); l.el.style.setProperty('--stick', (lift ? 14 + lift : l.stick).toFixed(1)+'px'); l.el.style.setProperty('--sx', l.sx.toFixed(1)+'px');
     if (hit && !l.hot){ l.el.style.display = 'none'; continue; }
     placed.push(r);
     l.el.style.display = ''; l.el.style.left = l.x.toFixed(1)+'px'; l.el.style.top = l.y.toFixed(1)+'px';
@@ -1430,11 +1462,10 @@ function fitDist(box, theta, phi, target){
 const compactMq = matchMedia('(max-width:900px),(max-height:500px)');
 let freeK = 1, hdrBottom = 0;   // freeK: 見える高さが減った分だけ離れる倍率。細かい凡例を出す距離のしきい値にも同じ倍率を掛ける
 function syncOffset(){
-  const R = freeRect();
+  const R = freeRect(); hdrBottom = document.querySelector('header').getBoundingClientRect().bottom;
   if (compactMq.matches){
     camera.setViewOffset(innerWidth, innerHeight, -(R.left + R.right)/4*innerWidth, (R.top + R.bottom)/4*innerHeight, innerWidth, innerHeight);
     freeK = Math.min(1.8, Math.max(1, 1.1/Math.max(.1, R.top - R.bottom)));
-    hdrBottom = document.querySelector('header').getBoundingClientRect().bottom;
   } else { freeK = 1; if (camera.view) camera.clearViewOffset(); }
   invalidate();
 }
@@ -1479,10 +1510,10 @@ function flyTo(objs){
 function fitLabels(v, objs){
   const list = (Array.isArray(objs) ? objs : [objs]).filter(Boolean), ls = LABELS.filter(l => list.includes(l.obj) && (!l.boiler || l.boiler === state.boiler));
   v.hid = 0; if (!ls.length) return v;
-  for (const l of ls) if (!l.bw){ l.el.style.display = ''; l.bw = l.el.offsetWidth; l.bh = l.el.offsetHeight; }
+  ls.forEach(sizeOf);
   const pts = []; for (const l of ls){ const b = new THREE.Box3().setFromObject(l.obj); for (let i = 0; i < 8; i++) pts.push(V3(i&1 ? b.max.x : b.min.x, i&2 ? b.max.y : b.min.y, i&4 ? b.max.z : b.min.z)); }
   const R = freeRect(), w = innerWidth, h = innerHeight, x0 = (R.left+1)/2*w, x1 = (R.right+1)/2*w, y0 = (1-R.top)/2*h, y1 = (1-R.bottom)/2*h;
-  const soft = !compactMq.matches ? 0 : ls.length > 1 ? 20 : 45;   // 狭い画面では、光っている凡例は操作帯のすぐ下まで自分で下がる（clearHeader）。その分は上へはみ出してよい。2つ以上のときは、下がった凡例どうしが重なるので少なめ
+  const soft = !compactMq.matches ? 0 : ls.length > 1 ? 20 : 45;   // 狭い画面では、光っている凡例は操作帯のすぐ下まで自分で下がる（seat）。その分は上へはみ出してよい。2つ以上のときは、下がった凡例どうしが重なるので少なめ
   const base = v.dist, s = Math.sin(v.phi), right = V3(Math.cos(v.theta), 0, -Math.sin(v.theta));
   v.target = v.target.clone();
   /* 1方向のずらし量。a〜b は凡例、p〜q は設備と凡例を合わせた範囲、lo〜hi は見える範囲 */
