@@ -1303,6 +1303,13 @@ p.tv-step { margin-top: 26px; font-size: 17px; }
 .pt-meter button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); font-weight: 700; }
 .fl .pt-meter p[aria-live] { font-size: 14px; line-height: 1.7; margin: 8px 0 0; }
 .pt-meter p strong { font-size: 20px; }
+/* === LとCで電荷が往復する図（交流の基礎 解説タブ 4節 AcSwingLab。.fl .cl .cs .pt の部品を使い回す）=== */
+.sw-svg text { font-weight: 700; stroke: var(--bg-elev); stroke-width: 3.5px; paint-order: stroke; stroke-linejoin: round; }
+.sw-svg text:not([fill]) { fill: var(--ink); }
+.sw-leg span { margin: 0 6px; white-space: nowrap; }
+.sw-leg i { display: inline-block; width: 20px; border-top: 4px solid; vertical-align: middle; margin-right: 4px; }
+.fl p.sw-sum { font-weight: 700; }
+.fl p.sw-step { font-size: 14px; line-height: 1.7; min-height: 5.1em; margin: 8px 0; }
 @media (prefers-reduced-motion: reduce) { .fl-picks button { transition: none; } }
 
   </style>
@@ -58381,6 +58388,784 @@ const AcBasicsFormulasTab = ({
 }, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null), /*#__PURE__*/React.createElement("th", null, "実効値 V"), /*#__PURE__*/React.createElement("th", null, "最大値 V_m"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "換算"), /*#__PURE__*/React.createElement("td", null, "V = V_m / √2"), /*#__PURE__*/React.createElement("td", null, "V_m = √2 · V")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "使う場面"), /*#__PURE__*/React.createElement("td", null, "電力計算・機器定格"), /*#__PURE__*/React.createElement("td", null, "絶縁設計・波形観察")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "日常例"), /*#__PURE__*/React.createElement("td", null, "コンセント 100V"), /*#__PURE__*/React.createElement("td", null, "≒ 141V")))));
 
 /* 解説タブ */
+/* 解説タブ 4節: LとCの交流で、電荷が往復する図。電流が最大になる時刻（直列ではコイルの電圧）を予想してから電源を入れる。
+   電源 v＝12 sinθ、電流 i＝I sin(θ−φ)、右回りに通った電荷 q＝−(I/ω)cos(θ−φ)。q は粒の個数で表す（もとの周波数・2 A で 4 個ぶん揺れる）。
+   コンデンサの電圧は q に、コイルの電圧は i の変化に比例するので、粒の位置・速さ・加速がそのまま C・R・L の電圧になる。
+   コンデンサでは、線から極板へ入った粒の数だけ、極板の＋−が増える。電子の表示では粒が逆へ動くだけで、極板の符号は同じ */
+const SW_VM = 12,
+  SW_SEC = 6,
+  SW_GAP = 14,
+  SW_TOP = 40,
+  SW_BOT = 160,
+  SW_L = 46,
+  SW_R = 262,
+  SW_MID = 100,
+  SW_PL = 10,
+  SW_MARK = 350,
+  SW_Y = 258;
+const SW_SC = [{
+  name: "コンデンサ",
+  R: 0,
+  L: 0,
+  C: 6,
+  ans: 0,
+  ask: "グラフの線は、電源の電圧（最大 12\xA0V）。コンデンサの上の極板へ向かう右回りの電流が最も大きくなるのは、いつか。丸い印をその時刻に置く。",
+  end: "電流が最大になるのは、電圧の最大より 1/4 周期 前。電圧が最大の時は、極板にたまった量も最大で、電荷は折り返すために一瞬止まる。だから電流は 0。これが「電流が 90° 進む」。",
+  q2: ["半分になる", "変わらない", "2 倍になる"],
+  ok: 2,
+  why: "同じ量の電荷を、半分の時間で出し入れする。だから電流は 2 倍の 4\xA0A。",
+  say: ["電圧が上がっている。上の極板に＋の電荷がたまり続けるので、電流は右回り。上がり方がゆるくなるほど、電流は小さくなる。", "電圧が下がっている。上の極板から＋の電荷が戻るので、電流は左回り。", "電圧が逆向きに大きくなっている。今度は下の極板に＋の電荷がたまる。電流は左回りのまま、小さくなる。", "逆向きの電圧が小さくなっている。下の極板から＋の電荷が戻るので、電流は右回り。"],
+  edge: ["電圧は 0 で、極板の電荷も 0。粒は揺れのまん中を、右回りに最も速く通る。", "電圧が最大。上の極板の＋の電荷も最大で、粒は折り返す瞬間。電流は 0。", "電圧は 0 で、極板の電荷も 0。粒は揺れのまん中を、左回りに最も速く通る。", "電圧が逆向きに最大。下の極板の＋の電荷も最大で、粒は折り返す瞬間。電流は 0。"],
+  eq: [["たまる電荷は、電圧に比例する（粒の位置が電圧）", "q＝C×v"], ["電流は、その電荷が出入りする速さ（粒の速さが電流）", "i＝Δq÷Δt"], ["容量性リアクタンス（もとの周波数）", "X_C＝1÷(ωC)＝6\xA0Ω、12÷6＝2\xA0A"]]
+}, {
+  name: "コイル",
+  R: 0,
+  L: 6,
+  C: 0,
+  ans: 180,
+  ask: "グラフの線は、電源の電圧（最大 12\xA0V）。コイルを通る右回りの電流が最も大きくなるのは、いつか。丸い印をその時刻に置く。",
+  end: "電流が最大になるのは、電圧の最大より 1/4 周期 後。電圧が右回りに押している間は、右回りの向きへ加速され続ける。だから、電圧が 0 に戻った時に、右回りで最も速い。これが「電流が 90° 遅れる」。",
+  q2: ["半分になる", "変わらない", "2 倍になる"],
+  ok: 0,
+  why: "押す強さは同じでも、押す時間が半分になる。速くなりきる前に向きが変わるので、電流は半分の 1\xA0A。",
+  say: ["電圧は右回りに押している。左回りに動いていた電荷に、ブレーキがかかる。", "電圧はまだ右回りに押している。電荷は右回りに動き出し、速くなり続ける。", "電圧の向きが変わり、左回りに押している。右回りに動いていた電荷に、ブレーキがかかる。", "電圧はまだ左回りに押している。電荷は左回りに動き出し、速くなり続ける。"],
+  edge: ["電圧は 0。押す力が無い瞬間なので、加速も減速もしない。左回りに最も速い。", "電圧が右回りに最大。粒は折り返す瞬間で、電流は 0。ここから右回りに動き出す。", "電圧は 0。押す力が無い瞬間なので、加速も減速もしない。右回りに最も速い。", "電圧が左回りに最大。粒は折り返す瞬間で、電流は 0。ここから左回りに動き出す。"],
+  eq: [["コイルの電圧は、電流の変わる速さに比例する（粒の加速が電圧）", "v＝L×Δi÷Δt"], ["電圧が 0 の時、電流は変化が止まる", "そこが電流の山か谷"], ["誘導性リアクタンス（もとの周波数）", "X_L＝ωL＝6\xA0Ω、12÷6＝2\xA0A"]]
+}, {
+  name: "直列につなぐ",
+  R: 2,
+  L: 6,
+  C: 6,
+  ans: 36,
+  ask: "最大 12\xA0V の電源に、抵抗 2\xA0Ω、コイル 6\xA0Ω、コンデンサ 6\xA0Ω を直列につなぐ。コイルの両端の電圧は、最大で何 V になるか。",
+  end: "電源の 12\xA0V の 3 倍になる。コイルとコンデンサはどちらも 6\xA0Ω なので、電圧の大きさが同じで向きが逆になり、ちょうど打ち消し合う（共振）。残った抵抗 2\xA0Ω だけで電流が決まり、12÷2＝6\xA0A も流れる。",
+  q2: ["小さくなる", "変わらない", "大きくなる"],
+  ok: 0,
+  why: "コイルは 12\xA0Ω、コンデンサは 3\xA0Ω になり、打ち消し合いが崩れる。全体で √(2²＋9²)＝約 9.2\xA0Ω なので、電流は 6\xA0A から約 1.3\xA0A に減る。",
+  eq: [["直列なので、粒の動きはどこも同じ", "C の電圧＝位置、R の電圧＝速さ、L の電圧＝加速"], ["端まで行った粒は、中心へ引き戻される。引き戻す向きの加速は、位置と逆", "L と C の電圧は、いつも逆向き"], ["もとの周波数では X_L＝X_C で、ちょうど打ち消し合う（共振）", "I＝12÷2＝6\xA0A、V_L＝6×6＝36\xA0V"]]
+}];
+const swNum = (v, d = 2) => {
+  const x = Number(v.toFixed(d));
+  return (x < 0 ? "−" : "") + Math.abs(x);
+};
+const swFix = v => {
+  const x = v.toFixed(1);
+  return x === "-0.0" ? "0.0" : x.replace("-", "−");
+};
+const swSub = t => t.split(/(X_L|X_C|V_L)/).map((x, n) => /^[XV]_/.test(x) ? /*#__PURE__*/React.createElement(React.Fragment, {
+  key: n
+}, x[0], /*#__PURE__*/React.createElement("sub", null, x[2])) : x);
+const swCalc = (c, f) => {
+  const xl = c.L * f,
+    xc = c.C / f,
+    Z = Math.hypot(c.R, xl - xc);
+  return {
+    xl,
+    xc,
+    Z,
+    I: SW_VM / Z,
+    phi: Math.atan2(xl - xc, c.R)
+  };
+};
+const swNow = (c, f, deg) => {
+  const k = swCalc(c, f),
+    th = deg * Math.PI / 180,
+    i = k.I * Math.sin(th - k.phi),
+    g = k.I * Math.cos(th - k.phi);
+  return {
+    v: SW_VM * Math.sin(th),
+    i,
+    q: -g / f * 2,
+    vr: c.R * i,
+    vl: k.xl * g,
+    vc: -k.xc * g
+  };
+};
+const swX = deg => 34 + (deg + 90) / 360 * 272;
+const swPath = c => {
+  const g = c.C ? SW_PL : 0;
+  return [[SW_R, SW_MID + g], [SW_R, SW_BOT], [SW_L, SW_BOT], [SW_L, SW_TOP], [SW_R, SW_TOP], [SW_R, SW_MID - g]];
+};
+const swLen = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+const swAt = (p, d) => {
+  let r = d;
+  for (let n = 1;; n++) {
+    const w = swLen(p[n - 1], p[n]);
+    if (r <= w || n === p.length - 1) {
+      const k = Math.min(1, r / w);
+      return [p[n - 1][0] + (p[n][0] - p[n - 1][0]) * k, p[n - 1][1] + (p[n][1] - p[n - 1][1]) * k];
+    }
+    r -= w;
+  }
+};
+const swBeads = (c, x) => {
+  // コンデンサがあれば、下の極板から電源を通って上の極板まで。無ければ1周
+  const p = swPath(c),
+    full = p.slice(1).reduce((a, b, n) => a + swLen(p[n], b), 0),
+    m = SW_MARK + 86 - (c.C ? SW_PL : 0),
+    out = [];
+  if (c.C) for (let k = Math.ceil(-m / SW_GAP - x); m + (k + x) * SW_GAP <= full; k++) {
+    const d = m + (k + x) * SW_GAP;
+    if (d >= 0) out.push([...swAt(p, d), k]);
+  } else {
+    const n = Math.round(full / SW_GAP);
+    for (let k = 0; k < n; k++) out.push([...swAt(p, ((m + k * full / n + x * SW_GAP) % full + full) % full), k]);
+  }
+  return out;
+};
+const swCoil = (x, y, side) => {
+  let d = side ? `M${x} ${y - 28}` : `M${x - 28} ${y}`;
+  for (let n = 0; n < 4; n++) d += side ? "a9 7 0 0 1 0 14" : "a7 9 0 0 0 14 0";
+  return d;
+};
+const SwBall = ({
+  x,
+  y,
+  s,
+  r = 5
+}) => /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("circle", {
+  cx: x,
+  cy: y,
+  r: r,
+  fill: s > 0 ? "var(--danger)" : "var(--info)"
+}), /*#__PURE__*/React.createElement("path", {
+  d: `M${x - r * .55} ${y}h${r * 1.1}` + (s > 0 ? `M${x} ${y - r * .55}v${r * 1.1}` : ""),
+  stroke: "var(--bg-elev)",
+  strokeWidth: "1.5"
+}));
+const SwBar = ({
+  x,
+  v,
+  k,
+  name,
+  val,
+  color
+}) => /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("path", {
+  d: `M${x - 11} 104h22`,
+  stroke: "var(--ink-mute)",
+  strokeWidth: "1.5"
+}), /*#__PURE__*/React.createElement("rect", {
+  x: x - 8,
+  y: Math.min(104, 104 - v * k),
+  width: "16",
+  height: Math.abs(v * k),
+  fill: color
+}), /*#__PURE__*/React.createElement("text", {
+  x: x,
+  y: "62",
+  textAnchor: "middle",
+  fontSize: "13"
+}, name), /*#__PURE__*/React.createElement("text", {
+  x: x,
+  y: "152",
+  textAnchor: "middle",
+  fontSize: "13"
+}, val));
+const AcSwingSvg = ({
+  n: sc,
+  on,
+  done,
+  f,
+  deg,
+  guess,
+  electron,
+  onPick
+}) => {
+  const c = SW_SC[sc],
+    ser = sc === 2,
+    k = swCalc(c, f),
+    z = on ? swNow(c, f, deg) : {
+      v: 0,
+      i: 0,
+      q: 0,
+      vr: 0,
+      vl: 0,
+      vc: 0
+    },
+    svg = React.useRef(null);
+  const L = "var(--fl-ac)",
+    C = "var(--fl-bc)",
+    ink = "var(--ink)",
+    red = "var(--danger)",
+    gs = ser ? 1.35 : 4,
+    end = !on ? -90 : done ? 270 : deg;
+  const wave = (fn, to) => {
+    let d = "";
+    for (let a = -90; a <= to + .01; a += 3) d += (d ? "L" : "M") + swX(a).toFixed(1) + " " + (SW_Y - fn(a)).toFixed(1);
+    return d;
+  };
+  const beads = swBeads(c, (electron ? -1 : 1) * z.q),
+    mark = beads.find(b => b[2] === 0),
+    wire = "M" + swPath(c).map(p => p.join(" ")).join("L") + (c.C ? "" : "Z");
+  const push = z.v / SW_VM * 34,
+    s = Math.sign(push),
+    a = Math.abs(z.q),
+    gx = swX(90 + guess * 45),
+    tx = swX(c.ans),
+    nx = swX(deg);
+  const pick = ev => {
+    const m = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(svg.current.getScreenCTM().inverse());
+    onPick(Math.round(((m.x - 34) / 272 * 360 - 180) / 45));
+  };
+  const ln = {
+    fill: "none",
+    strokeLinejoin: "round",
+    strokeLinecap: "round"
+  };
+  return /*#__PURE__*/React.createElement("svg", {
+    ref: svg,
+    viewBox: "0 0 320 324",
+    className: "sw-svg",
+    role: "img",
+    "aria-label": `${c.name}の交流回路。上が回路と電荷の粒、下が電圧と電流の時間グラフ`
+  }, /*#__PURE__*/React.createElement("path", _extends({
+    d: wire
+  }, ln, {
+    stroke: "var(--rule)",
+    strokeWidth: "12"
+  })), /*#__PURE__*/React.createElement("path", _extends({
+    d: wire
+  }, ln, {
+    stroke: "var(--bg-elev)",
+    strokeWidth: "9"
+  })), Math.abs(push) > 2 && /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("path", {
+    d: `M14 ${SW_MID + push}V${SW_MID - push + s * 5}`,
+    stroke: ink,
+    strokeWidth: "4"
+  }), /*#__PURE__*/React.createElement("path", {
+    d: `M14 ${SW_MID - push - s * 2}l-6 ${s * 10}h12z`,
+    fill: ink
+  })), c.R > 0 && /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("rect", {
+    x: "128",
+    y: SW_TOP - 9,
+    width: "52",
+    height: "18",
+    fill: "var(--bg-elev)",
+    stroke: ink,
+    strokeWidth: "2.5"
+  }), /*#__PURE__*/React.createElement("text", {
+    x: "154",
+    y: "22",
+    textAnchor: "middle",
+    fontSize: "13"
+  }, "抵抗 2\xA0Ω")), c.L > 0 && (ser ? /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("path", _extends({
+    d: swCoil(154, SW_BOT, false)
+  }, ln, {
+    stroke: L,
+    strokeWidth: "4"
+  })), /*#__PURE__*/React.createElement("text", {
+    x: "154",
+    y: "184",
+    textAnchor: "middle",
+    fontSize: "13",
+    fill: L
+  }, "コイル ", swNum(k.xl), "\xA0Ω")) : /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("path", _extends({
+    d: swCoil(SW_R, SW_MID, true)
+  }, ln, {
+    stroke: L,
+    strokeWidth: "4"
+  })), /*#__PURE__*/React.createElement("text", {
+    x: "277",
+    y: "96",
+    fontSize: "13",
+    fill: L
+  }, "コイル"), /*#__PURE__*/React.createElement("text", {
+    x: "277",
+    y: "113",
+    fontSize: "13",
+    fill: L
+  }, swNum(k.xl), "\xA0Ω"))), c.C > 0 && /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("path", _extends({
+    d: `M${SW_R - 46} ${SW_MID - SW_PL}h92M${SW_R - 46} ${SW_MID + SW_PL}h92`
+  }, ln, {
+    stroke: C,
+    strokeWidth: "4"
+  })), /*#__PURE__*/React.createElement("text", {
+    x: "316",
+    y: "22",
+    textAnchor: "end",
+    fontSize: "13",
+    fill: C
+  }, "コンデンサ ", swNum(k.xc), "\xA0Ω")), /*#__PURE__*/React.createElement("circle", {
+    cx: SW_L,
+    cy: SW_MID,
+    r: "17",
+    fill: "var(--bg-elev)",
+    stroke: ink,
+    strokeWidth: "2.5"
+  }), on && /*#__PURE__*/React.createElement("path", {
+    d: `M${SW_L + 40} ${SW_TOP - 14}v7`,
+    stroke: ink,
+    strokeWidth: "2"
+  }), beads.map(([x, y, n]) => /*#__PURE__*/React.createElement(SwBall, {
+    key: n,
+    x: x,
+    y: y,
+    s: electron ? -1 : 1
+  })), mark && /*#__PURE__*/React.createElement("circle", {
+    className: "sw-mark",
+    cx: mark[0],
+    cy: mark[1],
+    r: "8",
+    fill: "none",
+    stroke: ink,
+    strokeWidth: "2.5"
+  }), /*#__PURE__*/React.createElement("path", _extends({
+    d: `M${SW_L - 9} ${SW_MID}q4.5 -9 9 0t9 0`
+  }, ln, {
+    stroke: ink,
+    strokeWidth: "2.5"
+  })), c.C > 0 && Array.from({
+    length: Math.ceil(a - 1e-6)
+  }, (_, j) => {
+    const r = 5 * Math.sqrt(Math.min(1, a - j)),
+      w = Math.floor(j / 6) * 12 + 8,
+      x = SW_R + (j % 2 ? -1 : 1) * (Math.floor(j % 6 / 2) + 1) * SW_GAP,
+      u = Math.sign(z.q);
+    return /*#__PURE__*/React.createElement("g", {
+      key: j
+    }, /*#__PURE__*/React.createElement(SwBall, {
+      x: x,
+      y: SW_MID - SW_PL - w,
+      s: u,
+      r: r
+    }), /*#__PURE__*/React.createElement(SwBall, {
+      x: x,
+      y: SW_MID + SW_PL + w,
+      s: -u,
+      r: r
+    }));
+  }), on ? ser ? /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement(SwBar, {
+    x: 76,
+    v: z.v,
+    k: 1,
+    name: "電源",
+    val: swFix(z.v),
+    color: ink
+  }), /*#__PURE__*/React.createElement(SwBar, {
+    x: 114,
+    v: z.vr,
+    k: 1,
+    name: "抵抗",
+    val: swFix(z.vr),
+    color: red
+  }), /*#__PURE__*/React.createElement(SwBar, {
+    x: 152,
+    v: z.vl,
+    k: 1,
+    name: "L",
+    val: swFix(z.vl),
+    color: L
+  }), /*#__PURE__*/React.createElement(SwBar, {
+    x: 190,
+    v: z.vc,
+    k: 1,
+    name: "C",
+    val: swFix(z.vc),
+    color: C
+  })) : /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement(SwBar, {
+    x: 100,
+    v: z.v,
+    k: 2.8,
+    name: "電圧",
+    val: swFix(z.v) + " V",
+    color: ink
+  }), /*#__PURE__*/React.createElement(SwBar, {
+    x: 162,
+    v: z.i,
+    k: 8.4,
+    name: "電流",
+    val: swFix(z.i) + " A",
+    color: red
+  })) : ser ? /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("text", {
+    x: "134",
+    y: "88",
+    textAnchor: "middle",
+    fontSize: "13"
+  }, "コイルの電圧の最大"), /*#__PURE__*/React.createElement("text", {
+    x: "134",
+    y: "112",
+    textAnchor: "middle",
+    fontSize: "18",
+    fill: L
+  }, "予想 ", guess, "\xA0V")) : /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("text", {
+    x: "134",
+    y: "96",
+    textAnchor: "middle",
+    fontSize: "13"
+  }, "電源を入れる前"), /*#__PURE__*/React.createElement("text", {
+    x: "134",
+    y: "114",
+    textAnchor: "middle",
+    fontSize: "13"
+  }, "粒は止まっている")), /*#__PURE__*/React.createElement("path", _extends({
+    d: `M34 ${SW_Y}H310M34 ${SW_Y - 52}V${SW_Y + 52}` + [0, 90, 180, 270].map(d => `M${swX(d)} ${SW_Y - 4}v8`).join("")
+  }, ln, {
+    stroke: "var(--ink-mute)",
+    strokeWidth: "1.5"
+  })), on && ser && /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("path", _extends({
+    d: wave(d => swNow(c, f, d).vl * gs, end)
+  }, ln, {
+    stroke: L,
+    strokeWidth: "3"
+  })), /*#__PURE__*/React.createElement("path", _extends({
+    d: wave(d => swNow(c, f, d).vc * gs, end)
+  }, ln, {
+    stroke: C,
+    strokeWidth: "3"
+  }))), /*#__PURE__*/React.createElement("path", _extends({
+    d: wave(d => SW_VM * Math.sin(d * Math.PI / 180) * gs, 270)
+  }, ln, {
+    stroke: ink,
+    strokeWidth: "3"
+  })), on && !ser && /*#__PURE__*/React.createElement("path", _extends({
+    d: wave(d => swNow(c, f, d).i * 12, end)
+  }, ln, {
+    stroke: red,
+    strokeWidth: "3"
+  })), /*#__PURE__*/React.createElement("text", {
+    x: "316",
+    y: SW_Y + 62,
+    textAnchor: "end",
+    fontSize: "13",
+    fill: "var(--ink-mute)"
+  }, "時間→"), !ser && /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("path", {
+    d: `M${swX(90)} ${SW_Y - 50}v100`,
+    stroke: ink,
+    strokeWidth: "1.5",
+    strokeDasharray: "2 4"
+  }), /*#__PURE__*/React.createElement("text", {
+    x: swX(90),
+    y: SW_Y + 62,
+    textAnchor: "middle",
+    fontSize: "13"
+  }, "電圧が最大")), !ser && (on ? /*#__PURE__*/React.createElement("circle", {
+    cx: gx,
+    cy: SW_Y + 44,
+    r: "7",
+    fill: "none",
+    stroke: red,
+    strokeWidth: "2",
+    strokeDasharray: "3 3"
+  }) : /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("path", {
+    d: `M${gx} ${SW_Y - 50}v94`,
+    stroke: red,
+    strokeWidth: "3"
+  }), /*#__PURE__*/React.createElement("circle", {
+    cx: gx,
+    cy: SW_Y + 44,
+    r: "8",
+    fill: red
+  }))), !ser && done && /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("path", {
+    d: `M${tx} ${SW_Y - 54}v54`,
+    stroke: red,
+    strokeWidth: "2",
+    strokeDasharray: "2 4"
+  }), /*#__PURE__*/React.createElement("path", {
+    d: `M${tx} ${SW_Y - 54}H${swX(90)}`,
+    stroke: red,
+    strokeWidth: "2"
+  }), /*#__PURE__*/React.createElement("text", {
+    x: (tx + swX(90)) / 2,
+    y: SW_Y - 59,
+    textAnchor: "middle",
+    fontSize: "13",
+    fill: red
+  }, "1/4 周期 ", sc ? "後" : "前")), on && /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("path", {
+    d: `M${nx} ${SW_Y - 50}v100`,
+    stroke: ink,
+    strokeWidth: "1.5"
+  }), /*#__PURE__*/React.createElement("circle", {
+    cx: nx,
+    cy: SW_Y - z.v * gs,
+    r: "4.5",
+    fill: ink
+  }), ser ? /*#__PURE__*/React.createElement("g", null, /*#__PURE__*/React.createElement("circle", {
+    cx: nx,
+    cy: SW_Y - z.vl * gs,
+    r: "4.5",
+    fill: L
+  }), /*#__PURE__*/React.createElement("circle", {
+    cx: nx,
+    cy: SW_Y - z.vc * gs,
+    r: "4.5",
+    fill: C
+  })) : /*#__PURE__*/React.createElement("circle", {
+    cx: nx,
+    cy: SW_Y - z.i * 12,
+    r: "4.5",
+    fill: red
+  })), !ser && !on && /*#__PURE__*/React.createElement("rect", {
+    className: "sw-hit",
+    x: "20",
+    y: SW_Y - 54,
+    width: "298",
+    height: "112",
+    fill: "transparent",
+    style: {
+      cursor: "pointer"
+    },
+    onClick: pick
+  }));
+};
+const AcSwingLab = () => {
+  const [n, setN] = useState(0),
+    [on, setOn] = useState(false),
+    [done, setDone] = useState(false),
+    [guess, setGuess] = useState(0),
+    [deg, setDeg] = useState(-90),
+    [f, setF] = useState(1);
+  const [electron, setElectron] = useState(false),
+    [hold, setHold] = useState(false),
+    [q2, setQ2] = useState(null),
+    now = React.useRef(-90),
+    stage = React.useRef(null),
+    go = React.useRef(null),
+    fq = React.useRef(null);
+  const c = SW_SC[n],
+    ser = n === 2,
+    z = swNow(c, f, deg),
+    calm = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const seek = d => {
+    now.current = d;
+    setDeg(d);
+  };
+  React.useEffect(() => {
+    if (!on || hold) return undefined;
+    let raf = 0,
+      last = performance.now();
+    const tick = t => {
+      const dt = Math.max(0, Math.min(100, t - last)),
+        box = stage.current ? stage.current.getBoundingClientRect() : null;
+      last = t;
+      if (box && box.bottom > 0 && box.top < window.innerHeight) {
+        // 図が画面の外にある間は進めない
+        let d = now.current + dt / 1000 / SW_SEC * 360 * f;
+        if (d >= 270) {
+          d -= 360;
+          setDone(true);
+        }
+        seek(d);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [on, hold, f, n]);
+  const show = () => {
+    if (stage.current) stage.current.scrollIntoView({
+      block: "nearest"
+    });
+  };
+  const keep = () => {
+    if (go.current) go.current.focus({
+      preventScroll: true
+    });
+  }; // 押したボタンが消えても、キーボードの位置を操作部に残す
+  const back = () => {
+    setOn(false);
+    setDone(false);
+    setF(1);
+    setQ2(null);
+    setHold(false);
+    setElectron(false);
+    seek(-90);
+  };
+  const scene = m => {
+    setN(m);
+    setGuess(m === 2 ? 12 : 0);
+    back();
+  };
+  const start = () => {
+    const r = calm();
+    setOn(true);
+    setDone(r);
+    setHold(r);
+    seek(!r ? -90 : ser ? 0 : 90);
+    show();
+  };
+  const put = v => setGuess(ser ? Math.max(0, Math.min(48, v)) : Math.max(-3, Math.min(3, v)));
+  const jump = d => {
+    setHold(true);
+    seek(d);
+    if (d >= 269) setDone(true);
+  };
+  const answer = m => {
+    setQ2(m);
+    setF(2);
+    setHold(calm());
+  };
+  React.useEffect(() => {
+    if (q2 !== null && fq.current) fq.current.focus({
+      preventScroll: true
+    });
+  }, [q2]);
+  const off = g => g === 0 ? "電圧の最大と同時" : `電圧の最大より ${["", "1/8", "1/4", "3/8"][Math.abs(g)]} 周期 ${g < 0 ? "前" : "後"}`,
+    dir = Math.abs(z.i) < .05 ? "止まっている" : z.i > 0 ? "右回り" : "左回り";
+  const gi = swNow(c, 1, 90 + guess * 45).i,
+    first = ser ? guess === 36 ? "予想どおり、コイルの電圧の最大は 36\xA0V。" : `予想は ${guess} V。実際のコイルの電圧の最大は 36 V。` : 90 + guess * 45 === c.ans ? "予想どおり。" : `予想は「${off(guess)}」。その時刻の電流は${gi < -.05 ? "左回りに" : ""} ${swNum(Math.abs(gi), 1)} A で、${gi < -1.95 ? "右回りの最大ではなく、逆向きの最大。" : "右回りの最大 2\xA0A ではない。"}`;
+  const say = !on ? c.ask : done ? (f === 1 ? "" : "もとの周波数での答え。") + first + c.end : ser ? "コイルとコンデンサの電圧の、向きと大きさを見比べる。" : "丸で囲んだ粒を目で追う。電圧が最大の時、粒はどう動いているか。";
+  const at = Math.round(deg / 90),
+    edge = hold && (Math.abs(deg - at * 90) < .6 || Math.abs(z.i) < .05) ? (at + 4) % 4 : -1,
+    vs = swFix(z.vl + z.vc);
+  const step = Math.min(3, Math.floor((deg + 360) % 360 / 90 + 1e-9)),
+    ks = [.5, 1, 2].map(x => swCalc(c, x));
+  const row = (name, fn, hit) => /*#__PURE__*/React.createElement("tr", {
+    key: name
+  }, /*#__PURE__*/React.createElement("td", null, swSub(name)), ks.map((x, m) => /*#__PURE__*/React.createElement("td", {
+    key: m,
+    "data-on": hit ? "true" : undefined
+  }, hit ? /*#__PURE__*/React.createElement("strong", null, fn(x)) : fn(x))));
+  return /*#__PURE__*/React.createElement("div", {
+    className: "fl sw"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "fl-card"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "fl-seg",
+    role: "group",
+    "aria-label": "回路"
+  }, SW_SC.map((x, m) => /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    key: m,
+    "aria-pressed": m === n,
+    onClick: () => scene(m)
+  }, x.name))), /*#__PURE__*/React.createElement("div", {
+    className: "cs-body"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "fl-stage cs-stage",
+    ref: stage
+  }, /*#__PURE__*/React.createElement(AcSwingSvg, {
+    n: n,
+    on: on,
+    done: done,
+    f: f,
+    deg: deg,
+    guess: guess,
+    electron: electron,
+    onPick: put
+  }), /*#__PURE__*/React.createElement("p", {
+    className: "fl-note cs-count sw-leg"
+  }, /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("i", {
+    style: {
+      color: "var(--ink)"
+    }
+  }), "電源の電圧"), on && (ser ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("i", {
+    style: {
+      color: "var(--fl-ac)"
+    }
+  }), "コイル"), /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("i", {
+    style: {
+      color: "var(--fl-bc)"
+    }
+  }), "コンデンサ")) : /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("i", {
+    style: {
+      color: "var(--danger)"
+    }
+  }), "電流")), on && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("br", null), /*#__PURE__*/React.createElement("span", null, "矢印：電源が＋の電荷を押す向き"), f !== 1 && /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("strong", null, "周波数 ", f === 2 ? "2 倍" : "半分")), ser && /*#__PURE__*/React.createElement("span", null, "棒：電圧〔V〕"))), /*#__PURE__*/React.createElement("p", {
+    className: "fl-note cs-count sw-sum"
+  }, !on ? ser ? "電源の電圧の最大は 12\xA0V" : "丸い印が、電流が最大になる時刻の予想" : ser ? `電流 ${swFix(z.i)} A（${dir}）　L＋C ${vs} V` : `電圧 ${swFix(z.v)} V　電流 ${swFix(z.i)} A（${dir}）`)), /*#__PURE__*/React.createElement("div", {
+    className: "cs-ctrl"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "fl-say",
+    "aria-live": "polite"
+  }, say), !on && /*#__PURE__*/React.createElement("div", {
+    className: "fl-sliders cs-guess"
+  }, /*#__PURE__*/React.createElement("div", {
+    role: "group",
+    "aria-label": "予想"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    "aria-label": ser ? "4\xA0V 下げる" : "1/8 周期 前へ",
+    onClick: () => put(guess - (ser ? 4 : 1))
+  }, "−"), /*#__PURE__*/React.createElement("label", null, /*#__PURE__*/React.createElement("span", null, ser ? "コイルの電圧の最大" : "電流の最大"), /*#__PURE__*/React.createElement("output", null, ser ? guess + " V" : off(guess)), /*#__PURE__*/React.createElement("input", {
+    type: "range",
+    min: ser ? 0 : -3,
+    max: ser ? 48 : 3,
+    step: ser ? 4 : 1,
+    value: guess,
+    "aria-label": ser ? "コイルの電圧の最大の予想" : "電流が最大になる時刻の予想",
+    "aria-valuetext": ser ? guess + " V" : off(guess),
+    onChange: ev => put(Number(ev.target.value))
+  })), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    "aria-label": ser ? "4\xA0V 上げる" : "1/8 周期 後へ",
+    onClick: () => put(guess + (ser ? 4 : 1))
+  }, "＋"))), on && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("p", {
+    className: "sw-step"
+  }, ser ? `電源の ${swFix(z.v)} V から、コイル ${swFix(z.vl)} V とコンデンサ ${swFix(z.vc)} V の合計 ${vs} V を引くと ${swFix(z.vr)} V。これが抵抗の電圧。` : electron ? "" : edge >= 0 ? c.edge[edge] : c.say[step], electron && (dir === "止まっている" ? "電子は折り返す瞬間。電流は 0。" : `電子は${z.i > 0 ? "左回り" : "右回り"}に動いている。電子は−の電荷なので、電流の向きはその逆で${dir}。`)), /*#__PURE__*/React.createElement("div", {
+    className: "fl-sliders"
+  }, /*#__PURE__*/React.createElement("label", null, /*#__PURE__*/React.createElement("span", null, "1周期の中の時刻"), /*#__PURE__*/React.createElement("input", {
+    type: "range",
+    min: "0",
+    max: "360",
+    step: "1",
+    value: Math.round(deg + 90),
+    "aria-label": "1周期の中の時刻",
+    onChange: ev => jump(Number(ev.target.value) - 90)
+  })))), /*#__PURE__*/React.createElement("div", {
+    className: "cs-btns"
+  }, on && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => setHold(!hold)
+  }, hold ? "動かす" : "止める"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => jump(deg >= 270 ? 0 : Math.floor((deg + 90) / 90 + 1e-6) * 90)
+  }, "1/4 周期進める"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    "aria-pressed": electron,
+    onClick: () => setElectron(!electron)
+  }, "電子の動きで見る"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => {
+      back();
+      keep();
+    }
+  }, "予想し直す")), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: on && !done ? "" : "cs-go",
+    ref: go,
+    onClick: () => {
+      if (on) {
+        scene((n + 1) % 3);
+        show();
+      } else start();
+    }
+  }, on ? "次の回路へ" : "この予想で電源を入れる")))), done && /*#__PURE__*/React.createElement("div", {
+    className: "pt-meter"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "fl-ask"
+  }, "周波数を 2 倍にすると、電流の最大はどうなるか（電源の電圧は同じ）"), q2 === null ? /*#__PURE__*/React.createElement("div", {
+    className: "cs-btns"
+  }, c.q2.map((x, m) => /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    key: m,
+    onClick: () => answer(m)
+  }, x))) : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("p", {
+    "aria-live": "polite"
+  }, q2 === c.ok ? "正解。" : `予想は「${c.q2[q2]}」。正しくは「${c.q2[c.ok]}」。`, c.why), /*#__PURE__*/React.createElement("p", {
+    className: "fl-note"
+  }, "押すと、図をその周波数で動かす。"), /*#__PURE__*/React.createElement("div", {
+    className: "cs-btns",
+    role: "group",
+    "aria-label": "周波数"
+  }, [[.5, "半分"], [1, "1 倍"], [2, "2 倍"]].map(([x, t]) => /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    key: t,
+    ref: x === 2 ? fq : null,
+    "aria-pressed": f === x,
+    onClick: () => {
+      setF(x);
+      show();
+    }
+  }, t))), /*#__PURE__*/React.createElement("table", {
+    className: "data-table cl-table cs-table"
+  }, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "周波数"), /*#__PURE__*/React.createElement("th", null, "半分"), /*#__PURE__*/React.createElement("th", null, "1 倍"), /*#__PURE__*/React.createElement("th", null, "2 倍"))), /*#__PURE__*/React.createElement("tbody", null, c.L > 0 && row("X_L", x => swNum(x.xl) + "\xA0Ω"), c.C > 0 && row("X_C", x => swNum(x.xc) + "\xA0Ω"), ser && row("全体", x => swNum(x.Z, 1) + "\xA0Ω"), row("電流", x => swNum(x.I, 1) + " A", true), ser && row("V_L", x => swNum(x.I * x.xl, 1) + " V"))))), done && /*#__PURE__*/React.createElement("div", {
+    className: "cs-eq"
+  }, c.eq.map(([a, b], m) => /*#__PURE__*/React.createElement("p", {
+    key: m
+  }, "①②③"[m], " ", swSub(a), "：", /*#__PURE__*/React.createElement("strong", null, swSub(b))))), /*#__PURE__*/React.createElement("p", {
+    className: "fl-note"
+  }, "電圧と電流は最大値で書いた。実効値はどちらも最大値÷√2 なので、比とリアクタンスは変わらない。動きはとても遅くしてある（もとの周波数を 50\xA0Hz とすると、1周期は 0.02 秒、粒1つは約 1.6\xA0mC）。揺れる幅は実物よりずっと大きい。＋の粒で描き、右回りを＋の向きと決めた（実際に動くのは電子で、向きは逆）。電源を入れた直後と周波数を変えた直後の乱れは省き、揺れがそろった後だけを見せる。グラフの高さは、電圧と電流で目盛りが違う。直列の図は、電圧の目盛りをほかの2つの約 1/3 にした。表示は四捨五入なので、足し算が 0.1\xA0V ずれることがある。コイルとコンデンサの抵抗分、配線の抵抗は 0 とする。")));
+};
 const AcBasicsExplainTab = ({
   onNav,
   switchTab
@@ -58432,7 +59217,17 @@ const AcBasicsExplainTab = ({
   id: "reactance"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
-}, "4"), "リアクタンスの周波数依存と位相（ELI/ICE の根拠）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "インダクタ L"), ": v = L (di/dt)。i = I_m sin(ωt) を代入 → v = ω L I_m cos(ωt) = ω L I_m sin(ωt + π/2)。", /*#__PURE__*/React.createElement("strong", null, "電圧が電流より 90° 進む"), "（ELI: E → L → I）。リアクタンスは ", /*#__PURE__*/React.createElement(Eq, {
+}, "4"), "リアクタンスの周波数依存と位相（ELI/ICE の根拠）"), /*#__PURE__*/React.createElement("h3", {
+  id: "swing-lab"
+}, "動かして確かめる：交流の電荷は、行ったり来たりする"), /*#__PURE__*/React.createElement("p", null, "交流の電荷は回路を回り続けず、往復する。その粒の動きから、電流が進む理由と遅れる理由を見つける。式を読む前に、電流が最大になる時刻を予想してから電源を入れる。"), /*#__PURE__*/React.createElement(AcSwingLab, null), /*#__PURE__*/React.createElement("p", {
+  style: {
+    fontSize: 13
+  }
+}, "直列の場面と同じ考え方で解く過去問は、", /*#__PURE__*/React.createElement("a", {
+  href: "#rlc-resonance:learn:r04-q9"
+}, "2.4 RLC共振の R04上 問9（コイルと抵抗の電圧の比）"), "。"), /*#__PURE__*/React.createElement("h3", {
+  id: "reactance-eq"
+}, "図で見たことを、式で確かめる"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "インダクタ L"), ": v = L (di/dt)。i = I_m sin(ωt) を代入 → v = ω L I_m cos(ωt) = ω L I_m sin(ωt + π/2)。", /*#__PURE__*/React.createElement("strong", null, "電圧が電流より 90° 進む"), "（ELI: E → L → I）。リアクタンスは ", /*#__PURE__*/React.createElement(Eq, {
   tex: "X_L = \\omega L",
   inline: true
 }), " → ", /*#__PURE__*/React.createElement("strong", null, "周波数 f が高いほど X_L 大"), " → 高周波電流を妨げる。"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, /*#__PURE__*/React.createElement(Term, null, "コンデンサ"), " C"), ": i = C (dv/dt)。v = V_m sin(ωt) を代入 → i = ω C V_m cos(ωt) = ω C V_m sin(ωt + π/2)。", /*#__PURE__*/React.createElement("strong", null, "電流が電圧より 90° 進む"), "（ICE: I → C → E）。リアクタンスは ", /*#__PURE__*/React.createElement(Eq, {
@@ -60626,7 +61421,13 @@ const RlcResonanceExplainTab = ({
 }), "。", /*#__PURE__*/React.createElement("strong", null, "コイルと抵抗の電圧比がそのまま Q 値"), "。V_C も同じ大きさだが位相が V_L と逆なので、", /*#__PURE__*/React.createElement("strong", null, "ベクトル和 V_L + V_C は完全にゼロ"), "（", /*#__PURE__*/React.createElement(Eq, {
   tex: "j X_L \\dot I + (-j X_C \\dot I) = j(X_L - X_C)\\dot I = 0",
   inline: true
-}), "）。だから電源電圧はすべて R にかかり、直列合計が V_s に等しく整合する。"), /*#__PURE__*/React.createElement(Callout, {
+}), "）。だから電源電圧はすべて R にかかり、直列合計が V_s に等しく整合する。"), /*#__PURE__*/React.createElement("p", {
+  style: {
+    fontSize: 13
+  }
+}, "2つの電圧が打ち消し合う様子を、電荷の動きで見る → ", /*#__PURE__*/React.createElement("a", {
+  href: "#ac-basics:explain:swing-lab"
+}, "2.2 交流の基礎の図（「直列につなぐ」）")), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "共振時でも V_L・V_C は消えていない"
 }, /*#__PURE__*/React.createElement("p", null, "大きさは V_L = V_C = QV_s（電源の Q 倍）。", /*#__PURE__*/React.createElement("strong", null, "位相が逆なので回路全体としては純抵抗的に見える"), "だけで、各素子には Q 倍の電圧がかかっている。", /*#__PURE__*/React.createElement("strong", null, "Q > 1 のときに電源電圧を超える「過電圧」"), "になり、", /*#__PURE__*/React.createElement("strong", null, "Q=10 なら入力 100V に対して 1000V"), "。高Q電力回路では過電圧破損リスクがある（Q < 1 なら素子電圧は電源より小さく、過電圧にはならない）。")), /*#__PURE__*/React.createElement("figure", {
