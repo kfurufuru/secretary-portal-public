@@ -1248,6 +1248,27 @@ table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--b
 .fl-nav button { min-width: 92px; border: 1px solid var(--rule); border-radius: 8px; background: var(--bg); color: var(--ink); font-size: 14px; font-weight: 700; }
 .fl-nav button:disabled { opacity: .4; cursor: default; }
 @container (min-width: 620px) { .fl-body { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 26px; } .fl-card { padding: 22px 24px; } .fl-body .fl-opts { grid-template-columns: minmax(0, 1fr); } .fl-body { grid-template-rows: auto 1fr; } .fl-stage { grid-column: 1; grid-row: 1 / 3; } .fl-q { grid-column: 2; grid-row: 1; } .fl-more { grid-column: 2; grid-row: 2; } }
+/* === コンデンサを動かす図（コンデンサ 解説タブ 3節 CapacitorLab。.fl の部品を使い回す）=== */
+.cl-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.cl-knobs { gap: 0 20px; }
+.cl-knobs label { grid-template-columns: 7em minmax(0, 1fr) 2.6em; gap: 8px; align-items: center; }
+.cl-knobs input { grid-column: 2; grid-row: 1; height: 44px; }
+.cl-knobs output { grid-column: 3; text-align: right; }
+.cl-hold { display: block; font-size: 12px; }
+.fl table.cl-table { margin-top: 12px; }
+.fl p.cl-first { margin: 0 0 12px; }
+.fl .cl-knobs + .fl-stage { align-self: center; }
+.fl .cl-table tbody tr td[data-on] { background: var(--accent-soft); }
+.cl-reset { margin-top: 10px; padding: 6px 14px; border: 1px solid var(--rule); border-radius: 8px; background: var(--bg); font-size: 13px !important; }
+@container (min-width: 620px) {
+  .cl-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .cl-grid > .fl-stage:first-child { grid-area: 1 / 1; }
+  .cl-grid > .fl-stage:last-child { grid-area: 1 / 2; }
+  .cl-knobs { grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cl-knobs label { grid-template-columns: minmax(0, 1fr) auto; gap: 0; }
+  .cl-knobs input { grid-column: 1 / -1; grid-row: 2; }
+  .cl-knobs output { grid-column: 2; }
+}
 @media (prefers-reduced-motion: reduce) { .fl-picks button { transition: none; } }
 
   </style>
@@ -13603,6 +13624,7 @@ Object.assign(window, {
 </script>
   <script>
 /* built from riron-pages-batch1.jsx — 直接編集しない。正(SoT)は riron-pages-batch1.jsx。編集後に build-riron-wiki.py を実行する */
+function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
 /* riron-pages-batch1.jsx */
 /* riron-pages-batch1.jsx — 理論基幹4ページ: capacitor / ac-power / three-phase / transistor */
 
@@ -16400,6 +16422,354 @@ const CapacitorFormulasTab = ({
   className: "data-table"
 }, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "量"), /*#__PURE__*/React.createElement("th", null, "境界（法線方向）での挙動"), /*#__PURE__*/React.createElement("th", null, "媒質依存"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "電束密度 D ＝ 電束 ψ/S"), /*#__PURE__*/React.createElement("td", null, "法線成分が連続（真電荷なし）"), /*#__PURE__*/React.createElement("td", null, "媒質によらない（真電荷に等しい）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "電界 E ＝ D/(ε₀ε_r)"), /*#__PURE__*/React.createElement("td", null, "接線成分が連続・法線成分は 1/ε_r で変化"), /*#__PURE__*/React.createElement("td", null, "媒質による（ε_r 大で小）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "電気力線の本数"), /*#__PURE__*/React.createElement("td", null, "媒質境界で本数が変わる"), /*#__PURE__*/React.createElement("td", null, "媒質による（ε_r に依存）")))), /*#__PURE__*/React.createElement(CapacitorDielectricBoundarySvg, null));
 
+/* 解説タブ 3節: S・d・ε_r を動かし、V 一定と Q 一定で何が変わるかを見る図。
+   始めの状態（誘電体なし・S と d が ×1 で充電済み）を 1 とする。電源の条件を切り替えたら、必ず始めの状態へ戻す
+   （戻さないと、切り離しただけで Q が変わる図になる）。
+   値を 1/2・1・2 に絞ってあるので、電荷 4Q 個と力線 4Q/ε_r 本は必ず整数で、力線の密度は E に比例する。水槽の縮尺は固定。
+   水の青は --info（--accent は科目の基調色なので使わない） */
+const capLabCalc = (m, {
+  S,
+  d,
+  e
+}) => {
+  const C = e * S / d,
+    V = m === "V" ? 1 : 1 / C,
+    Q = C * V;
+  return {
+    C,
+    Q,
+    V,
+    E: V / d,
+    W: Q * V
+  };
+};
+const capLabX = v => v < 1 ? "×1/" + Math.round(1 / v) : "×" + v;
+const CapLabSign = ({
+  x,
+  y,
+  plus,
+  r
+}) => {
+  const c = plus ? "var(--danger)" : "var(--info)",
+    w = Math.max(1.2, r * 0.45);
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("line", {
+    x1: x - r,
+    y1: y,
+    x2: x + r,
+    y2: y,
+    stroke: c,
+    strokeWidth: w
+  }), plus && /*#__PURE__*/React.createElement("line", {
+    x1: x,
+    y1: y - r,
+    x2: x,
+    y2: y + r,
+    stroke: c,
+    strokeWidth: w
+  }));
+};
+const CapLabPlates = ({
+  st,
+  r
+}) => {
+  const w = 110 * st.S,
+    g = 50 * st.d,
+    cx = 182,
+    x0 = cx - w / 2,
+    top = 115 - g / 2,
+    bot = 115 + g / 2;
+  const n = 4 * r.Q,
+    p = w / n,
+    s = Math.min(5, p * 0.36),
+    wire = x0 + p * Math.floor(n / 2);
+  const ink = {
+    stroke: "var(--ink)",
+    strokeWidth: 2
+  };
+  return /*#__PURE__*/React.createElement("svg", {
+    viewBox: "0 0 320 230",
+    role: "img",
+    "aria-label": `平行平板コンデンサの断面。${st.m === "V" ? "電源につながっている" : "電源から切り離してある"}。${st.e > 1 ? "極板の間は比誘電率2の誘電体で満ちている" : "誘電体は入っていない"}。電気力線は、正の電荷がある上の極板から、負の電荷がある下の極板へ向かう。電界は${capLabX(r.E)}`
+  }, /*#__PURE__*/React.createElement("polyline", _extends({
+    points: `${wire},${top - 6} ${wire},14 76,14`,
+    fill: "none"
+  }, ink)), /*#__PURE__*/React.createElement("polyline", _extends({
+    points: "48,14 22,14 22,107",
+    fill: "none"
+  }, ink)), /*#__PURE__*/React.createElement("polyline", _extends({
+    points: `22,121 22,216 ${wire},216 ${wire},${bot + 6}`,
+    fill: "none"
+  }, ink)), /*#__PURE__*/React.createElement("line", _extends({
+    x1: "8",
+    y1: "107",
+    x2: "36",
+    y2: "107"
+  }, ink)), /*#__PURE__*/React.createElement("line", {
+    x1: "14",
+    y1: "121",
+    x2: "30",
+    y2: "121",
+    stroke: "var(--ink)",
+    strokeWidth: "5"
+  }), /*#__PURE__*/React.createElement("text", {
+    x: "30",
+    y: "146",
+    fontSize: "13",
+    fill: "var(--ink)"
+  }, "電源"), /*#__PURE__*/React.createElement("line", _extends({
+    x1: "48",
+    y1: "14",
+    x2: st.m === "V" ? 76 : 71,
+    y2: st.m === "V" ? 14 : 2
+  }, ink)), /*#__PURE__*/React.createElement("circle", {
+    cx: "48",
+    cy: "14",
+    r: "3",
+    fill: "var(--ink)"
+  }), /*#__PURE__*/React.createElement("circle", {
+    cx: "76",
+    cy: "14",
+    r: "3",
+    fill: "var(--ink)"
+  }), st.e > 1 && /*#__PURE__*/React.createElement("rect", {
+    x: x0,
+    y: top,
+    width: w,
+    height: g,
+    fill: "var(--warn-soft)",
+    stroke: "var(--warn)",
+    strokeWidth: "1"
+  }), /*#__PURE__*/React.createElement("rect", {
+    x: x0,
+    y: top - 6,
+    width: w,
+    height: "6",
+    fill: "var(--ink)"
+  }), /*#__PURE__*/React.createElement("rect", {
+    x: x0,
+    y: bot,
+    width: w,
+    height: "6",
+    fill: "var(--ink)"
+  }), Array.from({
+    length: n
+  }, (_, i) => {
+    const x = x0 + p * (i + 0.5);
+    return /*#__PURE__*/React.createElement("g", {
+      key: i
+    }, /*#__PURE__*/React.createElement(CapLabSign, {
+      x: x,
+      y: top - 13,
+      r: s,
+      plus: true
+    }), /*#__PURE__*/React.createElement(CapLabSign, {
+      x: x,
+      y: bot + 13,
+      r: s
+    }), (i + 1) % st.e === 0 ? /*#__PURE__*/React.createElement("g", {
+      className: "cl-line"
+    }, /*#__PURE__*/React.createElement("line", {
+      x1: x,
+      y1: top + 1,
+      x2: x,
+      y2: bot - 1,
+      stroke: "var(--ink-soft)",
+      strokeWidth: "1.3"
+    }), /*#__PURE__*/React.createElement("path", {
+      d: `M${x - 3.5} 112L${x} 119L${x + 3.5} 112z`,
+      fill: "var(--ink-soft)"
+    })) : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(CapLabSign, {
+      x: x,
+      y: top + 7,
+      r: s
+    }), /*#__PURE__*/React.createElement(CapLabSign, {
+      x: x,
+      y: bot - 7,
+      r: s,
+      plus: true
+    })));
+  }), /*#__PURE__*/React.createElement("path", {
+    d: `M${x0 + w + 6} ${top}h8m-4 0V${bot}m-4 0h8`,
+    fill: "none",
+    stroke: "var(--ink-mute)",
+    strokeWidth: "1.3"
+  }), /*#__PURE__*/React.createElement("text", {
+    x: x0 + w + 16,
+    y: "120",
+    fontSize: "14",
+    fill: "var(--ink)"
+  }, "d"));
+};
+const CapLabTank = ({
+  st,
+  r
+}) => {
+  const u = 30,
+    x0 = 46,
+    y0 = 160,
+    w = r.C * u,
+    h = r.V * u;
+  /* C が ×2 のとき、点線の右の辺が水の中央に来るので、Q の字を右へずらす */
+  const qx = x0 + w / 2 + (r.C === 2 ? 15 : 0);
+  return /*#__PURE__*/React.createElement("svg", {
+    viewBox: "0 0 320 190",
+    role: "img",
+    "aria-label": `水槽の図。底面積が容量Cで${capLabX(r.C)}、水位が電圧Vで${capLabX(r.V)}、水の量が電荷Qで${capLabX(r.Q)}`
+  }, /*#__PURE__*/React.createElement("text", {
+    x: "312",
+    y: "16",
+    textAnchor: "end",
+    fontSize: "13",
+    fontWeight: "700",
+    fill: "var(--ink)"
+  }, st.m === "V" ? "水位 V を電源が保つ" : "水の出入りなし（Q 一定）"), /*#__PURE__*/React.createElement("rect", {
+    className: "cl-water",
+    x: x0,
+    y: y0 - h,
+    width: w,
+    height: h,
+    fill: "var(--info)",
+    fillOpacity: "0.28"
+  }), /*#__PURE__*/React.createElement("line", {
+    x1: x0,
+    y1: y0 - h,
+    x2: x0 + w,
+    y2: y0 - h,
+    stroke: "var(--info)",
+    strokeWidth: "2.5"
+  }), /*#__PURE__*/React.createElement("rect", {
+    x: x0,
+    y: y0 - u,
+    width: u,
+    height: u,
+    fill: "none",
+    stroke: "var(--ink-mute)",
+    strokeWidth: "1.5",
+    strokeDasharray: "5 4"
+  }), /*#__PURE__*/React.createElement("path", {
+    d: `M${x0} 32V${y0}H${x0 + w}V32`,
+    fill: "none",
+    stroke: "var(--ink)",
+    strokeWidth: "3"
+  }), /*#__PURE__*/React.createElement("text", {
+    x: x0 - 9,
+    y: y0 - h / 2 + 5,
+    textAnchor: "end",
+    fontSize: "14",
+    fill: "var(--ink)"
+  }, "V"), /*#__PURE__*/React.createElement("text", {
+    x: x0 + w / 2,
+    y: y0 + 20,
+    textAnchor: "middle",
+    fontSize: "14",
+    fill: "var(--ink)"
+  }, "C"), w >= u ? /*#__PURE__*/React.createElement("text", {
+    x: qx,
+    y: h > 20 ? y0 - h / 2 + 5 : y0 - h - 7,
+    textAnchor: "middle",
+    fontSize: "14",
+    fontWeight: "700",
+    fill: "var(--ink)"
+  }, h > 20 ? "Q" : "↓ Q") : /*#__PURE__*/React.createElement("text", {
+    x: x0 + u + 10,
+    y: y0 - h / 2 + 5,
+    fontSize: "14",
+    fontWeight: "700",
+    fill: "var(--ink)"
+  }, "← Q"));
+};
+const CapacitorLab = () => {
+  const base = {
+    S: 1,
+    d: 1,
+    e: 1
+  };
+  const [st, setSt] = useState({
+    m: "V",
+    ...base
+  });
+  const v = capLabCalc("V", st),
+    q = capLabCalc("Q", st),
+    r = st.m === "V" ? v : q;
+  const still = st.S === 1 && st.d === 1 && st.e === 1;
+  const knobs = [["S", /*#__PURE__*/React.createElement(React.Fragment, null, "極板の面積 S"), [0.5, 1, 2], "極板の面積S"], ["d", /*#__PURE__*/React.createElement(React.Fragment, null, "極板の間隔 d"), [0.5, 1, 2], "極板の間隔d"], ["e", /*#__PURE__*/React.createElement(React.Fragment, null, "比誘電率 ε", /*#__PURE__*/React.createElement("sub", null, "r")), [1, 2], "比誘電率"]];
+  const show = k => k === "e" ? String(st.e) : capLabX(st[k]);
+  return /*#__PURE__*/React.createElement("div", {
+    className: "fl"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "fl-card"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "fl-seg",
+    role: "group",
+    "aria-label": "電源の条件"
+  }, [["V", "つないだまま", "定電圧（V 一定）"], ["Q", "切り離した後", "定電荷（Q 一定）"]].map(([m, t, c]) => /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    key: m,
+    "aria-pressed": st.m === m,
+    onClick: () => setSt({
+      m,
+      ...base
+    })
+  }, t, /*#__PURE__*/React.createElement("span", {
+    className: "cl-hold"
+  }, c)))), /*#__PURE__*/React.createElement("p", {
+    className: "fl-note cl-first"
+  }, "始めの状態：誘電体なし・S と d が ×1 で充電してある。", st.m === "V" ? "電源をつないだまま、つまみを動かす。" : "そこで電源を切り離してから、つまみを動かす。", "条件を切り替えると、始めの状態に戻る。"), /*#__PURE__*/React.createElement("div", {
+    className: "cl-grid"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "fl-stage"
+  }, /*#__PURE__*/React.createElement(CapLabPlates, {
+    st: st,
+    r: r
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "fl-sliders cl-knobs"
+  }, knobs.map(([k, name, vals, aria]) => /*#__PURE__*/React.createElement("label", {
+    key: k
+  }, /*#__PURE__*/React.createElement("span", null, name), /*#__PURE__*/React.createElement("output", null, show(k)), /*#__PURE__*/React.createElement("input", {
+    type: "range",
+    min: "0",
+    max: vals.length - 1,
+    step: "1",
+    value: vals.indexOf(st[k]),
+    "aria-label": aria,
+    "aria-valuetext": show(k),
+    onChange: ev => setSt({
+      ...st,
+      [k]: vals[Number(ev.target.value)]
+    })
+  })))), /*#__PURE__*/React.createElement("div", {
+    className: "fl-stage"
+  }, /*#__PURE__*/React.createElement(CapLabTank, {
+    st: st,
+    r: r
+  }))), /*#__PURE__*/React.createElement("p", {
+    className: "fl-say",
+    "aria-live": "polite"
+  }, still ? /*#__PURE__*/React.createElement(React.Fragment, null, "始めの状態。つまみを動かすと、ここに C・Q・V・E・W の変化が出る。") : st.m === "V" ? /*#__PURE__*/React.createElement(React.Fragment, null, "C は ", capLabX(r.C), "。電源が V を保つので、Q＝CV は ", capLabX(r.Q), "。E＝V/d は ", capLabX(r.E), "（S や ε", /*#__PURE__*/React.createElement("sub", null, "r"), " では変わらない）。W＝CV²/2 は ", capLabX(r.W), "。") : /*#__PURE__*/React.createElement(React.Fragment, null, "C は ", capLabX(r.C), "。Q は一定なので、V＝Q/C は ", capLabX(r.V), "。E＝Q/(ε₀ε", /*#__PURE__*/React.createElement("sub", null, "r"), "S) は ", capLabX(r.E), "（d では変わらない）。W＝Q²/(2C) は ", capLabX(r.W), "。")), st.e > 1 && /*#__PURE__*/React.createElement("p", {
+    className: "fl-note"
+  }, "誘電体の表面に出た電荷が、力線の一部を打ち消す。", st.m === "V" ? "つないだままなら、その分の電荷を電源が極板へ足すので、d が同じなら、誘電体を入れても E は変わらない。" : "切り離した後は電荷が足されないので、S が同じなら、誘電体を入れると E は弱まる。"), /*#__PURE__*/React.createElement("table", {
+    className: "data-table cl-table"
+  }, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "量"), /*#__PURE__*/React.createElement("th", null, "定電圧", /*#__PURE__*/React.createElement("span", {
+    className: "cl-hold"
+  }, "つないだまま")), /*#__PURE__*/React.createElement("th", null, "定電荷", /*#__PURE__*/React.createElement("span", {
+    className: "cl-hold"
+  }, "切り離した後")))), /*#__PURE__*/React.createElement("tbody", null, [["C", "容量 C"], ["Q", "電荷 Q"], ["V", "電圧 V"], ["E", "電界 E"], ["W", "エネルギー W"]].map(([k, t]) => /*#__PURE__*/React.createElement("tr", {
+    key: k
+  }, /*#__PURE__*/React.createElement("td", null, t), [["V", v], ["Q", q]].map(([m, z]) => /*#__PURE__*/React.createElement("td", {
+    key: m,
+    "data-on": m === st.m || undefined
+  }, /*#__PURE__*/React.createElement("strong", null, capLabX(z[k])), k === m ? "（一定）" : "")))))), /*#__PURE__*/React.createElement("p", {
+    className: "fl-note"
+  }, "倍率は、始めの状態を 1 とした値。矢印は電気力線で、密なほど E が強い。水槽は底面積が C、水位が V、水の量が Q で、点線が始めの状態（E は水槽では表せない。壁の高さに意味はない）。極板の端の電界の乱れは無視している。"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "cl-reset",
+    onClick: () => setSt({
+      m: st.m,
+      ...base
+    })
+  }, "始めの状態に戻す")));
+};
+
 /* 解説タブ */
 const CapacitorExplainTab = ({
   onNav,
@@ -16694,7 +17064,21 @@ const CapacitorExplainTab = ({
     fontSize: 12,
     color: "var(--ink-soft)"
   }
-}, "※「W = CV²/2」と「W = Q²/(2C)」は値は同じだが、", /*#__PURE__*/React.createElement("strong", null, "定電圧では V 基準・定電荷では Q 基準"), "を使うと一定量が固定されて誤りにくい。")), /*#__PURE__*/React.createElement("h3", null, "応用：充電済み＋未充電の並列接続（電荷再分配）", /*#__PURE__*/React.createElement("span", {
+}, "※「W = CV²/2」と「W = Q²/(2C)」は値は同じだが、", /*#__PURE__*/React.createElement("strong", null, "定電圧では V 基準・定電荷では Q 基準"), "を使うと一定量が固定されて誤りにくい。")), /*#__PURE__*/React.createElement("h3", null, "動かして確かめる：S・d・ε", /*#__PURE__*/React.createElement("sub", null, "r"), " を変えると何が動くか"), /*#__PURE__*/React.createElement("p", {
+  style: {
+    fontSize: 13,
+    lineHeight: 1.7
+  }
+}, "上の表は誘電体を入れた場合だけ。面積 S や間隔 d を変えても、考え方は同じになる。", /*#__PURE__*/React.createElement("strong", null, "つまみを動かす前に予想する"), "：切り離した後に d を 2 倍にすると、E と W はどうなるか。予想したら、図の「切り離した後」を押してから d を動かす。なお R04上問1・R05下問1 は、どちらも電圧一定（つないだまま）の問題。"), /*#__PURE__*/React.createElement(CapacitorLab, null), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "予想の答え（切り離した後に d を 2 倍）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "E は変わらず、W は 2 倍になる。"), "Q が一定なので、", /*#__PURE__*/React.createElement(Eq, {
+  tex: "E = Q/(\\varepsilon_0\\varepsilon_r S)",
+  inline: true
+}), " に d は入らない。C は 1/2 倍になり、", /*#__PURE__*/React.createElement(Eq, {
+  tex: "W = Q^2/(2C)",
+  inline: true
+}), " は 2 倍。引き合う極板を引き離す仕事の分だけ、エネルギーが増える。"), /*#__PURE__*/React.createElement("p", null, "つないだままなら、V が一定なので E＝V/d は 1/2 倍、", /*#__PURE__*/React.createElement(Eq, {
+  tex: "W = CV^2/2",
+  inline: true
+}), " も 1/2 倍。W が減るのは、C が小さくなって余った電荷が電源へ戻るから（極板を引き離す仕事は、このときも要る）。")), /*#__PURE__*/React.createElement("h3", null, "応用：充電済み＋未充電の並列接続（電荷再分配）", /*#__PURE__*/React.createElement("span", {
   className: "h-src"
 }, "R07上問1")), /*#__PURE__*/React.createElement("p", {
   style: {
