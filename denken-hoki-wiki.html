@@ -13168,8 +13168,7 @@ function SectionCheck({
 }
 function SectionCheckSummary({
   pageId,
-  sections,
-  onJump
+  sections
 }) {
   const [scores, setScores] = React.useState({});
   const refresh = React.useCallback(() => {
@@ -13270,13 +13269,7 @@ function SectionCheckSummary({
   }, weak.map(s => React.createElement("li", {
     key: s.id
   }, React.createElement("a", {
-    href: `#${s.id}`,
-    onClick: e => {
-      e.preventDefault();
-      if (onJump) onJump(s.id);else {
-        location.hash = s.id;
-      }
-    },
+    href: `#${pageId}:${s.id}`,
     style: {
       color: 'var(--accent-ink)',
       textDecoration: 'underline'
@@ -15212,8 +15205,9 @@ function TOC({
   }, "目次"), headings.map((h, i) => React.createElement("a", {
     key: i,
     className: "toc-link",
-    href: `#${h.id}`,
+    href: `#${page}:${h.id}`,
     onClick: e => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
       e.preventDefault();
       document.getElementById(h.id)?.scrollIntoView({
         behavior: 'smooth'
@@ -15954,12 +15948,22 @@ function App() {
       }
     };
     window.addEventListener('hashchange', handler);
+    const onSameLink = e => {
+      const a = e.target.closest && e.target.closest('a[href^="#"]');
+      if (!a || e.defaultPrevented || a.getAttribute('href') !== location.hash) return;
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      scrollToAnchor(parseHash().anchor);
+    };
+    document.addEventListener('click', onSameLink);
     localStorage.setItem(`hoki_lastSeen_${page}`, Date.now().toString());
     const {
       anchor
     } = parseHash();
     if (anchor) scrollToAnchor(anchor);
-    return () => window.removeEventListener('hashchange', handler);
+    return () => {
+      window.removeEventListener('hashchange', handler);
+      document.removeEventListener('click', onSameLink);
+    };
   }, []);
   const navigate = id => {
     location.hash = id;
@@ -26611,10 +26615,7 @@ function BshuSetsuchiPage({
     }, {
       id: "grounding-electrode",
       label: "12.8節 埋設深さと接地抵抗測定"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement("div", {
     style: {
       background: 'var(--bg-2)',
@@ -33068,10 +33069,7 @@ function HichuseiJirakuPage({
     }, {
       id: "cross-ref",
       label: "19節 掛け算出題パターン"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement("div", {
     style: {
       background: 'var(--bg-2)',
@@ -34263,27 +34261,27 @@ function ChokuzenToujitsuPage({
     tags: ["直前", "当日", "順路", "メタページ"],
     lastChecked: "2026-08-30"
   }), React.createElement(ConclusionBox, null, React.createElement("ul", null, React.createElement("li", null, React.createElement("a", {
-    href: "#junro",
+    href: "#chokuzen-toujitsu:junro",
     style: {
       color: 'var(--accent-ink)'
     }
   }, React.createElement("strong", null, "順路")), ": 自分の間違いノート → 混同ペア → 出題実績上位 → B計算の入口"), React.createElement("li", null, React.createElement("a", {
-    href: "#top6",
+    href: "#chokuzen-toujitsu:top6",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "当日これだけ 6組"), "（8.1・8.3 から失点インパクト順に抜粋）"), React.createElement("li", null, React.createElement("a", {
-    href: "#jisseki",
+    href: "#chokuzen-toujitsu:jisseki",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "直近9回A問題の塊 4テーマ"), " ／ ", React.createElement("a", {
-    href: "#keisan",
+    href: "#chokuzen-toujitsu:keisan",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "B計算 5型の立式1行目")), React.createElement("li", null, React.createElement("a", {
-    href: "#unyou",
+    href: "#chokuzen-toujitsu:unyou",
     style: {
       color: 'var(--accent-ink)'
     }
@@ -34526,57 +34524,57 @@ function ChokuzenSuuchiPage({
     tags: ["直前", "数値暗記", "混同ペア", "S頻出", "メタページ"],
     lastChecked: "2026-08-20"
   }), React.createElement(ConclusionBox, null, React.createElement("ul", null, React.createElement("li", null, React.createElement("a", {
-    href: "#trap",
+    href: "#chokuzen-suuchi:trap",
     style: {
       color: 'var(--accent-ink)'
     }
   }, React.createElement("strong", null, "Section 0")), ": 直前ひっかけ TOP11（混同ペア）"), React.createElement("li", null, React.createElement("a", {
-    href: "#voltage",
+    href: "#chokuzen-suuchi:voltage",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "1."), " 電圧区分 ／ ", React.createElement("a", {
-    href: "#setsuchi",
+    href: "#chokuzen-suuchi:setsuchi",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "2."), " 接地工事 A/B/C/D ／ ", React.createElement("a", {
-    href: "#shunin",
+    href: "#chokuzen-suuchi:shunin",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "3."), " 主任技術者免状"), React.createElement("li", null, React.createElement("a", {
-    href: "#kosakubutsu",
+    href: "#chokuzen-suuchi:kosakubutsu",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "4."), " 電気工作物 4 区分 ／ ", React.createElement("a", {
-    href: "#kigen",
+    href: "#chokuzen-suuchi:kigen",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "5."), " 届出期限 ／ ", React.createElement("a", {
-    href: "#zetsuen-bairitsu",
+    href: "#chokuzen-suuchi:zetsuen-bairitsu",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "6."), " 絶縁耐力倍率"), React.createElement("li", null, React.createElement("a", {
-    href: "#zetsuen-teikou",
+    href: "#chokuzen-suuchi:zetsuen-teikou",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "7."), " 低圧電路の絶縁抵抗 ／ ", React.createElement("a", {
-    href: "#juyoritsu",
+    href: "#chokuzen-suuchi:juyoritsu",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "8."), " 需要率・負荷率・不等率 ／ ", React.createElement("a", {
-    href: "#takasa",
+    href: "#chokuzen-suuchi:takasa",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "9."), " 架空の高さ・地中の埋設深さ"), React.createElement("li", null, React.createElement("a", {
-    href: "#quick",
+    href: "#chokuzen-suuchi:quick",
     style: {
       color: 'var(--accent-ink)'
     }
@@ -35069,82 +35067,82 @@ function ChokuzenFormulaPage({
     tags: ["直前", "公式暗記", "B 問題", "計算", "メタページ", "基準容量"],
     lastChecked: "2026-08-20"
   }), React.createElement(ConclusionBox, null, React.createElement("ul", null, React.createElement("li", null, React.createElement("a", {
-    href: "#f1",
+    href: "#chokuzen-formula:f1",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "1."), " 需要率・負荷率・不等率 ／ ", React.createElement("a", {
-    href: "#f2",
+    href: "#chokuzen-formula:f2",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "2."), " 合わせた需要率・総合負荷率"), React.createElement("li", null, React.createElement("a", {
-    href: "#f3",
+    href: "#chokuzen-formula:f3",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "3."), " 変圧器容量 ／ ", React.createElement("a", {
-    href: "#f4",
+    href: "#chokuzen-formula:f4",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "4."), " 三相電力 ／ ", React.createElement("a", {
-    href: "#f5",
+    href: "#chokuzen-formula:f5",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "5."), " 電圧降下"), React.createElement("li", null, React.createElement("a", {
-    href: "#f6",
+    href: "#chokuzen-formula:f6",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "6."), " 電力損失 ／ ", React.createElement("a", {
-    href: "#f7",
+    href: "#chokuzen-formula:f7",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "7."), " 力率改善コンデンサ容量"), React.createElement("li", null, React.createElement("a", {
-    href: "#f8",
+    href: "#chokuzen-formula:f8",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "8."), " パーセントインピーダンス ／ ", React.createElement("a", {
-    href: "#f9",
+    href: "#chokuzen-formula:f9",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "9."), " 変圧器効率 ／ ", React.createElement("a", {
-    href: "#f10",
+    href: "#chokuzen-formula:f10",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "10."), " B 種接地抵抗"), React.createElement("li", null, React.createElement("a", {
-    href: "#f11",
+    href: "#chokuzen-formula:f11",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "11."), " 水力発電の出力と電力量（直近9回で3回）"), React.createElement("li", null, React.createElement("a", {
-    href: "#f12",
+    href: "#chokuzen-formula:f12",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "12."), " 絶縁耐力試験の計算（直近9回で5回）／", React.createElement("a", {
-    href: "#f13",
+    href: "#chokuzen-formula:f13",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "13."), " 支線（同2回）／", React.createElement("a", {
-    href: "#f14",
+    href: "#chokuzen-formula:f14",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "14."), " 非接地系の地絡電流"), React.createElement("li", null, React.createElement("a", {
-    href: "#f15",
+    href: "#chokuzen-formula:f15",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "15."), " 低圧幹線の許容電流と過電流遮断器 ／ ", React.createElement("a", {
-    href: "#f16",
+    href: "#chokuzen-formula:f16",
     style: {
       color: 'var(--accent-ink)'
     }
@@ -35443,57 +35441,57 @@ function ChokuzenHikkakePage({
     tags: ["直前", "ひっかけ", "条文", "手続き", "メタページ"],
     lastChecked: "2026-08-20"
   }), React.createElement(ConclusionBox, null, React.createElement("ul", null, React.createElement("li", null, React.createElement("a", {
-    href: "#tA",
+    href: "#chokuzen-hikkake:tA",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "A."), " 手続き種別（届出 / 許可 / 承認）"), React.createElement("li", null, React.createElement("a", {
-    href: "#tB",
+    href: "#chokuzen-hikkake:tB",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "B."), " 条文の中身の取り違え"), React.createElement("li", null, React.createElement("a", {
-    href: "#tC",
+    href: "#chokuzen-hikkake:tC",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "C."), " 数値境界（未満 / 以下 / 超 / 以上）"), React.createElement("li", null, React.createElement("a", {
-    href: "#tD",
+    href: "#chokuzen-hikkake:tD",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "D."), " 電気工作物 4 区分の用語"), React.createElement("li", null, React.createElement("a", {
-    href: "#tE",
+    href: "#chokuzen-hikkake:tE",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "E."), " 接地工事のひっかけ"), React.createElement("li", null, React.createElement("a", {
-    href: "#tF",
+    href: "#chokuzen-hikkake:tF",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "F."), " 報告・届出期限の混同"), React.createElement("li", null, React.createElement("a", {
-    href: "#tG",
+    href: "#chokuzen-hikkake:tG",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "G."), " 分散型電源・系統連系（直近9回で6問）"), React.createElement("li", null, React.createElement("a", {
-    href: "#tH",
+    href: "#chokuzen-hikkake:tH",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "H."), " 屋内配線・配線工事（直近9回で7問）"), React.createElement("li", null, React.createElement("a", {
-    href: "#tI",
+    href: "#chokuzen-hikkake:tI",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "I."), " 離隔距離・架空電線の高さ（直近9回で4問）"), React.createElement("li", null, React.createElement("a", {
-    href: "#tJ",
+    href: "#chokuzen-hikkake:tJ",
     style: {
       color: 'var(--accent-ink)'
     }
   }, "J."), " 保護装置・保護協調（直近9回で6問）"), React.createElement("li", null, React.createElement("a", {
-    href: "#tK",
+    href: "#chokuzen-hikkake:tK",
     style: {
       color: 'var(--accent-ink)'
     }
@@ -36832,13 +36830,7 @@ function JirakuTokaKairoPage({
     }, {
       id: "cross-ref",
       label: "9節 掛け算出題パターン"
-    }],
-    onJump: id => {
-      const el = document.getElementById(id);
-      if (el) el.scrollIntoView({
-        behavior: 'smooth'
-      });
-    }
+    }]
   }), React.createElement("div", {
     style: {
       background: 'var(--bg-2)',
@@ -43283,10 +43275,7 @@ function ZetsuenTairyokuPage({
     }, {
       id: "cross-ref",
       label: "11節 掛け算出題パターン"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement("div", {
     style: {
       background: 'var(--bg-2)',
@@ -56055,10 +56044,7 @@ function Jigyou57ChousaPage({
     }, {
       id: "related-laws",
       label: "10節 関連法規"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement("div", {
     style: {
       background: 'var(--bg-2)',
@@ -61333,10 +61319,7 @@ function DenroZetsuenPage({
     }, {
       id: "traps",
       label: "よくあるひっかけ"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement("div", {
     style: {
       background: 'var(--bg-2)',
@@ -62178,10 +62161,7 @@ function JuutakuTaichiDenatsuPage({
     }, {
       id: "related-laws",
       label: "G節 関連法規（電圧区分の階層）"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement("div", {
     style: {
       background: 'var(--bg-2)',
@@ -65415,10 +65395,7 @@ function TeiatsuDensenroZetsuenPage({
     }, {
       id: "related-laws",
       label: "17節 関連法規"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement("div", {
     style: {
       background: 'var(--bg-2)',
@@ -66901,10 +66878,7 @@ function SetsuchiKojiPage({
     }, {
       id: "traps",
       label: "よくあるひっかけ"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement("div", {
     style: {
       background: 'var(--bg-2)',
@@ -73001,10 +72975,7 @@ function HaisenShiyouDensenPage({
     }, {
       id: "exam-past",
       label: "8節 過去問形式演習"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement("div", {
     style: {
       background: 'var(--bg-2)',
@@ -74183,10 +74154,7 @@ function ShoreiD27YudoKandenBoushiPage({
     }, {
       id: "cross-ref",
       label: "19節 掛け算出題パターン"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement("div", {
     style: {
       background: 'var(--bg-2)',
@@ -82144,10 +82112,7 @@ function DensenTarumiPage({
     }, {
       id: "quick-review",
       label: "18節 1分復習"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement("div", {
     style: {
       background: 'var(--bg-2)',
@@ -83864,10 +83829,7 @@ function TeiatsuKansenPage({
     }, {
       id: "quick-review",
       label: "18節 1分復習"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement("div", {
     style: {
       background: 'var(--bg-2)',
@@ -89429,10 +89391,7 @@ function JuyoSimulatorPage({
     }, {
       id: 'quick-review',
       label: '10節 1分復習'
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement(RelatedPages, {
     onNav: onNav,
     items: [{
@@ -92580,10 +92539,7 @@ function KeitoRenkeiPage({
     }, {
       id: "related-law",
       label: "7節 関連法規"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement(UpdateLog, {
     entries: [{
       date: "2026-06-04",
@@ -93370,10 +93326,7 @@ function TaiyouchiGijutsukijunPage({
     }, {
       id: "related-law",
       label: "7節 関連法規"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement("p", {
     style: {
       fontSize: 13,
@@ -94485,10 +94438,7 @@ function FuryokuGijutsukijunPage({
     }, {
       id: "related-law",
       label: "13節 関連法規・関連ページ"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement(UpdateLog, {
     entries: [{
       date: "2026-08-29",
@@ -95223,10 +95173,7 @@ function HaidenKanriPage({
     }, {
       id: "related-law",
       label: "8節 関連ページ・関連法規"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement(UpdateLog, {
     entries: [{
       date: "2026-08-29",
@@ -95817,10 +95764,7 @@ function JudenSetsubiKanriPage({
     }, {
       id: "related-law",
       label: "10節 関連法規・規格"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement("p", {
     style: {
       fontSize: 13,
@@ -102223,10 +102167,7 @@ function HensyatsukiKorituPage({
     }, {
       id: "quick-review",
       label: "15節 1分復習"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement("div", {
     style: {
       background: 'var(--bg-2)',
@@ -105006,10 +104947,7 @@ function ShisenHikisamaPage({
     }, {
       id: "quick-review",
       label: "15節 1分復習"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement("div", {
     style: {
       background: 'var(--bg-2)',
@@ -106592,10 +106530,7 @@ function DenatsuKoukaPage({
     }, {
       id: "quick-review",
       label: "15節 1分復習"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement("div", {
     style: {
       background: 'var(--bg-2)',
@@ -108252,10 +108187,7 @@ function RyoritsuKaizenPage({
     }, {
       id: "quick-review",
       label: "12節 1分復習"
-    }],
-    onJump: id => {
-      location.hash = id;
-    }
+    }]
   }), React.createElement("div", {
     style: {
       background: 'var(--bg-2)',
