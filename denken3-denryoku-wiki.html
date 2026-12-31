@@ -1654,6 +1654,29 @@ function WikiBodyJumpTabRestore(saved, mine) {
     return pageComp;
   }
 
+  /* 畳む前の文を残す科目（cfg.rawSnippet）用。1文字ずつ畳んでつなぎ、長さの変わった文字の位置を cuts に残す。
+     cuts: [畳んだ後の位置, 畳んだ後の長さ, 元の位置, 元の長さ]（位置の小さい順） */
+  function foldKeep(raw, fold) {
+    let text = '', at = 0;
+    const cuts = [];
+    for (const c of raw) {
+      const f = c < '\u0080' ? c : fold(c);
+      if (f.length !== c.length) cuts.push([text.length, f.length, at, c.length]);
+      text += f; at += c.length;
+    }
+    /* 1文字ずつ畳むと全体で畳んだ文と違うもの（半角カナの濁点など、前の文字と合わさる文字）があれば、対応が作れない。畳んだ文から切る */
+    return text === fold(raw) ? { raw, text, cuts } : null;
+  }
+  /* 畳んだ後の位置 i を、元の文の位置に戻す。1文字が2文字以上になった文字（㎡ → m2）の途中なら、end は文字の後ろ、ほかは文字の前にする */
+  function unfoldAt(k, i, end) {
+    let d = 0;
+    for (const [f, fl, r, rl] of k.cuts) {
+      if (f + fl <= i) { d = r + rl - (f + fl); continue; }
+      if (f < i) return end ? r + rl : r;
+      break;
+    }
+    return i + d;
+  }
   function build(code, pageComp, data, cfg) {
     const defs = defsOf(code);
     /* LayersFold（森・ミクロ・マクロの全体像）は、初めて開いたページでは開いて見せる。答えではないので隠さない（壊す側監査 #2683） */
@@ -1719,9 +1742,11 @@ function WikiBodyJumpTabRestore(saved, mine) {
         litOf(nm).forEach(([s, h, hd]) => (h || hiddenOnly[nm] ? hid : hd ? top : vis).push(s));
       });
       if (cfg.extra) cfg.extra(pid, data).forEach(s => vis.push(s));
-      /* fold で長さの変わる文字（全角英数など）を先に畳んでおく。抜粋は畳んだ後の文から切るので、位置がずれない */
-      const text = fold(vis.join(' ')), htext = fold(hid.join(' ')), ttext = fold(top.join(' '));
-      if (text || htext || ttext) idx[pid] = { text, lower: text.toLowerCase(), hlower: htext.toLowerCase(), ttext, tlower: ttext.toLowerCase() };
+      /* fold で長さの変わる文字（全角英数など）を先に畳んでおく。抜粋は畳んだ後の文から切るので、位置がずれない。
+         cfg.rawSnippet の科目は、畳む前の文と位置の対応も持ち、抜粋を畳む前の文から切る */
+      const keep = cfg.rawSnippet ? foldKeep(vis.join(' '), fold) : null, tkeep = cfg.rawSnippet ? foldKeep(top.join(' '), fold) : null;
+      const text = keep ? keep.text : fold(vis.join(' ')), htext = fold(hid.join(' ')), ttext = tkeep ? tkeep.text : fold(top.join(' '));
+      if (text || htext || ttext) idx[pid] = { text, lower: text.toLowerCase(), hlower: htext.toLowerCase(), ttext, tlower: ttext.toLowerCase(), keep, tkeep };
     });
     return idx;
   }
@@ -1919,7 +1944,8 @@ function WikiBodyJumpTabRestore(saved, mine) {
           hiders（押すまで children を出さない部品）・noHide（children を details に入れるが最初は開いている部品）・hideKeys（答え・理由の項目名）・
           hideProps（details を使わず押すまで描かない部品と、その引数名: { 部品名: [引数名, …] }）・
           hideVars（部品の中で、押した後にだけ描く答えを入れておく変数の名前。その値を折りたたみの側に入れる）・
-          extra(pid, data)（そのページに足す文言）・fold（ページ名の検索と同じ畳み方。理論は NFKC。既定は無し）・max（本文の最大ページ数）・
+          extra(pid, data)（そのページに足す文言）・fold（ページ名の検索と同じ畳み方。理論は NFKC。既定は無し）・
+          rawSnippet（true なら抜粋を畳む前の文から切る。NFKC で畳むと 10⁻⁸ が 10−8 と出る。理論）・max（本文の最大ページ数）・
           scriptHas（pageSources・appSource の代わりに、この語を含む script を全部読む。法規）・home（ホームのページ id。既定 home・法規は top）・
           tabKey（タブの記録の頭。既定 denken_tab::・法規は hoki_tab::） */
   function make(cfg) {
@@ -1970,7 +1996,7 @@ function WikiBodyJumpTabRestore(saved, mine) {
         const n = countIn(b.lower) + countIn(b.hlower) + countIn(b.tlower);
         /* 抜粋（と着地）は本文を先に使い、本文に無いときだけ題の欄から作る */
         const inBody = b.lower.indexOf(lower);
-        if (n) hits.push({ pid, rank, n, first: inBody >= 0 ? inBody : b.tlower.indexOf(lower), src: inBody >= 0 ? b.text : b.ttext, inBody: inBody >= 0 });
+        if (n) hits.push({ pid, rank, n, first: inBody >= 0 ? inBody : b.tlower.indexOf(lower), src: inBody >= 0 ? b.text : b.ttext, keep: inBody >= 0 ? b.keep : b.tkeep, inBody: inBody >= 0 });
       });
       hits.sort((a, b) => b.n - a.n || a.rank - b.rank);
       return head.concat(hits.slice(0, max).map(h => {
@@ -1982,14 +2008,16 @@ function WikiBodyJumpTabRestore(saved, mine) {
         const at = h.first, len = lower.length;
         base.ctx = { before: t.slice(Math.max(0, at - 12), at), after: t.slice(at + len, at + len + 12), body: h.inBody };
         const s = Math.max(0, at - 20), e = Math.min(t.length, at + len + 30);
-        const snip = (s > 0 ? '…' : '') + t.slice(s, at) + '\u0000' + t.slice(at, at + len) + '\u0001' + t.slice(at + len, e) + (e < t.length ? '…' : '');
+        const p = [s, at, at + len, e], k = h.keep;
+        const r = k ? p.map((i, n) => unfoldAt(k, i, n > 1)) : p, o = k ? k.raw : t;
+        const snip = (s > 0 ? '…' : '') + o.slice(r[0], r[1]) + '\u0000' + o.slice(r[1], r[2]) + '\u0001' + o.slice(r[2], r[3]) + (e < t.length ? '…' : '');
         return { ...base, contextHtml: escapeHtml(snip).replace('\u0000', '<mark>').replace('\u0001', '</mark>') };
       }));
     }
     return { get, search, warm: (data) => setTimeout(() => get(data), 0), jump: (r) => jump(r.q, cfg.fold, r.ctx, r.id, { home, tabKey: cfg.tabKey }) };
   }
 
-  window.WikiBodySearch = { make, jump, _test: { findHit, textMap, literals, defsOf, detailsProps, paramsOf, routesOf, build, unescape } };
+  window.WikiBodySearch = { make, jump, _test: { foldKeep, unfoldAt, findHit, textMap, literals, defsOf, detailsProps, paramsOf, routesOf, build, unescape } };
 })();
 </script>
   <script>
