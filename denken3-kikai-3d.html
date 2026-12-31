@@ -2730,7 +2730,8 @@ function shoot(part){
     const box = visibleBox(part.nodes);
     if (box.isEmpty()) return;
     const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
-    const half = Math.tan(camera.fov*Math.PI/360), a = Math.max(.4, camera.aspect || 1);
+    /* 横長の枠でも、縦横比 1.3 の枠より近づかない（近づくと、部品は入っても機器の上下が切れる） */
+    const half = Math.tan(camera.fov*Math.PI/360), a = Math.max(.4, Math.min(1.3, camera.aspect || 1));
     const need = Math.max(sz.y/(2*half), Math.max(sz.x, sz.z)/(2*half*a)) / FRAME_FILL;
     const dist = Math.min(base.dist, Math.max(base.dist*FRAME_MIN, need));
     const k = (base.dist - dist) / (base.dist*(1 - FRAME_MIN));   // 0 = 寄らない … 1 = 最大まで寄る
@@ -5354,11 +5355,15 @@ function onSetApplied(set, fromInit){ if (typeof esCchg !== 'undefined' && set &
    操作に対する反応が目に見えて鈍る（実測: 2560x1300 で 2fps、負荷を落とすと 21fps）。
    スマホのように面積が小さいときは上限に当たらないので画質はそのまま。 */
 const PIXEL_CAP = 2.6e6;
-function resize(){
+function fitStage(){
   const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
   const pr = Math.max(0.75, Math.min(devicePixelRatio || 1, 2, Math.sqrt(PIXEL_CAP / (w * h))));
   renderer.setPixelRatio(pr);
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+function resize(){
+  if (!stage.clientWidth || !stage.clientHeight) return;
+  fitStage();
   /* 画面の形が変われば入る距離も変わる。全景を見ているときだけ組み直す
      （機器に寄っているときに引ったくらない） */
   fitOverview();
@@ -5368,6 +5373,18 @@ function resize(){
 let rzPending=false;
 addEventListener('resize', ()=>{ if(rzPending) return; rzPending=true; requestAnimationFrame(()=>{ rzPending=false; resize(); }); });
 resize();
+/* 機器を選ぶと操作帯が出て、画面の大きさは同じまま 3D の枠だけが低くなる。resize は来ないので、枠そのものを見張って図の縦横比を合わせる
+   （合わせないと、図が横に最大2倍まで伸びる。2026-12-30 実測）。見ていた向きは変えない。全景へ戻る途中だけ、行き先を新しい枠で組み直す。
+   大きさを変えると絵が消えるので、その場で描く */
+if (window.ResizeObserver) new ResizeObserver(()=>{
+  const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h || Math.abs(w/h - camera.aspect) < 1e-6) return;
+  /* 動きを減らす設定では、戻るときも途中が無い。既定の全景のまま（回していない）なら、動かさずに新しい距離へ置く */
+  const o = VIEWS.overview, back = !state.current && cam.want, put = !state.current && reduced && !cam.want && cam.dist === o.dist && cam.theta === o.theta && cam.phi === o.phi;
+  fitStage(); fitOverview();
+  if (back) flyTo(o);
+  if (put){ cam.target.set(...o.target); cam.dist = o.dist; }
+  renderer.render(scene, camera);
+}).observe(stage);
 let last = performance.now(), lastComm = 0, lastIron = 0, lastPE = 0;
 function loop(now){
   const dt = Math.max(0, Math.min(.05, (now-last)/1000)); last = now; const t = now/1000;
