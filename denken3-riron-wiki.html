@@ -1053,6 +1053,8 @@ table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--b
 }
 @media (max-width: 760px) {
   .mobile-menu-btn { display: grid; place-items: center; }
+  /* 開いている間は、全画面のメニュー（z-index 100）の上に出して閉じるボタンにする */
+  .mobile-menu-btn[aria-expanded="true"] { z-index: 110; }
   .sidebar.mobile-open {
     display: block;
     position: fixed;
@@ -1136,6 +1138,10 @@ table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--b
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
   }
+  /* 右に続きがある図の印（riron-app.jsx が付け外しする）。端まで送ると消える */
+  .main [data-fig-more] { box-shadow: inset -16px 0 12px -10px color-mix(in oklab, var(--ink) 45%, transparent); }
+  /* 地の色を持つ図は枠の影を隠すので、見えている右端の手前で薄くして影を透かす */
+  .main [data-fig-more] > svg[style*="background"] { -webkit-mask-image: linear-gradient(to right, #000 calc(var(--fig-r) - 36px), transparent calc(var(--fig-r) - 8px)); mask-image: linear-gradient(to right, #000 calc(var(--fig-r) - 36px), transparent calc(var(--fig-r) - 8px)); }
   .main svg[viewBox^="0 0 300 "] { min-width: 300px; }
   .main svg[viewBox^="0 0 320 "] { min-width: 320px; }
   .main svg[viewBox^="0 0 340 "] { min-width: 340px; }
@@ -1852,6 +1858,8 @@ const wikiDueList = (subject, kinds, today, opts) => {
      解き方と答えを先に見せない（wiki-philosophy 柱4「問題=open／解答=closed」）。
    - 押すまで中身を出さない部品（穴埋めの空欄など。cfg.hiders）の中と、押すまで出ない答え・理由を持つデータの項目
      （ひっかけ表の正しくは・理由など。cfg.hideKeys の名前の値）も、折りたたみの側に入れる。
+   - 題のまわり（パンくず Crumbs と、PageHeader に渡す eyebrow・title・deck・meta。機械の StubPage は渡す eyebrow・title・deck だけ）は「題の欄」として別に持つ。本文にも当たる語は本文から
+     抜粋を作り、本文に無い語だけ題の欄から作る（「水車」を押すとページの先頭に着き、説明の節へ届かなかった）。
    - 数式のソース（\frac・\text{…} などを含む文字列）は入れない。画面には数式として出るので、英字の検索が命令名に当たる。
    字句の分け方は、vendor の Babel 7.29 の構文木と、日本語を含む文字列が一致することを科目ごとに確かめた（PR 本文）。
    初回の検索（入力欄に入ったとき）に1回だけ作る。作れなかったら console.error で知らせ、
@@ -1875,6 +1883,8 @@ function WikiBodyJumpTabRestore(saved, mine) {
 }
 
 (function () {
+  const HEAD_TAG = /^(?:PageHeader|Crumbs)$/;   /* 題のまわりを描く部品（法規には無い） */
+  const HEAD_PROPS = { StubPage: /^(?:eyebrow|title|deck)$/ };   /* 本文も引数で受け取る部品は、題のまわりに出す引数だけを題の欄にする */
   const BODY_CJK = /[぀-ヿ㐀-鿿！-～]/;
   const BODY_TEX = /\\(?:[A-Za-z]{2,}|[{}\\,;!])/;
   const BODY_REGEX_PREV = '(,=:[!&|?{};+-*%<>~^';
@@ -1896,7 +1906,7 @@ function WikiBodyJumpTabRestore(saved, mine) {
     });
   }
 
-  /* 変換後の JS を字句に分け、日本語を含む文字列を [文字列, 折りたたみの中か] で返す。
+  /* 変換後の JS を字句に分け、日本語を含む文字列を [文字列, 折りたたみの中か, 題の欄か] で返す。
      hiders: 中身を最初は閉じて見せる部品の名前（"details" と、それを描く部品）。その呼び出しの括弧の中は折りたたみとみなす。
      hideKey: 値を折りたたみの側に入れるデータの項目名（答え・理由）を見分ける正規表現。null なら使わない。
      コメント・正規表現リテラルは読み飛ばす。テンプレート文字列は ${…} の入れ子を追う。 */
@@ -1909,17 +1919,19 @@ function WikiBodyJumpTabRestore(saved, mine) {
     const braces = [];      /* 開いている { の印（h: 答えの項目の値として開いた { か） */
     const tpl = [];         /* テンプレートの ${ の中で開いている { の数 */
     let hidden = 0;
+    let inHead = 0;         /* 開いている PageHeader・Crumbs の呼び出しの数 */
     let prev = '';          /* 直前の意味のある文字（/ を正規表現か割り算か見分ける） */
     let i = 0;
     let keyHide = false;    /* 「答えの項目名:」の値の中にいる（値を折りたたみ側に入れる） */
     let keyDepth = -1;      /* その項目名があった括弧の深さ。この深さで , か ; が来るか、括弧が閉じて浅くなったら値が終わる */
+    let headKey = -1;       /* HEAD_PROPS の引数の値の中にいるときの、その引数名があった括弧の深さ（終わり方は keyHide と同じ） */
     let bracket = 0;        /* 開いている [ の数 */
     let gate = false;       /* 直前が「revealed &&」など、押した後にだけ描く条件だった（次の createElement を折りたたみ側に入れる） */
     const depthNow = () => parens.length + braces.length + bracket;
     const emit = (raw, h) => {
       /* 文字列に書いた <sub>・<strong> などのタグ（ページでは renderSubSup などで描く）は抜粋に出さず、検索でも語を切らない */
       const s = unescape(raw).replace(/<\/?(?:sub|sup|br|strong|b|i|em|span|small|u|mark|code)\b[^<>]*>/gi, '').replace(/\s+/g, ' ').trim();
-      if (s && BODY_CJK.test(s) && !BODY_TEX.test(s)) out.push([s, hidden > 0 || h]);
+      if (s && BODY_CJK.test(s) && !BODY_TEX.test(s)) out.push([s, hidden > 0 || h, inHead > 0 || headKey >= 0]);
     };
     const readTemplate = (h) => {   /* i は ` か } の次。テンプレートの文字部分を読み、` で閉じるか ${ で式へ入る */
       const start = i;
@@ -1948,6 +1960,8 @@ function WikiBodyJumpTabRestore(saved, mine) {
         const d0 = depthNow();
         /* 値の終わり: 項目名と同じ深さの , か ; */
         if (keyHide && d0 === keyDepth && /[,;]/.test(seg.replace(KEY_TAIL, ''))) keyHide = false;
+        if (d0 === headKey && /[,;]/.test(seg.replace(KEY_TAIL, ''))) headKey = -1;
+        if (headKey < 0 && km && top && braces.length === top.bd + 1 && HEAD_PROPS[top.tag] && HEAD_PROPS[top.tag].test(km[1])) headKey = d0;
         /* 押した後にだけ描く条件（revealed && … など）。! の付いた条件（答える前）は対象外 */
         if (GATE.test(seg)) gate = true;
         else if (!/^\s*(?:React\.createElement)?\s*$/.test(seg)) gate = false;
@@ -2018,11 +2032,13 @@ function WikiBodyJumpTabRestore(saved, mine) {
         parens.push({ h, hh, on: false, arg: 0, unh, tag, seigo, tds: 0, hp, bd: braces.length, bk: bracket, tl: tpl.length });
         if (h) hidden++;
         if (unh) hidden--;
+        if (HEAD_TAG.test(tag)) inHead++;
       } else if (c === ')') {
         const e = parens.pop();
-        if (e) { if (e.h) hidden--; if (e.on) hidden--; if (e.unh) hidden++; }
+        if (e) { if (e.h) hidden--; if (e.on) hidden--; if (e.unh) hidden++; if (HEAD_TAG.test(e.tag)) inHead--; }
       }
       if ((c === ']' || c === '}' || c === ')') && keyHide && depthNow() < keyDepth) keyHide = false;
+      if (depthNow() < headKey) headKey = -1;
       prev = c;
       i++;
     }
@@ -2157,15 +2173,15 @@ function WikiBodyJumpTabRestore(saved, mine) {
     const fold = cfg.fold || (s => s);
     const idx = {};
     Object.keys(reach).forEach(pid => {
-      const vis = [], hid = [];
+      const vis = [], hid = [], top = [];
       reach[pid].forEach(nm => {
         if (nm !== pageComp[pid] && count[nm] !== 1) return;
-        litOf(nm).forEach(([s, h]) => (h || hiddenOnly[nm] ? hid : vis).push(s));
+        litOf(nm).forEach(([s, h, hd]) => (h || hiddenOnly[nm] ? hid : hd ? top : vis).push(s));
       });
       if (cfg.extra) cfg.extra(pid, data).forEach(s => vis.push(s));
       /* fold で長さの変わる文字（全角英数など）を先に畳んでおく。抜粋は畳んだ後の文から切るので、位置がずれない */
-      const text = fold(vis.join(' ')), htext = fold(hid.join(' '));
-      if (text || htext) idx[pid] = { text, lower: text.toLowerCase(), hlower: htext.toLowerCase() };
+      const text = fold(vis.join(' ')), htext = fold(hid.join(' ')), ttext = fold(top.join(' '));
+      if (text || htext || ttext) idx[pid] = { text, lower: text.toLowerCase(), hlower: htext.toLowerCase(), ttext, tlower: ttext.toLowerCase() };
     });
     return idx;
   }
@@ -2216,11 +2232,15 @@ function WikiBodyJumpTabRestore(saved, mine) {
   const shown = (n) => { const e = n.parentElement; return !!(e && (e.offsetParent || e.getClientRects().length)); };
   const squash = (s, fold) => fold(String(s || '')).toLowerCase().replace(/\s+/g, '');
   /* 語の出る位置を全部拾い、点の高い順に1つ選ぶ。
-     点: 結果に出した前後の文字（ctx）と何文字そろうか（多いほど、押した結果の文の位置）→ 見えている文 → 図（SVG）→ 閉じた details の中。
+     点: 結果に出した前後の文字（ctx）と何文字そろうか（多いほど、押した結果の文の位置）→ 見えている文 → 図（SVG）→ 題のまわり → 閉じた details の中。
+     抜粋を本文から作った結果（ctx.body）では、題のまわりとの一致は数えない（似た文があると、本文でなく題へ着いた）。
      どれでもない（タブの外・押すまで描かない部品の中など、開けない場所）は選ばない */
   function findHit(root, needle, fold, ctx) {
     const m = textMap(root, fold);
     const before = ctx ? squash(ctx.before, fold) : '', after = ctx ? squash(ctx.after, fold) : '';
+    /* 数式の文字か。索引には数式が無いので、前後の文字を比べるときは飛ばす */
+    const inTex = m.nodes.map(t => !!t.parentElement.closest('.katex'));
+    const tex = (i) => inTex[m.pos[i * 2]];
     let best = null, bestScore = -1;
     for (let at = m.text.indexOf(needle); at >= 0; at = m.text.indexOf(needle, at + 1)) {
       const a = at * 2, b = (at + needle.length - 1) * 2;
@@ -2228,15 +2248,14 @@ function WikiBodyJumpTabRestore(saved, mine) {
       const cd = closedDetails(hit.sn);
       const inSvg = !!(hit.sn.parentElement && hit.sn.parentElement.closest('svg'));
       let place;
-      if (!cd.length && shown(hit.sn)) place = inSvg ? 2 : 3;
+      if (!cd.length && shown(hit.sn)) place = hit.sn.parentElement.closest('.page-header, .crumbs') ? 1.5 : inSvg ? 2 : 3;
       else if (cd.length) place = 1;
       else continue;
       let k = 0;
-      while (k < before.length && at - 1 - k >= 0 && m.text[at - 1 - k] === before[before.length - 1 - k]) k++;
+      for (let i = at - 1; k < before.length && i >= 0; i--) { if (tex(i)) continue; if (m.text[i] !== before[before.length - 1 - k]) break; k++; }
       let r = 0;
-      const e = at + needle.length;
-      while (r < after.length && e + r < m.text.length && m.text[e + r] === after[r]) r++;
-      const near = k + r >= 4 ? k + r : 0;      /* 3文字以下の一致は偶然とみなす */
+      for (let i = at + needle.length; r < after.length && i < m.text.length; i++) { if (tex(i)) continue; if (m.text[i] !== after[r]) break; r++; }
+      const near = k + r >= 4 && !(place === 1.5 && ctx && ctx.body) ? k + r : 0;      /* 3文字以下の一致は偶然とみなす */
       const score = near * 10 + place;
       if (score > bestScore) { best = hit; bestScore = score; }
     }
@@ -2408,8 +2427,10 @@ function WikiBodyJumpTabRestore(saved, mine) {
       order.forEach((pid, rank) => {
         const b = body[pid];
         if (!b || shown.has(pid)) return;
-        const n = countIn(b.lower) + countIn(b.hlower);
-        if (n) hits.push({ pid, rank, n, first: b.lower.indexOf(lower) });
+        const n = countIn(b.lower) + countIn(b.hlower) + countIn(b.tlower);
+        /* 抜粋（と着地）は本文を先に使い、本文に無いときだけ題の欄から作る */
+        const inBody = b.lower.indexOf(lower);
+        if (n) hits.push({ pid, rank, n, first: inBody >= 0 ? inBody : b.tlower.indexOf(lower), src: inBody >= 0 ? b.text : b.ttext, inBody: inBody >= 0 });
       });
       hits.sort((a, b) => b.n - a.n || a.rank - b.rank);
       return head.concat(hits.slice(0, max).map(h => {
@@ -2417,9 +2438,9 @@ function WikiBodyJumpTabRestore(saved, mine) {
         const base = { kind: "本文", title, id: h.pid, titleHtml: escapeHtml(title), context: '', q };
         /* 折りたたみ（解き方と答え・判定など）の中だけに当たった。中身は見せず、場所だけ伝える */
         if (h.first < 0) return { ...base, contextHtml: '折りたたみの中にある（ページで開くと読める）' };
-        const t = body[h.pid].text;
+        const t = h.src;
         const at = h.first, len = lower.length;
-        base.ctx = { before: t.slice(Math.max(0, at - 12), at), after: t.slice(at + len, at + len + 12) };
+        base.ctx = { before: t.slice(Math.max(0, at - 12), at), after: t.slice(at + len, at + len + 12), body: h.inBody };
         const s = Math.max(0, at - 20), e = Math.min(t.length, at + len + 30);
         const snip = (s > 0 ? '…' : '') + t.slice(s, at) + '\u0000' + t.slice(at, at + len) + '\u0001' + t.slice(at + len, e) + (e < t.length ? '…' : '');
         return { ...base, contextHtml: escapeHtml(snip).replace('\u0000', '<mark>').replace('\u0001', '</mark>') };
@@ -5126,11 +5147,24 @@ function noteFlyOff(fromEl) {
 }
 
 // 4状態ピル + 任意で reviewCount badge
+// 復習日が来た記録で前と同じ印を押したら、取り消しではなく今日の結果として付け直す（取り消すと記録ごと消えていた）。
+// 付け直した日は、もう一度押しても取り消さない（押せていないと思って2回押すと、記録が消えるため）。
+// 今日はじめて付けた印は、これまでどおり押し直すと取り消せる。
+// isDue は、期限が来たとして並べる側と同じ判定を渡す（誤答カードは rironMissIsDue）
+const rironPressKind = (record, key, isDue) => {
+  if (!record || record.status !== key) return "set";
+  if (isDue(record)) return "again";
+  // 今日はじめて付けた印か: 付けた回数がすべて履歴にあり、その最初が今日。firstSeenAt は見ない（メモだけでも付き、無い記録もある）
+  const h = Array.isArray(record.history) ? record.history : [];
+  const firstToday = h.length > 0 && h.length === (record.reviewCount || 0) && new Date(h[0].at).toDateString() === new Date().toDateString();
+  return record.fsrsOn === kakomonToday() && !firstToday ? "done" : "cancel";
+};
 const CheckPills = ({
   record,
   onSetStatus,
   showReviewCount = true,
-  saveFailed = false
+  saveFailed = false,
+  isDue = isRironReviewDue
 }) => {
   const status = record && record.status || null;
   const reviewCount = record && record.reviewCount || 0;
@@ -5154,16 +5188,19 @@ const CheckPills = ({
   }, "理解度:"), order.map(key => {
     const def = RIRON_STATUS_DEFS[key];
     const active = status === key;
+    const kind = rironPressKind(record, key, isDue);
     return /*#__PURE__*/React.createElement("button", {
       key: key,
       type: "button",
       "aria-pressed": active,
-      "aria-label": `理解度: ${def.label}${active ? "（選択中）" : ""}`,
+      "aria-label": `理解度: ${def.label}${kind === "again" ? "（前回の印。押すと今日の結果として記録）" : kind === "done" ? "（今日の結果として記録済み）" : active ? "（選択中）" : ""}`,
       className: "tap44",
       onClick: e => {
         // 紙飛行機は保存できたときだけ飛ばす（onSetStatus は保存の成否を返す。返さない呼び出し元は従来どおり飛ばす）
         const el = e.currentTarget;
-        if (onSetStatus(active ? null : key) !== false && !active && key !== "understood") noteFlyOff(el);
+        const k = rironPressKind(record, key, isDue); // 開いたまま日付が変わることがあるので、押した時に決め直す
+        if (k === "done") return;
+        if (onSetStatus(k === "cancel" ? null : key) !== false && k !== "cancel" && key !== "understood") noteFlyOff(el);
       },
       style: {
         padding: "4px 11px",
@@ -5201,7 +5238,14 @@ const CheckPills = ({
       fontSize: "12px",
       color: "var(--danger)"
     }
-  }, "未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。理解度とメモは前のまま。"));
+  }, "未保存: この端末に保存できなかった（プライベートブラウズ・容量不足など）。理解度とメモは前のまま。"), !saveFailed && status && rironPressKind(record, status, isDue) === "done" && /*#__PURE__*/React.createElement("span", {
+    role: "status",
+    style: {
+      flexBasis: "100%",
+      fontSize: "12px",
+      color: "var(--ink-soft)"
+    }
+  }, "今日の結果として記録した。次の復習日は ", record.nextDue, "。"));
 };
 
 // メモ欄（折りたたみ・onBlur保存）
@@ -5410,6 +5454,35 @@ const StatusHistoryChips = ({
     }, def.icon));
   }));
 };
+
+/* ---- 選択肢の表示順（確認問題・ミックス確認・今日の一問） ----
+   RIRON_DAILY_POOL は正答が A と B に偏る（135問中 125問）。データ順のまま出すと C・D を捨てるだけで2択になるので、
+   問題 id を種に決定的に並べ替える（機械の kikaiShuffleChoices と同じ式。直すときは両方直す）。乱数ではないので、
+   同じ問題は再読込しても端末が変わっても同じ順に出る。正誤の判定と記録は choice の key と correct で行い、位置に依存しない。
+   元の記号（A〜D）は解説が参照するので、答えた後にだけ出す。 */
+const rironShuffleChoices = (choices, seedStr) => {
+  const arr = (choices || []).slice();
+  const str = 'riron-quiz::' + String(seedStr);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  let a = h >>> 0;
+  const rnd = () => {
+    a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+};
 const TrapCheckPills = ({
   num,
   trap,
@@ -5578,6 +5651,7 @@ const RironMissCard = ({
       marginTop: "8px"
     }
   }, /*#__PURE__*/React.createElement(CheckPills, {
+    isDue: rironMissIsDue,
     record: record,
     onSetStatus: setStatus,
     saveFailed: saveFailed
@@ -5598,7 +5672,7 @@ const RironMissCard = ({
 /* ---- ホームの「今日やる」（理論の確認問題・ひっかけパターン）。機械のホームと同じ規則（wiki-review.js の wikiDueList）。
    対象は次回日を持つ確認問題とひっかけパターン集。誤答カードは上の RironMissCards が同じ次回日で出すので、ここには入れない（二重に出さない）。
    次回日を持たない古いひっかけの記録は、パターン集の「⚠ 復習推奨」と同じ判定（isRironReviewDue＝従来の日数）で出す。
-   単元を押すと、確認問題がある「学習」タブを開く（ひっかけはパターン集のページ）。 */
+   単元を押すと、「学習」タブの確認問題（id="quiz"）へ着く。ひっかけは、復習日が来た札だけを並べたパターン集へ着く（#trap-patterns:due）。 */
 const RironDueItem = ({
   r
 }) => {
@@ -5666,6 +5740,11 @@ const RironDueItem = ({
     }
   }, "消せなかった: この端末の記録を書き換えられなかった（プライベートブラウズなど）。記録は残っている。"));
 };
+// 期限の来た記録の一覧。件数（ホーム）と、着いた先の札（TrapPatternsPage の dueNums）がこの1つを見るので、数が食い違わない
+const rironDueList = kinds => wikiDueList('riron', kinds, undefined, {
+  bare: true,
+  legacyDue: (rec, kind) => kind.indexOf('trap-') === 0 ? isRironReviewDue(rec) : undefined
+});
 const RironReviewToday = ({
   onNav
 }) => {
@@ -5679,10 +5758,7 @@ const RironReviewToday = ({
       window.removeEventListener('storage', on);
     };
   }, []);
-  const due = wikiDueList('riron', ['quiz', 'trap-\\d+'], undefined, {
-    bare: true,
-    legacyDue: (rec, kind) => kind.indexOf('trap-') === 0 ? isRironReviewDue(rec) : undefined
-  }).map(r => r.kind.indexOf('trap-') === 0 ? Object.assign({}, r, {
+  const due = rironDueList(['quiz', 'trap-\\d+']).map(r => r.kind.indexOf('trap-') === 0 ? Object.assign({}, r, {
     kind: 'trap'
   }) : r);
   const nByMark = {
@@ -5756,7 +5832,7 @@ const RironReviewToday = ({
       href: "#",
       onClick: e => {
         e.preventDefault();
-        if (id === 'trap-patterns') onNav(id);else onNav(id, 'learn');
+        location.hash = id === 'trap-patterns' ? 'trap-patterns:due' : `${id}:learn:quiz`;
       }
     }, pageTitle(id)), /*#__PURE__*/React.createElement("span", {
       style: {
@@ -5792,7 +5868,7 @@ const RironReviewToday = ({
       fontSize: 12,
       color: 'var(--ink-soft)'
     }
-  }, "単元を開くと「学習」タブの確認問題へ移る（ひっかけはパターン集へ）。理解した・◎ なら次回は先へ延び、△・× なら近くに戻る。"));
+  }, "単元を押すと確認問題へ移る（ひっかけは、復習日が来た札だけを並べたパターン集へ）。理解した・◎ なら次回は先へ延び、△・× なら近くに戻る。"));
 };
 const RironMissCards = ({
   onNav
@@ -5899,7 +5975,7 @@ const RironMissCards = ({
     style: {
       color: "var(--ink-soft)"
     }
-  }, "あと ", rironMissDaysLeft(r.rec), " 日", rironMissKnown(r.rec.status) && RIRON_STATUS_DEFS[r.rec.status] ? ` ・前回 ${RIRON_STATUS_DEFS[r.rec.status].label}` : ""), " ", r.c.q.length > 44 ? r.c.q.slice(0, 44) + "…" : r.c.q)))));
+  }, "あと ", rironMissDaysLeft(r.rec), " 日", rironMissKnown(r.rec.status) && RIRON_STATUS_DEFS[r.rec.status] ? ` ・前回 ${RIRON_STATUS_DEFS[r.rec.status].label}` : ""), " ", rironMathText(r.c.q))))));
 };
 const TrapCard = ({
   num,
@@ -5961,7 +6037,16 @@ const TrapCard = ({
     fontStyle: "normal",
     color: "var(--danger)"
   }
-}, "罠:", " "), trap), correct && /*#__PURE__*/React.createElement("div", {
+}, "罠:", " "), trap), /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", {
+  style: {
+    cursor: "pointer",
+    color: "var(--accent-ink)",
+    fontSize: "13px",
+    fontWeight: 700,
+    margin: "0 0 10px",
+    padding: "4px 0"
+  }
+}, "どこが誤りかを1行言ってから、正解を開く"), correct && /*#__PURE__*/React.createElement("div", {
   style: {
     background: "var(--ok-soft)",
     borderLeft: "4px solid var(--ok)",
@@ -5990,7 +6075,7 @@ const TrapCard = ({
   num: num,
   trap: trap,
   category: category
-}));
+})));
 
 /* ============================================================
    4b. TrapBlock
@@ -6262,6 +6347,20 @@ const TrapPatternsPage = ({
   const [filter, setFilter] = useState("全部");
   const [reviewOnly, setReviewOnly] = useState(false);
   const [sortMode, setSortMode] = useState("default"); // "default" | "review-due"
+  // ホームの「今日やる」から来たとき（#trap-patterns:due）は、復習日が来た札だけを並べる。並べる札は開いた時点で決め、
+  // 理解度を押してもその場で消さない。1枚も無ければ全件を出す。このページを開いたまま行き先（ハッシュ）が変わったら決め直す
+  const readDueNums = () => {
+    if (location.hash !== "#trap-patterns:due") return null;
+    const dueKeys = rironDueList(['trap-\\d+']).map(r => r.key);
+    const nums = (window.WIKI_DATA && window.WIKI_DATA.trapPatterns || []).map(p => p.num).filter(num => dueKeys.indexOf(RIRON_TRAP_KEY(num)) >= 0);
+    return nums.length ? nums : null;
+  };
+  const [dueNums, setDueNums] = useState(readDueNums);
+  useEffect(() => {
+    const onHash = () => setDueNums(readDueNums());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   const [storageVersion, setStorageVersion] = useState(0);
   const categories = ["全部", "電磁気", "直流", "交流", "三相", "過渡", "電子", "計測"];
   const allPatterns = window.WIKI_DATA && window.WIKI_DATA.trapPatterns ? window.WIKI_DATA.trapPatterns : [];
@@ -6315,7 +6414,7 @@ const TrapPatternsPage = ({
   }, [recordByNum, filter, allPatterns]);
   const reviewTotal = counts.wrong + counts.review + counts.vague;
   const filtered = useMemo(() => {
-    let arr = allPatterns;
+    let arr = dueNums ? allPatterns.filter(p => dueNums.indexOf(p.num) >= 0) : allPatterns;
     if (filter !== "全部") arr = arr.filter(p => p.category === filter);
     if (reviewOnly) {
       arr = arr.filter(p => {
@@ -6343,7 +6442,7 @@ const TrapPatternsPage = ({
       });
     }
     return arr;
-  }, [filter, allPatterns, reviewOnly, recordByNum, sortMode]);
+  }, [filter, allPatterns, reviewOnly, recordByNum, sortMode, dueNums]);
 
   // CSV export: 列 = num, category, status, lastWrongAt, lastReviewAt, lastVagueAt, lastUnderstoodAt, reviewCount, memo, trap
   const handleExportCsv = () => {
@@ -6416,7 +6515,35 @@ const TrapPatternsPage = ({
       title: "7.2 直前3日戦略"
     }],
     onNav: onNav
-  }), /*#__PURE__*/React.createElement("div", {
+  }), dueNums && /*#__PURE__*/React.createElement("div", {
+    id: "due",
+    style: {
+      margin: "0 0 14px",
+      padding: "10px 12px",
+      border: "1px solid var(--accent)",
+      borderRadius: "8px",
+      background: "var(--accent-soft)",
+      fontSize: "13px",
+      scrollMarginTop: "16px"
+    }
+  }, /*#__PURE__*/React.createElement("strong", null, "復習日が来た札だけを表示中（", dueNums.length, " 件）"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => {
+      setDueNums(null);
+      history.replaceState(null, "", "#trap-patterns");
+    },
+    style: {
+      marginLeft: "10px",
+      padding: "4px 12px",
+      fontSize: "13px",
+      fontFamily: "inherit",
+      cursor: "pointer",
+      border: "1px solid var(--accent)",
+      borderRadius: "6px",
+      background: "var(--bg)",
+      color: "var(--ink)"
+    }
+  }, "全 ", allPatterns.length, " 件を表示")), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       flexWrap: "wrap",
@@ -6575,7 +6702,7 @@ const TrapPatternsPage = ({
       color: "var(--ink-mute)",
       marginBottom: "12px"
     }
-  }, filter === "全部" ? "全" : `「${filter}」`, filtered.length, "件", reviewOnly && /*#__PURE__*/React.createElement("span", {
+  }, dueNums ? "復習日が来た札 " : "", filter === "全部" ? dueNums ? "" : "全" : `「${filter}」`, filtered.length, "件", reviewOnly && /*#__PURE__*/React.createElement("span", {
     style: {
       marginLeft: "8px",
       color: "var(--danger)",
@@ -6597,7 +6724,7 @@ const TrapPatternsPage = ({
       fontSize: "12px"
     }
   }, "window.WIKI_DATA.trapPatterns にデータを登録してください。"))) : filtered.map((p, i) => /*#__PURE__*/React.createElement(TrapCard, {
-    key: p.id || i,
+    key: p.num || i,
     num: p.num || i + 1,
     category: p.category,
     trap: p.trap,
@@ -17735,9 +17862,8 @@ const CapacitorLearnTab = ({
     mark: "×",
     reason: "4.5×10⁻⁸ — 一段の誤りで到達する経路は再現できない。ただし消し方は簡単で、直列合成は必ず最小の層（C₁=C₂=8.85×10⁻¹⁰ F）より小さくなるので Q は 1.06×10⁻⁸ C を超えない。④⑤はどちらもこれを超えており、直列合成をしていない証拠になる"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけポイント（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけポイント（5項目）"
 }, /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "縦/横の見分けミス"), "：厚さ方向積層＝直列。誘電体が「左右に並ぶ」のは並列（④の C₁+C₂ になる）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "直列なのに各層で Q が違うと誤解"), "：直列接続では Q が等しい（電荷保存）。配分するのは V（電圧分担）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "mm→m 換算漏れ"), "：d₁=2\xA0mm=0.002\xA0m・d₂=4\xA0mm=0.004\xA0m。mm のまま代入すると桁が狂う"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "各層の厚さを d で計算"), "：層ごとの厚さは d₁=2\xA0mm・d₂=4\xA0mm（合計 6\xA0mm=d）。d をそのまま使わない"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "定電圧 vs 定電荷の混同"), "：「電圧を印加」＝定電圧・Q=CV で計算（Q 一定として解くと誤り）"))), /*#__PURE__*/React.createElement("h2", {
   id: "z-3conditions"
 }, /*#__PURE__*/React.createElement("span", {
@@ -17760,7 +17886,7 @@ const CapacitorLearnTab = ({
   }
 }, /*#__PURE__*/React.createElement("strong", null, "即答してから下の解答を開くこと"), "（暗算 30 秒目安）。"), /*#__PURE__*/React.createElement("table", {
   className: "data-table"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "静電容量 C"), /*#__PURE__*/React.createElement("th", null, "電荷 Q"), /*#__PURE__*/React.createElement("th", null, "エネルギー W"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① 真空（誘電体なし）")), /*#__PURE__*/React.createElement("td", null, "10\xA0µF"), /*#__PURE__*/React.createElement("td", null, "1000\xA0µC = 1\xA0mC"), /*#__PURE__*/React.createElement("td", null, "0.05\xA0J = 50\xA0mJ")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② 電源接続中に ε_r=2 を挿入")), /*#__PURE__*/React.createElement("td", null, "20\xA0µF"), /*#__PURE__*/React.createElement("td", null, "2000\xA0µC = 2\xA0mC"), /*#__PURE__*/React.createElement("td", null, "0.10\xA0J = 100\xA0mJ")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ 電源切離し後に ε_r=2 を挿入")), /*#__PURE__*/React.createElement("td", null, "20\xA0µF"), /*#__PURE__*/React.createElement("td", null, "1\xA0mC（不変）"), /*#__PURE__*/React.createElement("td", null, "0.025\xA0J = 25\xA0mJ")))), /*#__PURE__*/React.createElement("details", {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "静電容量 C"), /*#__PURE__*/React.createElement("th", null, "電荷 Q"), /*#__PURE__*/React.createElement("th", null, "エネルギー W"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① 真空（誘電体なし）")), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② 電源接続中に ε_r=2 を挿入")), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ 電源切離し後に ε_r=2 を挿入")), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?")))), /*#__PURE__*/React.createElement("details", {
   style: {
     marginTop: 10,
     padding: "10px 14px",
@@ -17773,7 +17899,9 @@ const CapacitorLearnTab = ({
     cursor: "pointer",
     fontWeight: 600
   }
-}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "① 真空"), ": C=C₀=10µF・Q=CV=10µF×100V=1mC・W=CV²/2=10µF×100²/2=0.05J"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "② 定電圧"), ": V固定で C→ε_r·C₀=20µF・Q→ε_r·Q₀=2mC・W→ε_r·W₀=0.10J（電源仕事で増加）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "③ 定電荷"), ": Q固定（=1mC）・C→ε_r·C₀=20µF・V=Q/C=1mC/20µF=50V（半減）・W=Q²/(2C)=W₀/ε_r=0.025J（誘電体引込仕事で減少）")), /*#__PURE__*/React.createElement(Callout, {
+}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("table", {
+  className: "data-table"
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "静電容量 C"), /*#__PURE__*/React.createElement("th", null, "電荷 Q"), /*#__PURE__*/React.createElement("th", null, "エネルギー W"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① 真空（誘電体なし）")), /*#__PURE__*/React.createElement("td", null, "10\xA0µF"), /*#__PURE__*/React.createElement("td", null, "1000\xA0µC = 1\xA0mC"), /*#__PURE__*/React.createElement("td", null, "0.05\xA0J = 50\xA0mJ")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② 電源接続中に ε_r=2 を挿入")), /*#__PURE__*/React.createElement("td", null, "20\xA0µF"), /*#__PURE__*/React.createElement("td", null, "2000\xA0µC = 2\xA0mC"), /*#__PURE__*/React.createElement("td", null, "0.10\xA0J = 100\xA0mJ")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ 電源切離し後に ε_r=2 を挿入")), /*#__PURE__*/React.createElement("td", null, "20\xA0µF"), /*#__PURE__*/React.createElement("td", null, "1\xA0mC（不変）"), /*#__PURE__*/React.createElement("td", null, "0.025\xA0J = 25\xA0mJ")))), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "① 真空"), ": C=C₀=10µF・Q=CV=10µF×100V=1mC・W=CV²/2=10µF×100²/2=0.05J"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "② 定電圧"), ": V固定で C→ε_r·C₀=20µF・Q→ε_r·Q₀=2mC・W→ε_r·W₀=0.10J（電源仕事で増加）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "③ 定電荷"), ": Q固定（=1mC）・C→ε_r·C₀=20µF・V=Q/C=1mC/20µF=50V（半減）・W=Q²/(2C)=W₀/ε_r=0.025J（誘電体引込仕事で減少）"), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "典型誤答3択（自己採点用）"
 }, /*#__PURE__*/React.createElement("ol", {
@@ -17782,7 +17910,7 @@ const CapacitorLearnTab = ({
     paddingLeft: 22,
     lineHeight: 1.8
   }
-}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "② を Q 不変として 1mC と答える"), "（誤）⇒ 電源接続中は V 固定なので Q=CV で ε_r 倍に増える"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "③ を W=ε_r·W₀ と答える"), "（誤）⇒ 定電荷では W=Q²/(2C) で C が ε_r 倍→W は 1/ε_r 倍に減少"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "② と ③ で C の値を変える"), "（誤）⇒ 容量 C は構造（ε₀ε_r·S/d）で決まる物理量・接続状態によらず ε_r·C₀=20µF"))), /*#__PURE__*/React.createElement(Callout, {
+}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "② を Q 不変として 1mC と答える"), "（誤）⇒ 電源接続中は V 固定なので Q=CV で ε_r 倍に増える"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "③ を W=ε_r·W₀ と答える"), "（誤）⇒ 定電荷では W=Q²/(2C) で C が ε_r 倍→W は 1/ε_r 倍に減少"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "② と ③ で C の値を変える"), "（誤）⇒ 容量 C は構造（ε₀ε_r·S/d）で決まる物理量・接続状態によらず ε_r·C₀=20µF")))), /*#__PURE__*/React.createElement(Callout, {
   variant: "tip",
   title: "セルフ判定"
 }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "3条件すべて即答"), " ⇒ R04上問10・H29問2（A問題）・H30問17（B問題）級の計算問題に対応 OK。", /*#__PURE__*/React.createElement("strong", null, "1問でも誤答"), " ⇒ 解説タブ セクション3 定電圧 vs 定電荷を再読。")), /*#__PURE__*/React.createElement("h3", {
@@ -19717,9 +19845,8 @@ const AcPowerLearnTab = ({
     mark: "×",
     reason: "0.87 ≈ √3/2 は角度・比の取り違え（sinφ=X_L/Z≈0.82 ともこれは異なる）"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけポイント（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけポイント（5項目）"
 }, /*#__PURE__*/React.createElement("ol", {
   style: {
     margin: "6px 0",
@@ -19765,9 +19892,8 @@ const AcPowerLearnTab = ({
     mark: "×",
     reason: "E=40・P=309 に一段の誤りで到達する経路は再現できない。なお「Z₁=R₁+X_C1=14 と単純加算」した場合は E=2×14=28 で、それは③の値"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけポイント（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけポイント（5項目）"
 }, /*#__PURE__*/React.createElement("ol", {
   style: {
     margin: "6px 0",
@@ -19796,7 +19922,7 @@ const AcPowerLearnTab = ({
   }
 }, /*#__PURE__*/React.createElement("strong", null, "即答してから下の解答を開くこと"), "（暗算 30 秒目安）。"), /*#__PURE__*/React.createElement("table", {
   className: "data-table"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "tanφ₁"), /*#__PURE__*/React.createElement("th", null, "Q_C [kvar]"), /*#__PURE__*/React.createElement("th", null, "C [μF] （V=200, ω=100π）"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① cosφ₁ = 0.6（遅れ）")), /*#__PURE__*/React.createElement("td", null, "sin/cos = 0.8/0.6 ≈ 1.333"), /*#__PURE__*/React.createElement("td", null, "≈ 133.3"), /*#__PURE__*/React.createElement("td", null, "≈ 10,610")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② cosφ₁ = 0.8（遅れ）")), /*#__PURE__*/React.createElement("td", null, "0.6/0.8 = 0.75"), /*#__PURE__*/React.createElement("td", null, "75"), /*#__PURE__*/React.createElement("td", null, "≈ 5,968")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ cosφ₁ = 0.95（遅れ）")), /*#__PURE__*/React.createElement("td", null, "0.3122/0.95 ≈ 0.329"), /*#__PURE__*/React.createElement("td", null, "≈ 32.9"), /*#__PURE__*/React.createElement("td", null, "≈ 2,616")))), /*#__PURE__*/React.createElement("details", {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "tanφ₁"), /*#__PURE__*/React.createElement("th", null, "Q_C [kvar]"), /*#__PURE__*/React.createElement("th", null, "C [μF] （V=200, ω=100π）"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① cosφ₁ = 0.6（遅れ）")), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② cosφ₁ = 0.8（遅れ）")), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ cosφ₁ = 0.95（遅れ）")), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?")))), /*#__PURE__*/React.createElement("details", {
   style: {
     marginTop: 10,
     padding: "10px 14px",
@@ -19809,7 +19935,9 @@ const AcPowerLearnTab = ({
     cursor: "pointer",
     fontWeight: 600
   }
-}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("p", {
+}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("table", {
+  className: "data-table"
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "tanφ₁"), /*#__PURE__*/React.createElement("th", null, "Q_C [kvar]"), /*#__PURE__*/React.createElement("th", null, "C [μF] （V=200, ω=100π）"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① cosφ₁ = 0.6（遅れ）")), /*#__PURE__*/React.createElement("td", null, "sin/cos = 0.8/0.6 ≈ 1.333"), /*#__PURE__*/React.createElement("td", null, "≈ 133.3"), /*#__PURE__*/React.createElement("td", null, "≈ 10,610")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② cosφ₁ = 0.8（遅れ）")), /*#__PURE__*/React.createElement("td", null, "0.6/0.8 = 0.75"), /*#__PURE__*/React.createElement("td", null, "75"), /*#__PURE__*/React.createElement("td", null, "≈ 5,968")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ cosφ₁ = 0.95（遅れ）")), /*#__PURE__*/React.createElement("td", null, "0.3122/0.95 ≈ 0.329"), /*#__PURE__*/React.createElement("td", null, "≈ 32.9"), /*#__PURE__*/React.createElement("td", null, "≈ 2,616")))), /*#__PURE__*/React.createElement("p", {
   style: {
     marginTop: 8
   }
@@ -19819,7 +19947,7 @@ const AcPowerLearnTab = ({
     color: "var(--ink-soft)",
     marginTop: 8
   }
-}, "※ ", /*#__PURE__*/React.createElement("strong", null, "cosφ₁ が小さいほど必要 Q_C と C が劇的に大きくなる"), "（0.6→0.8 で約 1.8倍、0.6→0.95 で約 4倍）。実務でも cosφ ≈ 0.85 まで悪化させると C 増設コストが大きくなることがこれで分かる。")), /*#__PURE__*/React.createElement(Callout, {
+}, "※ ", /*#__PURE__*/React.createElement("strong", null, "cosφ₁ が小さいほど必要 Q_C と C が劇的に大きくなる"), "（0.6→0.8 で約 1.8倍、0.6→0.95 で約 4倍）。実務でも cosφ ≈ 0.85 まで悪化させると C 増設コストが大きくなることがこれで分かる。"), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "典型誤答3択（自己採点用）"
 }, /*#__PURE__*/React.createElement("ol", {
@@ -19828,7 +19956,7 @@ const AcPowerLearnTab = ({
     paddingLeft: 22,
     lineHeight: 1.8
   }
-}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "cosφ と sinφ を取り違える"), "（誤）⇒ tanφ = sinφ/cosφ なので逆にすると誤答。sin² + cos² = 1 で必ず sinφ を計算"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "kW → W の単位変換忘れ"), "（誤）⇒ Q_C = 100 × 0.75 = 75 を「var」と思って C = 75/(...) で計算すると 1000倍の誤差。", /*#__PURE__*/React.createElement("strong", null, "P=100kW=100,000W で代入")), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "過補償の罠"), "（誤）⇒ 目標を cosφ₂ > 1 と勘違いして Q_C を過大に取る。cosφ ≤ 1 は物理上の上限"))), /*#__PURE__*/React.createElement(Callout, {
+}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "cosφ と sinφ を取り違える"), "（誤）⇒ tanφ = sinφ/cosφ なので逆にすると誤答。sin² + cos² = 1 で必ず sinφ を計算"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "kW → W の単位変換忘れ"), "（誤）⇒ Q_C = 100 × 0.75 = 75 を「var」と思って C = 75/(...) で計算すると 1000倍の誤差。", /*#__PURE__*/React.createElement("strong", null, "P=100kW=100,000W で代入")), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "過補償の罠"), "（誤）⇒ 目標を cosφ₂ > 1 と勘違いして Q_C を過大に取る。cosφ ≤ 1 は物理上の上限")))), /*#__PURE__*/React.createElement(Callout, {
   variant: "tip",
   title: "セルフ判定"
 }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "3条件すべて即答できた"), " ⇒ B 問題（力率改善+三相）でも止まらない。", /*#__PURE__*/React.createElement("strong", null, "1問でも誤答"), " ⇒ 該当条件の導出を", /*#__PURE__*/React.createElement("a", {
@@ -23900,7 +24028,7 @@ const ThreePhaseLearnTab = ({
   style: {
     textDecoration: "underline"
   }
-}, "セクション3 R07上問15 解法カード")), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "先に自分で解いてから"), "解答を開く"), /*#__PURE__*/React.createElement("td", null, "(a) 11.55∠(−π/3) A・(b) 6.67∠(−π/6) A に自力で到達")))), /*#__PURE__*/React.createElement("p", {
+}, "セクション3 R07上問15 解法カード")), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "先に自分で解いてから"), "解答を開く"), /*#__PURE__*/React.createElement("td", null, "(a)(b) とも、大きさと角度を自力で出せる")))), /*#__PURE__*/React.createElement("p", {
   style: {
     margin: "8px 0 0",
     fontSize: 12.5,
@@ -24211,7 +24339,9 @@ const ThreePhaseLearnTab = ({
     mark: "×",
     reason: "大きさ 20.00 は (a) の誤答 (4) と同じ値（相電圧を Z でそのまま割っても 20\xA0A になる）。正しくは (a) の正解である線電流 11.55\xA0A を √3 で割った 6.67\xA0A（20 ÷ √3 = 11.55 であって 6.67 ではない）"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "位相の流れの図と、独立ルートで検算する方法"
+}, /*#__PURE__*/React.createElement(Callout, {
   variant: "tip",
   title: "🔁 位相の流れ — なぜ −60° になるか（0° → −30° → −60°）"
 }, /*#__PURE__*/React.createElement("p", {
@@ -24413,9 +24543,8 @@ const ThreePhaseLearnTab = ({
 }), "、", /*#__PURE__*/React.createElement(Eq, {
   tex: "P = \\sqrt{3}\\,V_L I_L\\cos\\varphi = \\sqrt{3}\\cdot 200\\cdot \\tfrac{20}{\\sqrt3}\\cdot \\tfrac{\\sqrt3}{2} = 2000\\sqrt3 \\approx 3464\\ \\mathrm{W}",
   inline: true
-}), "。", /*#__PURE__*/React.createElement("strong", null, "丸めた 11.55 と 0.866 を電卓に入れると 3465〜3466\xA0W になる"), "が、これは丸め誤差で、選択肢の判別には影響しない（≈ 3.46\xA0kW）。")), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけポイント（6項目）"
+}), "。", /*#__PURE__*/React.createElement("strong", null, "丸めた 11.55 と 0.866 を電卓に入れると 3465〜3466\xA0W になる"), "が、これは丸め誤差で、選択肢の判別には影響しない（≈ 3.46\xA0kW）。"))), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけポイント（6項目）"
 }, /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "Δ電源の「相電圧」＝線間電圧"), ": Δ結線は相電圧と線間電圧が等しい（V_L = 200\xA0V をそのまま使う）。「電源だから √3 倍／除」は誤り。Y電源で相電圧 200\xA0V なら線間 200√3\xA0V となり別問題"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "Y負荷の相電圧は V_L/√3"), ": 混在型では必ずこの 1 段を挟む（200/√3 ≈ 115.5\xA0V）。Δ負荷なら相電圧＝線間電圧でこの段は不要"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "30°の位相ずれを落とさない"), ": Y結線で相電圧は線間電圧より 30°遅れ、Δ結線で線電流は相電流より 30°遅れる。極形式の角度はこの ±π/6 の積み重ね。", /*#__PURE__*/React.createElement("strong", null, "200/√3 ≈ 115.5 と大きさだけ直して角度を 0° のままにする"), "のが最頻出の取りこぼし（選択肢に大きさだけ合う誤答が必ず用意されている）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "İ_1（線電流）と İ_ab（電源相電流）の取り違え"), ": Y負荷側は線電流＝相電流、Δ電源側は線電流＝√3 × 相電流。", /*#__PURE__*/React.createElement("strong", null, "平衡三相（循環電流ゼロ）のこの回路では"), "大きさが √3 倍（11.55 ↔ 6.67）違う"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "|Z| と偏角を混同しない"), ": |Z| = √((5√3)² + 5²) = 10\xA0Ω、", /*#__PURE__*/React.createElement("strong", null, "偏角 φ = arctan(1/√3) = π/6（＝30°）"), "。", /*#__PURE__*/React.createElement("strong", null, "力率 cosφ = 5√3/10 = √3/2 ≈ 0.866"), "（力率は無次元、位相角は 30° ── 別の量なので「力率 ≒ 30°」と書かない）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "「Δ が出てきたから Z/3」としない"), ": 本問の負荷はもともと ", /*#__PURE__*/React.createElement("strong", null, "Y"), " なので、インピーダンスの Δ-Y 変換（Z_Y = Z_Δ/3）を使う場面は", /*#__PURE__*/React.createElement("strong", null, "1 度も無い"), "。ここでやっているのは", /*#__PURE__*/React.createElement("strong", null, "電源"), "を等価 Y 電源に置き換える操作（÷√3・−30°）で、", /*#__PURE__*/React.createElement("strong", null, "÷3 でも位相そのままでもない"), "。2 つの「Δ-Y変換」の違いは ", /*#__PURE__*/React.createElement("a", {
   href: "#",
   onClick: e => {
@@ -24450,7 +24579,7 @@ const ThreePhaseLearnTab = ({
   }
 }, /*#__PURE__*/React.createElement("strong", null, "即答してから下の解答を開くこと"), "（暗算 30 秒目安・√3 ≈ 1.732）。"), /*#__PURE__*/React.createElement("table", {
   className: "data-table"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "cosφ"), /*#__PURE__*/React.createElement("th", null, "三相有効電力 P [W]"), /*#__PURE__*/React.createElement("th", null, "用途イメージ"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① 純抵抗負荷")), /*#__PURE__*/React.createElement("td", null, "1.0"), /*#__PURE__*/React.createElement("td", null, "√3 × 200 × 10 × 1.0 ≈ ", /*#__PURE__*/React.createElement("strong", null, "3464\xA0W")), /*#__PURE__*/React.createElement("td", null, "電気ヒータ・抵抗炉")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② 一般的な誘導性負荷")), /*#__PURE__*/React.createElement("td", null, "0.8（遅れ）"), /*#__PURE__*/React.createElement("td", null, "√3 × 200 × 10 × 0.8 ≈ ", /*#__PURE__*/React.createElement("strong", null, "2771\xA0W")), /*#__PURE__*/React.createElement("td", null, "標準的な三相モータ")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ 低力率（軽負荷モータ等）")), /*#__PURE__*/React.createElement("td", null, "0.6（遅れ）"), /*#__PURE__*/React.createElement("td", null, "√3 × 200 × 10 × 0.6 ≈ ", /*#__PURE__*/React.createElement("strong", null, "2078\xA0W")), /*#__PURE__*/React.createElement("td", null, "軽負荷モータ・力率改善前")))), /*#__PURE__*/React.createElement("details", {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "cosφ"), /*#__PURE__*/React.createElement("th", null, "三相有効電力 P [W]"), /*#__PURE__*/React.createElement("th", null, "用途イメージ"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① 純抵抗負荷")), /*#__PURE__*/React.createElement("td", null, "1.0"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "電気ヒータ・抵抗炉")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② 一般的な誘導性負荷")), /*#__PURE__*/React.createElement("td", null, "0.8（遅れ）"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "標準的な三相モータ")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ 低力率（軽負荷モータ等）")), /*#__PURE__*/React.createElement("td", null, "0.6（遅れ）"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "軽負荷モータ・力率改善前")))), /*#__PURE__*/React.createElement("details", {
   style: {
     marginTop: 10,
     padding: "10px 14px",
@@ -24463,7 +24592,9 @@ const ThreePhaseLearnTab = ({
     cursor: "pointer",
     fontWeight: 600
   }
-}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("p", {
+}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("table", {
+  className: "data-table"
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "cosφ"), /*#__PURE__*/React.createElement("th", null, "三相有効電力 P [W]"), /*#__PURE__*/React.createElement("th", null, "用途イメージ"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① 純抵抗負荷")), /*#__PURE__*/React.createElement("td", null, "1.0"), /*#__PURE__*/React.createElement("td", null, "√3 × 200 × 10 × 1.0 ≈ ", /*#__PURE__*/React.createElement("strong", null, "3464\xA0W")), /*#__PURE__*/React.createElement("td", null, "電気ヒータ・抵抗炉")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② 一般的な誘導性負荷")), /*#__PURE__*/React.createElement("td", null, "0.8（遅れ）"), /*#__PURE__*/React.createElement("td", null, "√3 × 200 × 10 × 0.8 ≈ ", /*#__PURE__*/React.createElement("strong", null, "2771\xA0W")), /*#__PURE__*/React.createElement("td", null, "標準的な三相モータ")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ 低力率（軽負荷モータ等）")), /*#__PURE__*/React.createElement("td", null, "0.6（遅れ）"), /*#__PURE__*/React.createElement("td", null, "√3 × 200 × 10 × 0.6 ≈ ", /*#__PURE__*/React.createElement("strong", null, "2078\xA0W")), /*#__PURE__*/React.createElement("td", null, "軽負荷モータ・力率改善前")))), /*#__PURE__*/React.createElement("p", {
   style: {
     marginTop: 8
   }
@@ -24473,7 +24604,7 @@ const ThreePhaseLearnTab = ({
     color: "var(--ink-soft)",
     marginTop: 8
   }
-}, "※ ", /*#__PURE__*/React.createElement("strong", null, "この比較は「線間電圧 200V・線電流 10A を固定」した場合"), "で、そのとき P は cosφ に比例する（1.0 → 0.6 で 60%）。", /*#__PURE__*/React.createElement("strong", null, "実際の", /*#__PURE__*/React.createElement(Term, null, "コンデンサ"), "による力率改善はこれとは逆向きの話"), "で、負荷の有効電力 P はほぼ変わらないまま", /*#__PURE__*/React.createElement("strong", null, "線電流と皮相電力が減る"), "（電線・変圧器の負担が軽くなる）。「力率改善で電力が増える」と読まないこと。")), /*#__PURE__*/React.createElement(Callout, {
+}, "※ ", /*#__PURE__*/React.createElement("strong", null, "この比較は「線間電圧 200V・線電流 10A を固定」した場合"), "で、そのとき P は cosφ に比例する（1.0 → 0.6 で 60%）。", /*#__PURE__*/React.createElement("strong", null, "実際の", /*#__PURE__*/React.createElement(Term, null, "コンデンサ"), "による力率改善はこれとは逆向きの話"), "で、負荷の有効電力 P はほぼ変わらないまま", /*#__PURE__*/React.createElement("strong", null, "線電流と皮相電力が減る"), "（電線・変圧器の負担が軽くなる）。「力率改善で電力が増える」と読まないこと。"), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "典型誤答3択（自己採点用）"
 }, /*#__PURE__*/React.createElement("ol", {
@@ -24485,7 +24616,7 @@ const ThreePhaseLearnTab = ({
 }, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "√3 を忘れて P = V", /*#__PURE__*/React.createElement("sub", null, "L"), " I", /*#__PURE__*/React.createElement("sub", null, "L"), " cosφ"), "（誤）⇒ 正解は ", /*#__PURE__*/React.createElement(Eq, {
   tex: "\\sqrt{3}\\,V_L I_L \\cos\\varphi",
   inline: true
-}), "。線間表記なら √3 必須"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "√3 を 2 倍にして P = 2\xA0V", /*#__PURE__*/React.createElement("sub", null, "L"), " I", /*#__PURE__*/React.createElement("sub", null, "L"), " cosφ"), "（誤）⇒ √3 ≈ 1.732 で 2 倍ではない。120° ベクトル差から出る係数"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "cosφ を sinφ と取り違える"), "（誤）⇒ 有効電力は cosφ、無効電力が sinφ。問題文の「力率」は cosφ"))), /*#__PURE__*/React.createElement(Callout, {
+}), "。線間表記なら √3 必須"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "√3 を 2 倍にして P = 2\xA0V", /*#__PURE__*/React.createElement("sub", null, "L"), " I", /*#__PURE__*/React.createElement("sub", null, "L"), " cosφ"), "（誤）⇒ √3 ≈ 1.732 で 2 倍ではない。120° ベクトル差から出る係数"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "cosφ を sinφ と取り違える"), "（誤）⇒ 有効電力は cosφ、無効電力が sinφ。問題文の「力率」は cosφ")))), /*#__PURE__*/React.createElement(Callout, {
   variant: "tip",
   title: "セルフ判定"
 }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "3 条件すべて即答"), " ⇒ B 問題（三相電力＋Y/Δ 混在）でも止まらない。", /*#__PURE__*/React.createElement("strong", null, "1 問でも誤答"), " ⇒ ", /*#__PURE__*/React.createElement("a", {
@@ -28187,9 +28318,8 @@ const TransistorLearnTab = ({
     mark: "○",
     reason: "正しい。BJT は電子・正孔の両方（bipolar）、FET は多数キャリア一方（unipolar）"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけポイント（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけポイント（5項目）"
 }, /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "「誤っているもの」を選ぶ問題で正しい記述を選ぶ"), "（誤）⇒ 設問の「正/誤」を最初に丸で囲む"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "BJT と FET の制御方式を逆に覚えている"), "（誤）⇒ BJT=電流・FET=電圧（本問の核心）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "静電破壊の強弱を逆にする"), "（誤）⇒ 絶縁ゲートの FET が静電気に弱い"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "bipolar / unipolar の意味を取り違える"), "（誤）⇒ BJT は2種キャリア、FET は1種"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "入力インピーダンスの大小を逆にする"), "（誤）⇒ FET が高入力インピーダンス"))), /*#__PURE__*/React.createElement("h2", {
   id: "z-3conditions"
 }, /*#__PURE__*/React.createElement("span", {
@@ -28212,7 +28342,7 @@ const TransistorLearnTab = ({
   }
 }, /*#__PURE__*/React.createElement("strong", null, "即答してから下の解答を開くこと"), "（暗算 30 秒目安）。"), /*#__PURE__*/React.createElement("table", {
   className: "data-table"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "V_E [V]"), /*#__PURE__*/React.createElement("th", null, "I_C ≈ I_E [mA]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① R_E = 1\xA0kΩ")), /*#__PURE__*/React.createElement("td", null, "2.4"), /*#__PURE__*/React.createElement("td", null, "2.4")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② R_E = 1.2\xA0kΩ")), /*#__PURE__*/React.createElement("td", null, "2.4"), /*#__PURE__*/React.createElement("td", null, "2.0")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ R_E = 2.4\xA0kΩ")), /*#__PURE__*/React.createElement("td", null, "2.4"), /*#__PURE__*/React.createElement("td", null, "1.0")))), /*#__PURE__*/React.createElement("details", {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "V_E [V]"), /*#__PURE__*/React.createElement("th", null, "I_C ≈ I_E [mA]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① R_E = 1\xA0kΩ")), /*#__PURE__*/React.createElement("td", null, "2.4"), /*#__PURE__*/React.createElement("td", null, "?")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② R_E = 1.2\xA0kΩ")), /*#__PURE__*/React.createElement("td", null, "2.4"), /*#__PURE__*/React.createElement("td", null, "?")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ R_E = 2.4\xA0kΩ")), /*#__PURE__*/React.createElement("td", null, "2.4"), /*#__PURE__*/React.createElement("td", null, "?")))), /*#__PURE__*/React.createElement("details", {
   style: {
     marginTop: 10,
     padding: "10px 14px",
@@ -28225,13 +28355,15 @@ const TransistorLearnTab = ({
     cursor: "pointer",
     fontWeight: 600
   }
-}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "共通"), ": V_B=12×20/(60+20)=3V・V_E=V_B−V_BE=3−0.6=2.4V（R_E に依らず一定）・I_C≈I_E=V_E/R_E"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "① R_E=1kΩ"), ": I_C=2.4/1000=2.4mA"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "② R_E=1.2kΩ"), ": I_C=2.4/1200=2.0mA"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "③ R_E=2.4kΩ"), ": I_C=2.4/2400=1.0mA"), /*#__PURE__*/React.createElement("p", {
+}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("table", {
+  className: "data-table"
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "V_E [V]"), /*#__PURE__*/React.createElement("th", null, "I_C ≈ I_E [mA]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① R_E = 1\xA0kΩ")), /*#__PURE__*/React.createElement("td", null, "2.4"), /*#__PURE__*/React.createElement("td", null, "2.4")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② R_E = 1.2\xA0kΩ")), /*#__PURE__*/React.createElement("td", null, "2.4"), /*#__PURE__*/React.createElement("td", null, "2.0")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ R_E = 2.4\xA0kΩ")), /*#__PURE__*/React.createElement("td", null, "2.4"), /*#__PURE__*/React.createElement("td", null, "1.0")))), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "共通"), ": V_B=12×20/(60+20)=3V・V_E=V_B−V_BE=3−0.6=2.4V（R_E に依らず一定）・I_C≈I_E=V_E/R_E"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "① R_E=1kΩ"), ": I_C=2.4/1000=2.4mA"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "② R_E=1.2kΩ"), ": I_C=2.4/1200=2.0mA"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "③ R_E=2.4kΩ"), ": I_C=2.4/2400=1.0mA"), /*#__PURE__*/React.createElement("p", {
   style: {
     marginTop: 8,
     fontSize: 12,
     color: "var(--ink-soft)"
   }
-}, "※ V_E は R_E に依らず一定。R_E が動作点（I_C）を直接決める。")), /*#__PURE__*/React.createElement(Callout, {
+}, "※ V_E は R_E に依らず一定。R_E が動作点（I_C）を直接決める。"), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "典型誤答3択（自己採点用）"
 }, /*#__PURE__*/React.createElement("ol", {
@@ -28240,7 +28372,7 @@ const TransistorLearnTab = ({
     paddingLeft: 22,
     lineHeight: 1.8
   }
-}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "V_BE=0.6 を引き忘れる"), "（V_E=3V とする）（誤）⇒ V_E=V_B−0.6 を必ず適用"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "分圧で R_1 と R_2 を逆に取る"), "（V_B=12×60/80=9V）（誤）⇒ V_B=V_CC·R_2/(R_1+R_2)、R_2 が下側"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "I_C=h_FE·I_B で解こうとする"), "（誤）⇒ 電流帰還バイアスは h_FE 非依存。V_E/R_E が速くて正確"))), /*#__PURE__*/React.createElement(Callout, {
+}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "V_BE=0.6 を引き忘れる"), "（V_E=3V とする）（誤）⇒ V_E=V_B−0.6 を必ず適用"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "分圧で R_1 と R_2 を逆に取る"), "（V_B=12×60/80=9V）（誤）⇒ V_B=V_CC·R_2/(R_1+R_2)、R_2 が下側"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "I_C=h_FE·I_B で解こうとする"), "（誤）⇒ 電流帰還バイアスは h_FE 非依存。V_E/R_E が速くて正確")))), /*#__PURE__*/React.createElement(Callout, {
   variant: "tip",
   title: "セルフ判定"
 }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "3条件すべて即答"), " ⇒ 電流帰還バイアス B 問題対応 OK。", /*#__PURE__*/React.createElement("strong", null, "1問でも誤答"), " ⇒ 解説タブ 3節（バイアスのなぜ）・公式タブ 2節を再読。")), /*#__PURE__*/React.createElement("h2", {
@@ -34340,9 +34472,8 @@ const CoulombFieldLearnTab = ({
     mark: "○",
     reason: "x = √Q_A′/(√Q_A′+√Q_B′)×d = √2/(√2+2)×0.3 = 0.3/(1+√2) ≈ 0.124\xA0m。代入検算 2/0.124² ≈ 130 ≒ 4/0.176² ≈ 129 で釣り合う"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけポイント（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけポイント（5項目）"
 }, /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "接触の見落とし"), "：元の電荷 4 と 6 のまま釣り合い計算をすると別の値になる。「接触」とあったら必ず等分配後の電荷で計算"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "等分配は「同じ大きさの導体球」が条件"), "：大きさが違えば等分にならない（容量比で分配）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "2回目の接触は「2+6=8 の等分」"), "：Cが1回目で得た 2×10⁻⁸ を持ったままBに触れる。6 の等分（3ずつ）ではない"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "釣り合い位置は小さい電荷側"), "：A′=2＜B′=4 なので中点(0.15)より A 寄り。0.176 など B 寄りの値が出たら測る起点を取り違えている"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "√比の公式"), "：x = √Q₁/(√Q₁+√Q₂)×d。電荷比 2:4 をそのまま使う（x = 2/6×0.3 = 0.1）のは誤り"))), /*#__PURE__*/React.createElement("h2", {
   id: "r2-q1"
 }, /*#__PURE__*/React.createElement("span", {
@@ -34388,9 +34519,8 @@ const CoulombFieldLearnTab = ({
     mark: "×",
     reason: "20\xA0V。電荷 q = 2\xA0C で割り忘れた場合（14/0.7 = 20）。W = qV の q を落とす典型"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけポイント（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけポイント（5項目）"
 }, /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "斜辺を使ってしまう"), "：BC = 0.5\xA0m は図に書かれていない（0.3 と 0.4 から作れる値）。使うのは電界方向成分の 0.3\xA0m。斜辺を引くと選択肢④ 14\xA0V に着地する"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "角度を 60° と思い込む"), "：cos = 0.3/0.5 = ", /*#__PURE__*/React.createElement("strong", null, "0.6"), " なので約 53.1°（3:4:5 の直角三角形）。60° と仮定すると 0.5×cos60° = 0.25 → 9.33\xA0V となり、「最も近いもの」で③ 10\xA0V を選んでしまう。", /*#__PURE__*/React.createElement("strong", null, "誤解しても正答に着くので、数値では誤りに気づけない"), "。3:4:5 を図から読む癖で防ぐ"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "足すか引くかの符号"), "：B→C の水平成分は電界と", /*#__PURE__*/React.createElement("strong", null, "同じ向き"), "＝電気力が押す向きで、手はブレーキ役。外力の仕事は負なので", /*#__PURE__*/React.createElement("strong", null, "引く"), "。判定は「E の矢印と同じ向きに動いた分は引く」の1行でよい。足すと 1.0＋0.3＝1.3\xA0m で V", /*#__PURE__*/React.createElement("sub", null, "BA"), "≈5.4\xA0V となり、選択肢① 5 に近い値になる"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "W/q = 7 で止まる"), "：7\xA0V は A-C 間の電位差。問われているのは A-B 間。選択肢②がここに用意されている"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "0.4\xA0m を計算に入れる"), "：等電位線に沿う移動なので仕事に一切寄与しない。どう足しても 10\xA0V にはならない。0.7\xA0m に足すと 1.1\xA0m で V", /*#__PURE__*/React.createElement("sub", null, "BA"), "≈6.4\xA0V（選択肢② 7 に近い）、符号も誤って全部足すと 1.7\xA0m で ≈4.1\xA0V（選択肢① 5 に近い）")), /*#__PURE__*/React.createElement("p", {
   style: {
     fontSize: 12,
@@ -34410,14 +34540,14 @@ const CoulombFieldLearnTab = ({
     color: "var(--ink-soft)",
     marginBottom: 10
   }
-}, "解説タブ 10節「V=0 は円になる」の実戦版。", /*#__PURE__*/React.createElement("strong", null, "計算せずに選択肢を割る"), "タイプで、電界が一様でない場合の等電位線を扱う。"), /*#__PURE__*/React.createElement(ExamQuestion, {
+}, "解説タブ 10節（点電荷2個で V=0 になる線）の実戦版。", /*#__PURE__*/React.createElement("strong", null, "計算せずに選択肢を割る"), "タイプで、電界が一様でない場合の等電位線を扱う。"), /*#__PURE__*/React.createElement(ExamQuestion, {
   year: "平成28年",
   qNum: "1",
   question: "真空中において、x軸上で距離 3d [m] 隔てた点A(2d, 0) に 2Q [C]、点B(−d, 0) に −Q [C] の点電荷が置かれている。このとき、xy平面上で電位が 0\xA0V となる等電位線を表す図として、最も近いものはどれか。",
   choices: ["① y軸に平行な1本の直線", "② B の左側へ開いた放物線状の曲線", "③ B を囲むハート形（原点付近で尖り、左側がくびれた閉曲線）", "④ 原点を通り B を囲む円", "⑤ A と B をそれぞれ囲み、原点で接する2つの円"],
   note: "選択肢は5つとも図（曲線の形）で与えられる。上記は各図の形状を文章化したもの。出典: 電験王3 (denken-ou.com/rironh28-1) ／ 配置・正答・円の中心半径は電験教室 (momoyoshiblog.com/h28-riron-1) と2系統で一致、代数も当Wikiで再導出済み"
 }), /*#__PURE__*/React.createElement(SolveFlow, {
-  type: "点電荷2個の V=0 等電位線（アポロニウスの円）",
+  type: "点電荷2個の V=0 等電位線",
   steps: ["電位はスカラー和 → V = 0 は 2Q/r_A = Q/r_B、つまり r_A = 2r_B（距離の比が電荷量の比）", "距離の比が一定の点の集合は円（アポロニウスの円）→ 放物線・ハート形の選択肢は形の時点で消える", "電荷量が違うので直線にはならない（直線は比 1 = 電荷量が等しい異符号の特殊ケース）→ ①も消える", "V=0 は弱いほうの電荷（−Q）側に寄る。2Q 側を囲む閉曲線は存在しない → ⑤も消える", "残りは x軸上で比 2:1 になる2点で確定: x=0（2d:d）と x=−4d（6d:3d）→ この2点を通り B を囲む円 = ④"]
 }), /*#__PURE__*/React.createElement(ExamAnswer, {
   correct: "④ 原点を通り B を囲む円",
@@ -34442,7 +34572,9 @@ const CoulombFieldLearnTab = ({
     mark: "×",
     reason: "2Q の近くは常に V>0（強い正電荷に近い）ので、A 側に V=0 の閉曲線は存在しない。V=0 の軌跡はこの1つの円だけ"
   }]
-}), /*#__PURE__*/React.createElement("p", {
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "正解の図"
+}, /*#__PURE__*/React.createElement("p", {
   style: {
     fontSize: 13,
     color: "var(--ink-soft)",
@@ -34457,10 +34589,9 @@ const CoulombFieldLearnTab = ({
   style: {
     textDecoration: "underline"
   }
-}, "解説タブ 10節"), "と同じ図）。"), /*#__PURE__*/React.createElement(CoulombFieldApolloniusSVG, null), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問の急所（V=0 と E=0 の取り違えが本命）"
-}, /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "V=0 と E=0 を混同する"), "：V=0 は距離の比が ", /*#__PURE__*/React.createElement("strong", null, "2 倍"), "（電荷の近く・x=0 と x=−4d）、E=0 は距離の比が ", /*#__PURE__*/React.createElement("strong", null, "√2 ≒ 1.41 倍"), "（ずっと外側・x ≈ −8.24d の1点だけ）。冪が 1/r と 1/r² で違うため場所がまったく違う（解説タブ 10節の対比表）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "強いほうの電荷を囲むと思い込む"), "：V=0 は必ず", /*#__PURE__*/React.createElement("strong", null, "弱いほうの電荷"), "を囲む。2Q 側は近づくほど電位が高く、ゼロに戻る場所がない"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "「等電位線＝直線」の刷り込み"), "：平等電界（解説タブ 9節）では等電位線は直線だが、点電荷2個では円。", /*#__PURE__*/React.createElement("strong", null, "直線は電荷量が等しいときだけ")), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "円の式を律儀に展開して時間切れ"), "：A問題で図を選ぶだけなら、x軸上の2点の距離比を暗算するだけで足りる"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "電位をベクトル扱いする"), "：V はスカラーなので符号付きの足し算。分解も合成も要らない（既存の弱点②と同根）"))), /*#__PURE__*/React.createElement("h2", {
+}, "解説タブ 10節"), "と同じ図）。"), /*#__PURE__*/React.createElement(CoulombFieldApolloniusSVG, null)), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "急所（5項目）"
+}, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "V=0 と E=0 の取り違えが本命")), /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "V=0 と E=0 を混同する"), "：V=0 は距離の比が ", /*#__PURE__*/React.createElement("strong", null, "2 倍"), "（電荷の近く・x=0 と x=−4d）、E=0 は距離の比が ", /*#__PURE__*/React.createElement("strong", null, "√2 ≒ 1.41 倍"), "（ずっと外側・x ≈ −8.24d の1点だけ）。冪が 1/r と 1/r² で違うため場所がまったく違う（解説タブ 10節の対比表）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "強いほうの電荷を囲むと思い込む"), "：V=0 は必ず", /*#__PURE__*/React.createElement("strong", null, "弱いほうの電荷"), "を囲む。2Q 側は近づくほど電位が高く、ゼロに戻る場所がない"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "「等電位線＝直線」の刷り込み"), "：平等電界（解説タブ 9節）では等電位線は直線だが、点電荷2個では円。", /*#__PURE__*/React.createElement("strong", null, "直線は電荷量が等しいときだけ")), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "円の式を律儀に展開して時間切れ"), "：A問題で図を選ぶだけなら、x軸上の2点の距離比を暗算するだけで足りる"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "電位をベクトル扱いする"), "：V はスカラーなので符号付きの足し算。分解も合成も要らない（既存の弱点②と同根）"))), /*#__PURE__*/React.createElement("h2", {
   id: "h20-q1"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -34705,16 +34836,17 @@ const CoulombFieldLearnTab = ({
     mark: "○",
     reason: "正解。E = Q/(4πε₀(√3a−x)²) − 2Qx/(4πε₀(a²+x²)^(3/2))。重心 x = √3a/3 で両項とも 3/(4a²) となり E = 0、x = 0（D 点）では第2項が 0 になり A の寄与だけが残る — どちらも対称性と一致する。※この式は A→D 向きを正とした符号付きの軸方向成分（下の注記を参照）"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問の急所（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "急所（5項目）"
 }, /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "AP を 2a と書く"), "：使うのは辺ではなく", /*#__PURE__*/React.createElement("strong", null, "高さ √3a"), "。AP = √3a − x。ここを外すと選択肢のどれにも当たらない"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "B・C を「対称だから2倍」で終える"), "：斜めを向いたベクトルの", /*#__PURE__*/React.createElement("strong", null, "軸方向成分"), "だけが残るので、射影 x/√(a²+x²) を掛けないといけない。掛け忘れが②③"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "足すか引くか"), "：A は A→D 向き、B・C は D→A 向き。", /*#__PURE__*/React.createElement("strong", null, "引く"), "のが正しく、足すと④に着地する（形が正しいだけに特に注意）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "分母を (a²+x²)² と書く"), "：電界の 1/r² の r² は ", /*#__PURE__*/React.createElement("strong", null, "a²+x² そのもの"), "（√ は付かない）。3/2 乗になるのは軸方向への射影の √ を掛けた後"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "検算をせずに提出する"), "：", /*#__PURE__*/React.createElement("strong", null, "x = √3a/3（重心 G）を代入して 0 になるか"), "の1点だけで①〜④は全部落ちる（④は 3/2a²、③は −3/4a² 等で 0 にならない）。式を作る前でも使える最短ルート")), /*#__PURE__*/React.createElement("p", {
   style: {
     fontSize: 12,
     color: "var(--ink-soft)",
     marginTop: 8
   }
-}, "※ 各選択肢と誤りの対応は誤答式から逆算した推定であり、公表された出題意図ではない。")), /*#__PURE__*/React.createElement(Callout, {
+}, "※ 各選択肢と誤りの対応は誤答式から逆算した推定であり、公表された出題意図ではない。")), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "設問の「大きさ」という表現についての注記"
+}, /*#__PURE__*/React.createElement(Callout, {
   variant: "note",
   title: "⑤は符号付きの軸方向成分 — 「大きさ」という設問表現との数学的な不整合"
 }, /*#__PURE__*/React.createElement("p", {
@@ -34727,7 +34859,7 @@ const CoulombFieldLearnTab = ({
   style: {
     margin: "6px 0 0"
   }
-}, "つまり ", /*#__PURE__*/React.createElement("strong", null, "DG 間には電界がゼロになる点が重心 G 以外にもう1つある"), "（A の寄与と B・C の寄与の増え方が違うため）。厳密に「大きさ」を求めるなら絶対値が要るが、", /*#__PURE__*/React.createElement("strong", null, "本問には絶対値を付けた選択肢が用意されておらず、出題上は符号付き軸方向成分の⑤が正答として扱われている"), "。試験では⑤を選べばよい。ただし「大きさなのに負になりうる」ことを知らないと、検算で符号が合わず自分の式を疑って時間を溶かす。")), /*#__PURE__*/React.createElement("h2", {
+}, "つまり ", /*#__PURE__*/React.createElement("strong", null, "DG 間には電界がゼロになる点が重心 G 以外にもう1つある"), "（A の寄与と B・C の寄与の増え方が違うため）。厳密に「大きさ」を求めるなら絶対値が要るが、", /*#__PURE__*/React.createElement("strong", null, "本問には絶対値を付けた選択肢が用意されておらず、出題上は符号付き軸方向成分の⑤が正答として扱われている"), "。試験では⑤を選べばよい。ただし「大きさなのに負になりうる」ことを知らないと、検算で符号が合わず自分の式を疑って時間を溶かす。"))), /*#__PURE__*/React.createElement("h2", {
   id: "h22-q17"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -34762,7 +34894,7 @@ const CoulombFieldLearnTab = ({
     height: "auto"
   },
   role: "img",
-  "aria-label": "一辺6mの正三角形の頂点Aに正の点電荷4ナノクーロン、頂点Bに負の点電荷を置き、残る頂点Cに試験電荷q0を置いたときの力の合成を示した図。C点ではAからの反発力とBへの吸引力がそれぞれq0ニュートンで、120度をなして合成され、辺ABに平行でA→B向きのq0ニュートンの合力になる。CからABへ下ろした垂線の足DはABの中点で、AD=DB=3m。D点では反発力も吸引力も同一直線上でB向きに揃う"
+  "aria-label": "一辺6mの正三角形の頂点Aに正の点電荷4ナノクーロン、頂点Bに負の点電荷を置き、残る頂点Cに試験電荷q0を置いたときの力の向きを示した図。C点ではAからの反発力とBへの吸引力が120度をなし、合力は辺ABに平行でA→B向きになる。CからABへ下ろした垂線の足DはABの中点で、AD=DB=3m"
 }, /*#__PURE__*/React.createElement("line", {
   x1: "12",
   y1: "16",
@@ -34917,7 +35049,7 @@ const CoulombFieldLearnTab = ({
     marginTop: 4,
     lineHeight: 1.7
   }
-}, "図：H22 問17 の配置。kQ/r² = 9×10⁹ × 4×10⁻⁹ / 6² = ", /*#__PURE__*/React.createElement("strong", null, "1\xA0N/C"), " なので、C 点では反発も吸引も大きさ ", /*#__PURE__*/React.createElement("strong", null, "(1\xA0N/C)·q₀"), "。2力は ", /*#__PURE__*/React.createElement("strong", null, "120°"), "（正三角形の内角 60° の補角）をなし、合力はやはり ", /*#__PURE__*/React.createElement("strong", null, "(1\xA0N/C)·q₀"), " で AB に平行（A→B 向き）。", /*#__PURE__*/React.createElement("strong", null, "D（AB の中点・AD = DB = 3\xA0m）"), "では距離が半分 → 各力 4 倍、しかも両方とも ", /*#__PURE__*/React.createElement("strong", null, "B 向きの同一直線上"), "に揃うので F_D = (8\xA0N/C)·q₀。")), /*#__PURE__*/React.createElement(ExamQuestion, {
+}, "図：H22 問17 の配置。C 点から A・B までは 6\xA0m。C 点の2力は ", /*#__PURE__*/React.createElement("strong", null, "120°"), "（正三角形の内角 60° の補角）をなす。", /*#__PURE__*/React.createElement("strong", null, "D は AB の中点"), "で、AD = DB = 3\xA0m。")), /*#__PURE__*/React.createElement(ExamQuestion, {
   year: "平成22年",
   qNum: "17(a)",
   question: "真空中において、一辺の長さが 6 [m] の正三角形の頂点 A に 4×10⁻⁹ [C] の正の点電荷、頂点 B に −4×10⁻⁹ [C] の負の点電荷が置かれている。残る頂点を C とし、C から辺 AB へ下ろした垂線と AB との交点を D とする。q₀ [C] の正の点電荷を点 C に置いたとき働く力の大きさを F_C [N]、点 D に移動したとき働く力の大きさを F_D [N] とするとき、比 F_C/F_D の値として正しいものは次のうちどれか。ただし、クーロンの法則の比例定数を 9×10⁹ [N·m²/C²] とする。",
@@ -34981,9 +35113,14 @@ const CoulombFieldLearnTab = ({
     mark: "×",
     reason: "②と同じ立式のまま指数を 10⁻⁹ → 10⁻⁸ と誤り、値を10倍大きくした形"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問の急所（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "C 点と D 点の力の大きさ"
+}, /*#__PURE__*/React.createElement("p", {
+  style: {
+    margin: 0
+  }
+}, "kQ/r² = 9×10⁹ × 4×10⁻⁹ / 6² = ", /*#__PURE__*/React.createElement("strong", null, "1\xA0N/C"), " なので、C 点では反発も吸引も大きさ ", /*#__PURE__*/React.createElement("strong", null, "(1\xA0N/C)·q₀"), "。2力は 120° をなし、合力はやはり ", /*#__PURE__*/React.createElement("strong", null, "(1\xA0N/C)·q₀"), " で AB に平行（A→B 向き）。D 点では距離が半分 → 各力 4 倍、しかも両方とも ", /*#__PURE__*/React.createElement("strong", null, "B 向きの同一直線上"), "に揃うので F_D = (8\xA0N/C)·q₀。")), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "急所（5項目）"
 }, /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "C 点の合成を単純和にする"), "：2力のなす角は ", /*#__PURE__*/React.createElement("strong", null, "120°"), "（正三角形の内角 60° の補角）。等大2力の 120° 合成は 2cos60° = 1 倍で、", /*#__PURE__*/React.createElement("strong", null, "各力と同じ大きさに戻る"), "（正三角形の名物）。単純和は (a) ②に着地する"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "「＋と−だから引き算」と暗算する"), "：足すか引くかは電荷の符号でなく", /*#__PURE__*/React.createElement("strong", null, "力ベクトルの向き"), "で決める。C 点は 120° 合成、D 点は同方向なので足す"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "試験電荷から A・B までの距離を取り違える"), "：D に置いたときに使うのは ", /*#__PURE__*/React.createElement("strong", null, "AD = DB = 3\xA0m"), "（AB の中点まで）。辺長 6\xA0m や高さ CD = √(6²−3²) = 3√3\xA0m は本問では一切使わない"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "(b) の向き整理"), "：外部電界は B→A、点電荷ペアの合力は A→B。係数が 1\xA0N/C 対 0.5\xA0N/C なので ", /*#__PURE__*/React.createElement("strong", null, "q₀ の値によらず点電荷側が勝ち"), "、差し引き (0.5\xA0N/C)·q₀ が残る。足すと (b) ①に着地する"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "kQ/r² = 1\xA0N/C の仕込み"), "：9×10⁹ × 4×10⁻⁹ = 36 が 6² = 36 で割り切れて 1。力が「1\xA0N/C × q₀」とそのまま書ける数値設定に気づくと計算量が減る（検算にも使える）。ただし ", /*#__PURE__*/React.createElement("strong", null, "1 は無次元ではなく N/C の係数"), "なので、q₀ [N] とは書かない")), /*#__PURE__*/React.createElement("p", {
   style: {
     fontSize: 12,
@@ -35276,9 +35413,8 @@ const CoulombFieldLearnTab = ({
     mark: "×",
     reason: "(ア) の時点で誤り。同符号の電荷間に吸引力は働かない。組合せ問題は確実に分かる空欄から選択肢を絞るのが定石"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけポイント（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけポイント（5項目）"
 }, /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "sinθ と tanθ の混同"), "：F/T = d/2l は ", /*#__PURE__*/React.createElement("strong", null, "sinθ"), "（力の直角三角形の斜辺が T だから）。F/", /*#__PURE__*/React.createElement("strong", null, "mg"), " = d/2l と書くと誤り — F/mg は tanθ = (d/2)/√(l²−(d/2)²)。「糸の三角形（斜辺 l）と力の三角形（斜辺 T）が相似」が核心"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "F の分母は中心間距離 d の2乗"), "：糸の長さ l や半距離 d/2 を入れない。図に長さが2種類（l と d）出てくる問題は、クーロンの法則に入れるのは", /*#__PURE__*/React.createElement("strong", null, "電荷どうしの距離"), "だけ"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "積 Q×3Q = 3Q²"), "：「3Q の2乗 = 9Q²」でも「Q²」でもない。(イ) を取り違えると (ウ) も連動して崩れる"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "(エ) は因果で覚える"), "：和が一定（4Q）のとき積は等分で最大 → 3Q² → 4Q² で静電力が増える → 元の位置では釣り合えず外へ開き、新しい釣り合い位置は", /*#__PURE__*/React.createElement("strong", null, "d が大きい側"), "。「均等化したから力が減って距離減少」が用意された罠（④⑤）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "開き角は左右対称"), "：電荷が Q と 3Q で違っても、F は作用反作用で", /*#__PURE__*/React.createElement("strong", null, "同じ大きさ"), "・質量も同じ → 両球は同じ角度 θ だけ開く。「3Q 側が大きく開く」は誤り（この対称性が sinθ = (d/2)/l の前提）"))), /*#__PURE__*/React.createElement("h2", {
   id: "z-3conditions"
 }, /*#__PURE__*/React.createElement("span", {
@@ -35314,7 +35450,7 @@ const CoulombFieldLearnTab = ({
     cursor: "pointer",
     fontWeight: 600
   }
-}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "① 電界"), ": E = 9×10⁹ × 4×10⁻⁶ / 0.3² = 3.6×10⁴ / 0.09 = ", /*#__PURE__*/React.createElement("strong", null, "4×10⁵ V/m")), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "② 電位"), ": V = 9×10⁹ × 4×10⁻⁶ / 0.3 = 3.6×10⁴ / 0.3 = ", /*#__PURE__*/React.createElement("strong", null, "1.2×10⁵ V")), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "③ 力"), ": F = qE = 1×10⁻⁶ × 4×10⁵ = ", /*#__PURE__*/React.createElement("strong", null, "0.4\xA0N"), "（検算: F = kQq/r² = 9×10⁹×4×10⁻¹²/0.09 = 0.4\xA0N で一致）")), /*#__PURE__*/React.createElement(Callout, {
+}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "① 電界"), ": E = 9×10⁹ × 4×10⁻⁶ / 0.3² = 3.6×10⁴ / 0.09 = ", /*#__PURE__*/React.createElement("strong", null, "4×10⁵ V/m")), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "② 電位"), ": V = 9×10⁹ × 4×10⁻⁶ / 0.3 = 3.6×10⁴ / 0.3 = ", /*#__PURE__*/React.createElement("strong", null, "1.2×10⁵ V")), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "③ 力"), ": F = qE = 1×10⁻⁶ × 4×10⁵ = ", /*#__PURE__*/React.createElement("strong", null, "0.4\xA0N"), "（検算: F = kQq/r² = 9×10⁹×4×10⁻¹²/0.09 = 0.4\xA0N で一致）"), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "典型誤答3択（自己採点用）"
 }, /*#__PURE__*/React.createElement("ol", {
@@ -35323,7 +35459,7 @@ const CoulombFieldLearnTab = ({
     paddingLeft: 22,
     lineHeight: 1.8
   }
-}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "② で「V = 4×10⁵ V」と答えた"), "（誤）⇒ それは E の値。V = kQ/r は ", /*#__PURE__*/React.createElement("strong", null, "r の1乗"), "で割る（E だけが r²）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "桁が10⁶ ずれた"), "（誤）⇒ μC の変換忘れ。代入前に 4μC = 4×10⁻⁶ C へ直す習慣をつける"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "③ で「F = 1.6\xA0N」と答えた"), "（誤）⇒ F = qE の q に源の 4μC を入れている。力を受けるのは", /*#__PURE__*/React.createElement("strong", null, "置かれた電荷 q = 1μC")))), /*#__PURE__*/React.createElement(Callout, {
+}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "② で「V = 4×10⁵ V」と答えた"), "（誤）⇒ それは E の値。V = kQ/r は ", /*#__PURE__*/React.createElement("strong", null, "r の1乗"), "で割る（E だけが r²）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "桁が10⁶ ずれた"), "（誤）⇒ μC の変換忘れ。代入前に 4μC = 4×10⁻⁶ C へ直す習慣をつける"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "③ で「F = 1.6\xA0N」と答えた"), "（誤）⇒ F = qE の q に源の 4μC を入れている。力を受けるのは", /*#__PURE__*/React.createElement("strong", null, "置かれた電荷 q = 1μC"))))), /*#__PURE__*/React.createElement(Callout, {
   variant: "tip",
   title: "セルフ判定"
 }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "3条件すべて即答"), " ⇒ A 問題対応 OK。", /*#__PURE__*/React.createElement("strong", null, "1 問でも誤答"), " ⇒ ", /*#__PURE__*/React.createElement("a", {
@@ -43940,7 +44076,7 @@ const ParallelWireFieldProbe = () => {
       color: "var(--ink-soft)",
       margin: "0 0 12px"
     }
-  }, "初期値は ", /*#__PURE__*/React.createElement("strong", null, "R06上 問4"), " と同じ（逆方向・1.2\xA0A と 3\xA0A・間隔 0.45\xA0m）。", /*#__PURE__*/React.createElement("strong", null, "先に予測を答えてから"), "グラフを開くこと（答えを見てから納得しても定着しない）。"), !revealed && /*#__PURE__*/React.createElement("div", {
+  }, "電流の初期値は ", /*#__PURE__*/React.createElement("strong", null, "R06上 問4"), " と同じ（逆方向・1.2\xA0A と 3\xA0A）。", /*#__PURE__*/React.createElement("strong", null, "先に予測を答えてから"), "グラフを開くこと（答えを見てから納得しても定着しない）。"), !revealed && /*#__PURE__*/React.createElement("div", {
     style: {
       background: "var(--accent-soft)",
       borderRadius: 6,
@@ -44190,7 +44326,7 @@ const ParallelWireFieldProbe = () => {
     textAnchor: "middle",
     fontSize: "10.5",
     fill: "var(--ink-mute)"
-  }, "間隔 ", d.toFixed(2), "\xA0m"), /*#__PURE__*/React.createElement("line", {
+  }, revealed ? `間隔 ${d.toFixed(2)} m` : "間隔 l"), /*#__PURE__*/React.createElement("line", {
     x1: xP,
     y1: AXY - 78,
     x2: xP,
@@ -44979,13 +45115,41 @@ const ElectromagneticForceLearnTab = ({
   question: "xyz座標系において、2本の長い平行直線導体 A、B が y 軸に平行に置かれ、どちらにも同じ向き（+y 方向）に等しい大きさの電流 I が流れている。導体 A は導体 B より −x 方向側にある。導体 A、B に働く力の向きの組合せとして正しいものはどれか。",
   choices: ["① A：+x方向、B：+x方向", "② A：+x方向、B：−x方向", "③ A：−x方向、B：+x方向", "④ A：−x方向、B：−x方向", "⑤ どちらの導体にも力は働かない"],
   note: "同方向電流の平行導体は吸引。A と B は互いに引き合うので、A は B 側(+x)・B は A 側(−x)へ。"
-}), /*#__PURE__*/React.createElement("p", {
+}), /*#__PURE__*/React.createElement(SolveFlow, {
+  type: "平行導体に働く力の向き",
+  steps: ["① 条件確認：平行2導体・同方向電流(+y)・A は B の −x 側", "② ルール：同方向電流＝吸引（逆方向＝反発）。互いに引き合う", "③ A に働く力：A は +x 側にある B に引かれる → +x 方向", "④ B に働く力：B は −x 側にある A に引かれる → −x 方向", "⑤ 選択肢照合：A:+x・B:−x = ②（互いに近づく＝吸引）"]
+}), /*#__PURE__*/React.createElement(ExamAnswer, {
+  correct: "② A：+x方向、B：−x方向",
+  explanations: [{
+    choice: "①",
+    mark: "×",
+    reason: "両方 +x は平行移動で引力/斥力の対にならない。作用反作用に反する"
+  }, {
+    choice: "②",
+    mark: "○",
+    reason: "同方向電流＝吸引。A は +x(B側)、B は −x(A側) へ。互いに近づく"
+  }, {
+    choice: "③",
+    mark: "×",
+    reason: "A:−x・B:+x は互いに離れる＝反発。これは逆方向電流のとき"
+  }, {
+    choice: "④",
+    mark: "×",
+    reason: "両方 −x は平行移動。引力/斥力の対にならない"
+  }, {
+    choice: "⑤",
+    mark: "×",
+    reason: "電流が流れる平行導体間には必ず力 F/l = μ₀I²/(2πd) が働く"
+  }]
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "配置と力の向きの図"
+}, /*#__PURE__*/React.createElement("p", {
   style: {
     fontSize: "13px",
     color: "var(--ink-soft)",
     margin: "10px 0 4px"
   }
-}, "ステップに入る前に、", /*#__PURE__*/React.createElement("strong", null, "配置と力の向きを図で先に掴む"), "。電流は上向き(+y)、力は横向き(x)に出る。"), /*#__PURE__*/React.createElement("figure", {
+}, /*#__PURE__*/React.createElement("strong", null, "配置と力の向きを図で確かめる"), "。電流は上向き(+y)、力は横向き(x)に出る。"), /*#__PURE__*/React.createElement("figure", {
   style: {
     margin: "6px 0 14px",
     background: "var(--bg-elev)",
@@ -45151,35 +45315,8 @@ const ElectromagneticForceLearnTab = ({
   style: {
     color: "var(--ink)"
   }
-}, "力は電流方向(+y)でなく x 方向に出る"), "のがカギ。")), /*#__PURE__*/React.createElement(SolveFlow, {
-  type: "平行導体に働く力の向き（同方向＝吸引）",
-  steps: ["① 条件確認：平行2導体・同方向電流(+y)・A は B の −x 側", "② ルール：同方向電流＝吸引（逆方向＝反発）。互いに引き合う", "③ A に働く力：A は +x 側にある B に引かれる → +x 方向", "④ B に働く力：B は −x 側にある A に引かれる → −x 方向", "⑤ 選択肢照合：A:+x・B:−x = ②（互いに近づく＝吸引）"]
-}), /*#__PURE__*/React.createElement(ExamAnswer, {
-  correct: "② A：+x方向、B：−x方向",
-  explanations: [{
-    choice: "①",
-    mark: "×",
-    reason: "両方 +x は平行移動で引力/斥力の対にならない。作用反作用に反する"
-  }, {
-    choice: "②",
-    mark: "○",
-    reason: "同方向電流＝吸引。A は +x(B側)、B は −x(A側) へ。互いに近づく"
-  }, {
-    choice: "③",
-    mark: "×",
-    reason: "A:−x・B:+x は互いに離れる＝反発。これは逆方向電流のとき"
-  }, {
-    choice: "④",
-    mark: "×",
-    reason: "両方 −x は平行移動。引力/斥力の対にならない"
-  }, {
-    choice: "⑤",
-    mark: "×",
-    reason: "電流が流れる平行導体間には必ず力 F/l = μ₀I²/(2πd) が働く"
-  }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけポイント（5項目）"
+}, "力は電流方向(+y)でなく x 方向に出る"), "のがカギ。"))), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけポイント（5項目）"
 }, /*#__PURE__*/React.createElement("ol", {
   style: {
     margin: "6px 0",
@@ -45200,7 +45337,7 @@ const ElectromagneticForceLearnTab = ({
   choices: ["① 0.24", "② 0.45", "③ 0.54", "④ 0.75", "⑤ 1.05"],
   note: "逆方向電流の合成ゼロ点は2導体の『外側』・電流の小さい A 側の外。H_A=H_B より I_A/r_A = I_B/r_B。"
 }), /*#__PURE__*/React.createElement(ParallelWireFieldProbe, null), /*#__PURE__*/React.createElement(SolveFlow, {
-  type: "合成磁界ゼロ（逆方向電流は外側）",
+  type: "合成磁界ゼロ（逆方向電流）",
   steps: ["① 条件確認：逆方向電流（I_A=1.2, I_B=3）→ 合成ゼロ点は2導体の『外側』・電流の小さい A 側の外", "② 配置：P—A—B の順（P は A の外側 0.3\xA0m）。r_A=0.3、r_B=d+0.3（d＝導体間隔。原問では l と書く）", "③ 関係式：H_A=H_B ⇒ I_A/r_A = I_B/r_B ⇒ 1.2/0.3 = 3/(d+0.3)", "④ 解く：4 = 3/(d+0.3) ⇒ d+0.3 = 0.75 ⇒ d = 0.45\xA0m", "⑤ 選択肢照合：導体間距離 d = 0.45\xA0m = ②"]
 }), /*#__PURE__*/React.createElement(ExamAnswer, {
   correct: "② 0.45",
@@ -45225,9 +45362,8 @@ const ElectromagneticForceLearnTab = ({
     mark: "×",
     reason: "1.05 は同方向(間にゼロ点)と誤認し l=r_A+r_B=0.3+0.75 とした誤り"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけポイント（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけポイント（5項目）"
 }, /*#__PURE__*/React.createElement("ol", {
   style: {
     margin: "6px 0",
@@ -45527,9 +45663,8 @@ const ElectromagneticForceLearnTab = ({
     mark: "×",
     reason: "1.58 の2倍。向きを見ずに「2極あるから2倍」とした誤答に対応する。公式選択が正しくても向きで落とす典型で、2倍になるのは2ベクトルが同じ向き（0°）のときだけ"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問の急所（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "急所（5項目）"
 }, /*#__PURE__*/React.createElement("ol", {
   style: {
     margin: "6px 0",
@@ -45583,7 +45718,9 @@ const ElectromagneticForceLearnTab = ({
 }), /*#__PURE__*/React.createElement(SolveFlow, {
   type: "直線導体 × 方形ループ（近い辺 − 遠い辺）",
   steps: ["① 横2辺を消す：x 軸に平行な上辺・下辺は、まったく同じ磁界分布の中を逆向きに流れるので位置ごとに厳密相殺。しかも力は ±z 方向で、答えの x 成分には元々寄与しない", "② 磁界の向きを1回だけ決める：I_A は下向き（−z）なので、右ねじより A の右側では磁界は紙面の手前向き。ループ全体が A の片側にあるため、4辺すべて同じ向き", "③ 近い辺（左辺・電流 +z・距離 d）：F₁ = μ₀I_AI_Ba/(2πd)。左手の法則で向きは +x ＝ A から遠ざかる向き（反発）", "④ 遠い辺（右辺・電流 −z・距離 a+d）：F₂ = μ₀I_AI_Ba/{2π(a+d)}。向きは −x ＝ A に近づく向き（吸引）", "⑤ 差を取る：F = F₁ − F₂ = μ₀I_AI_Ba/(2π) × {1/d − 1/(a+d)} = μ₀I_AI_Ba/(2π) × a/{d(a+d)} = μ₀I_AI_Ba²/{2πd(a+d)}", "⑥ 向きは F₁ が勝つ側：1/d > 1/(a+d) は無条件に成立するので、合力は近い辺と同じ +x 方向 → ②"]
-}), /*#__PURE__*/React.createElement("figure", {
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "力の向きの図"
+}, /*#__PURE__*/React.createElement("figure", {
   style: {
     margin: "14px 0",
     background: "var(--bg-elev)",
@@ -45816,7 +45953,7 @@ const ElectromagneticForceLearnTab = ({
 }, "磁界が", /*#__PURE__*/React.createElement("strong", null, "紙面手前向き"), "のとき、", /*#__PURE__*/React.createElement("strong", null, "電流の矢印を時計回りに 90° 回した向きが力の向き"), "（磁界が紙面の奥向きなら反時計回り）。左辺の電流は上向きなので、時計回りに 90° で右＝+x。", /*#__PURE__*/React.createElement(Eq, {
   tex: "\\vec{F} = I\\vec{L} \\times \\vec{B}",
   inline: true
-}), " をそのつど成分計算する代わりに使える。")), /*#__PURE__*/React.createElement(ExamAnswer, {
+}), " をそのつど成分計算する代わりに使える。"))), /*#__PURE__*/React.createElement(ExamAnswer, {
   correct: "② μ₀I_AI_Ba² / {2πd(a+d)} の +x 方向",
   explanations: [{
     choice: "①",
@@ -45839,9 +45976,8 @@ const ElectromagneticForceLearnTab = ({
     mark: "×",
     reason: "④と同じ足し算に加えて向きも逆。2つの誤りが重なった枝"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問の急所（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "急所（5項目）"
 }, /*#__PURE__*/React.createElement("ol", {
   style: {
     margin: "6px 0",
@@ -45880,7 +46016,9 @@ const ElectromagneticForceLearnTab = ({
 }), /*#__PURE__*/React.createElement(SolveFlow, {
   type: "一様磁界 × 平面ループ（合力と偶力を分けて数える）",
   steps: ["① 4辺を仕分ける：B₀ は AB に平行。AB は電流が B₀ と平行、CD は逆平行なので、どちらも sinθ=0 で F=0。力が出るのは B₀ に垂直な BC と DA の2辺だけ", "② 大きさ：BC も DA も長さ h で B₀ と直交 ⇒ F = B₀Ih（等しい）", "③ 向き：BC は電流が上向き ⇒ 左手則で紙面の奥へ。DA は電流が下向き ⇒ 紙面の手前へ。2力は大きさが等しく逆向き", "④ 合力：ベクトル和は 0。ただし2力の作用線は h だけ離れている ⇒ ここで止まると ⑤ に落ちる", "⑤ 偶力のモーメント：M = 力 × 作用線の間隔 = B₀Ih × h = Ih²B₀ [N·m]（中心まわりで数えるなら B₀Ih × h/2 を2つ足しても同じ値）", "⑥ 単位で照合：答えは [N·m] なので ①②⑤ は候補外。Ih²B₀ と 2Ih²B₀ のうち腕が h の方 ⇒ ③"]
-}), /*#__PURE__*/React.createElement("figure", {
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "力の向きの図と、単位での絞り方"
+}, /*#__PURE__*/React.createElement("figure", {
   style: {
     margin: "14px 0",
     background: "var(--bg-elev)",
@@ -46129,7 +46267,7 @@ const ElectromagneticForceLearnTab = ({
 }, "選択肢に ", /*#__PURE__*/React.createElement("strong", null, "[N]"), " と ", /*#__PURE__*/React.createElement("strong", null, "[N·m]"), " が混在している問題は、", /*#__PURE__*/React.createElement("strong", null, "「力」と「モーメント」のどちらが残るかを先に決めさせる設計"), "。一様磁界中の閉ループは", /*#__PURE__*/React.createElement("strong", null, "合力が必ず 0"), "（全周で ", /*#__PURE__*/React.createElement(Eq, {
   tex: "\\oint I d\\vec{L} \\times \\vec{B}_0 = I\\left(\\oint d\\vec{L}\\right) \\times \\vec{B}_0 = 0",
   inline: true
-}), "・一周すると変位ベクトルの和が 0 になるため）。だから ", /*#__PURE__*/React.createElement("strong", null, "[N] の枝は原理的に全滅"), "と分かる。")), /*#__PURE__*/React.createElement(ExamAnswer, {
+}), "・一周すると変位ベクトルの和が 0 になるため）。だから ", /*#__PURE__*/React.createElement("strong", null, "[N] の枝は原理的に全滅"), "と分かる。"))), /*#__PURE__*/React.createElement(ExamAnswer, {
   correct: "③ 大きさ Ih²B₀[N·m] の偶力のモーメント",
   explanations: [{
     choice: "①",
@@ -46152,9 +46290,8 @@ const ElectromagneticForceLearnTab = ({
     mark: "×",
     reason: "合力が 0 という点までは正しいが、そこで止まっている。作用線がずれた逆向き2力は偶力を作り、ループは回る。合力 0 とモーメント 0 は別の条件"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問の急所（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "急所（5項目）"
 }, /*#__PURE__*/React.createElement("ol", {
   style: {
     margin: "6px 0",
@@ -46168,13 +46305,15 @@ const ElectromagneticForceLearnTab = ({
     marginTop: 8,
     marginBottom: 0
   }
-}, "※ 各選択肢と誤りの対応は誤答値から逆算した推定であり、公表された出題意図ではない。")), /*#__PURE__*/React.createElement("p", {
+}, "※ 各選択肢と誤りの対応は誤答値から逆算した推定であり、公表された出題意図ではない。")), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "出典と照合"
+}, /*#__PURE__*/React.createElement("p", {
   style: {
     fontSize: 12,
     color: "var(--ink-soft)",
     marginTop: 10
   }
-}, "出典: 設問文・選択肢・正答③は ", /*#__PURE__*/React.createElement("strong", null, "電験王3"), "（denken-ou.com）と ", /*#__PURE__*/React.createElement("strong", null, "電験三種まとめました"), "（yaku-tik.com）の掲載内容を相互照合し、本カードの導出（M = F × h ＝ Ih²B₀・1巻きループのトルク T=BIA と一致）と一致することを確認した。", /*#__PURE__*/React.createElement("strong", null, "電気技術者試験センター公表の原典 PDF は掲載期間終了により未照合"), "（原典入手後に逐語照合する）。図は原問の図をそのまま写したものではなく、電流の向きを A→B→C→D→A と置いて当Wikiで作図した（", /*#__PURE__*/React.createElement("strong", null, "電流の向きが逆でも力の大きさと偶力モーメントの大きさは変わらず、回転の向きだけが反転する"), "）。"), /*#__PURE__*/React.createElement("h2", {
+}, "出典: 設問文・選択肢・正答③は ", /*#__PURE__*/React.createElement("strong", null, "電験王3"), "（denken-ou.com）と ", /*#__PURE__*/React.createElement("strong", null, "電験三種まとめました"), "（yaku-tik.com）の掲載内容を相互照合し、本カードの導出（M = F × h ＝ Ih²B₀・1巻きループのトルク T=BIA と一致）と一致することを確認した。", /*#__PURE__*/React.createElement("strong", null, "電気技術者試験センター公表の原典 PDF は掲載期間終了により未照合"), "（原典入手後に逐語照合する）。図は原問の図をそのまま写したものではなく、電流の向きを A→B→C→D→A と置いて当Wikiで作図した（", /*#__PURE__*/React.createElement("strong", null, "電流の向きが逆でも力の大きさと偶力モーメントの大きさは変わらず、回転の向きだけが反転する"), "）。")), /*#__PURE__*/React.createElement("h2", {
   id: "z-3conditions"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -46205,7 +46344,7 @@ const ElectromagneticForceLearnTab = ({
   }
 }, /*#__PURE__*/React.createElement("strong", null, "即答してから下の解答を開くこと"), "（暗算 30 秒目安）。"), /*#__PURE__*/React.createElement("table", {
   className: "data-table"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "sinθ"), /*#__PURE__*/React.createElement("th", null, "F = BIL sinθ [N]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① θ = 30°")), /*#__PURE__*/React.createElement("td", null, "0.5"), /*#__PURE__*/React.createElement("td", null, "1 × 10 × 0.5 × 0.5 = ", /*#__PURE__*/React.createElement("strong", null, "2.5\xA0N"))), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② θ = 60°")), /*#__PURE__*/React.createElement("td", null, "√3/2 ≈ 0.866"), /*#__PURE__*/React.createElement("td", null, "1 × 10 × 0.5 × 0.866 ≈ ", /*#__PURE__*/React.createElement("strong", null, "4.33\xA0N"))), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ θ = 90°")), /*#__PURE__*/React.createElement("td", null, "1"), /*#__PURE__*/React.createElement("td", null, "1 × 10 × 0.5 × 1 = ", /*#__PURE__*/React.createElement("strong", null, "5\xA0N"))))), /*#__PURE__*/React.createElement("details", {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "sinθ"), /*#__PURE__*/React.createElement("th", null, "F = BIL sinθ [N]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① θ = 30°")), /*#__PURE__*/React.createElement("td", null, "0.5"), /*#__PURE__*/React.createElement("td", null, "?")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② θ = 60°")), /*#__PURE__*/React.createElement("td", null, "√3/2 ≈ 0.866"), /*#__PURE__*/React.createElement("td", null, "?")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ θ = 90°")), /*#__PURE__*/React.createElement("td", null, "1"), /*#__PURE__*/React.createElement("td", null, "?")))), /*#__PURE__*/React.createElement("details", {
   style: {
     marginTop: 10,
     padding: "10px 14px",
@@ -46218,7 +46357,9 @@ const ElectromagneticForceLearnTab = ({
     cursor: "pointer",
     fontWeight: 600
   }
-}, "セットⅠ 解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("p", {
+}, "セットⅠ 解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("table", {
+  className: "data-table"
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "sinθ"), /*#__PURE__*/React.createElement("th", null, "F = BIL sinθ [N]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① θ = 30°")), /*#__PURE__*/React.createElement("td", null, "0.5"), /*#__PURE__*/React.createElement("td", null, "1 × 10 × 0.5 × 0.5 = ", /*#__PURE__*/React.createElement("strong", null, "2.5\xA0N"))), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② θ = 60°")), /*#__PURE__*/React.createElement("td", null, "√3/2 ≈ 0.866"), /*#__PURE__*/React.createElement("td", null, "1 × 10 × 0.5 × 0.866 ≈ ", /*#__PURE__*/React.createElement("strong", null, "4.33\xA0N"))), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ θ = 90°")), /*#__PURE__*/React.createElement("td", null, "1"), /*#__PURE__*/React.createElement("td", null, "1 × 10 × 0.5 × 1 = ", /*#__PURE__*/React.createElement("strong", null, "5\xA0N"))))), /*#__PURE__*/React.createElement("p", {
   style: {
     marginTop: 8
   }
@@ -46228,7 +46369,7 @@ const ElectromagneticForceLearnTab = ({
     color: "var(--ink-soft)",
     marginTop: 8
   }
-}, "※ ", /*#__PURE__*/React.createElement("strong", null, "θ=90° が最大・θ=0° がゼロ"), "（B と I が平行で力なし）。sin 30°=0.5・sin 45°=√2/2≈0.707・sin 60°=√3/2≈0.866 の典型値を覚えておくと即答できる。")), /*#__PURE__*/React.createElement(Callout, {
+}, "※ ", /*#__PURE__*/React.createElement("strong", null, "θ=90° が最大・θ=0° がゼロ"), "（B と I が平行で力なし）。sin 30°=0.5・sin 45°=√2/2≈0.707・sin 60°=√3/2≈0.866 の典型値を覚えておくと即答できる。"), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "典型誤答3択（セットⅠ・自己採点用）"
 }, /*#__PURE__*/React.createElement("ol", {
@@ -46237,7 +46378,7 @@ const ElectromagneticForceLearnTab = ({
     paddingLeft: 22,
     lineHeight: 1.8
   }
-}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "sinθ ではなく cosθ を使う"), "（誤）⇒ F = BIL の sinθ は", /*#__PURE__*/React.createElement("strong", null, "B と I のなす角の sin"), "。cosθ にすると θ=90° で F=0 になる致命誤答"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "θ=0° で F が最大と思う"), "（誤）⇒ ", /*#__PURE__*/React.createElement("strong", null, "θ=90°（B⊥I）で F 最大・θ=0°（B∥I）で F=0"), "。直線導体が磁界と平行なら力を受けない"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "sin 60°=0.5、sin 30°=0.866 と逆に覚える"), "（誤）⇒ ", /*#__PURE__*/React.createElement("strong", null, "sin 30°=0.5・sin 60°=√3/2≈0.866"), "。三角関数の基本値"))), /*#__PURE__*/React.createElement(Callout, {
+}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "sinθ ではなく cosθ を使う"), "（誤）⇒ F = BIL の sinθ は", /*#__PURE__*/React.createElement("strong", null, "B と I のなす角の sin"), "。cosθ にすると θ=90° で F=0 になる致命誤答"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "θ=0° で F が最大と思う"), "（誤）⇒ ", /*#__PURE__*/React.createElement("strong", null, "θ=90°（B⊥I）で F 最大・θ=0°（B∥I）で F=0"), "。直線導体が磁界と平行なら力を受けない"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "sin 60°=0.5、sin 30°=0.866 と逆に覚える"), "（誤）⇒ ", /*#__PURE__*/React.createElement("strong", null, "sin 30°=0.5・sin 60°=√3/2≈0.866"), "。三角関数の基本値")))), /*#__PURE__*/React.createElement(Callout, {
   variant: "info",
   title: "セットⅡ｜誘導起電力 e を求める"
 }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "B = 1\xA0T・v = 10\xA0m/s・L = 0.5\xA0m 固定"), "（導体を速度 v で動かす）。", /*#__PURE__*/React.createElement("strong", null, "v と B のなす角"), " θ を 30° / 60° / 90° で振り、e = BLv sinθ を即答。", /*#__PURE__*/React.createElement("strong", null, "電流 I は与えられていない"), "——それでも e は求まる。"), /*#__PURE__*/React.createElement("p", {
@@ -46252,7 +46393,7 @@ const ElectromagneticForceLearnTab = ({
   }
 }, /*#__PURE__*/React.createElement("strong", null, "セットⅠを見返さずに即答すること"), "（見返すと「選ぶ」練習になり、思い出す練習にならない）。"), /*#__PURE__*/React.createElement("table", {
   className: "data-table"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "sinθ"), /*#__PURE__*/React.createElement("th", null, "e = BLv sinθ [V]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① θ = 30°")), /*#__PURE__*/React.createElement("td", null, "0.5"), /*#__PURE__*/React.createElement("td", null, "1 × 0.5 × 10 × 0.5 = ", /*#__PURE__*/React.createElement("strong", null, "2.5\xA0V"))), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② θ = 60°")), /*#__PURE__*/React.createElement("td", null, "√3/2 ≈ 0.866"), /*#__PURE__*/React.createElement("td", null, "1 × 0.5 × 10 × 0.866 ≈ ", /*#__PURE__*/React.createElement("strong", null, "4.33\xA0V"))), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ θ = 90°")), /*#__PURE__*/React.createElement("td", null, "1"), /*#__PURE__*/React.createElement("td", null, "1 × 0.5 × 10 × 1 = ", /*#__PURE__*/React.createElement("strong", null, "5\xA0V"))))), /*#__PURE__*/React.createElement("details", {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "sinθ"), /*#__PURE__*/React.createElement("th", null, "e = BLv sinθ [V]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① θ = 30°")), /*#__PURE__*/React.createElement("td", null, "0.5"), /*#__PURE__*/React.createElement("td", null, "?")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② θ = 60°")), /*#__PURE__*/React.createElement("td", null, "√3/2 ≈ 0.866"), /*#__PURE__*/React.createElement("td", null, "?")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ θ = 90°")), /*#__PURE__*/React.createElement("td", null, "1"), /*#__PURE__*/React.createElement("td", null, "?")))), /*#__PURE__*/React.createElement("details", {
   style: {
     marginTop: 10,
     padding: "10px 14px",
@@ -46265,7 +46406,9 @@ const ElectromagneticForceLearnTab = ({
     cursor: "pointer",
     fontWeight: 600
   }
-}, "セットⅡ 解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("p", {
+}, "セットⅡ 解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("table", {
+  className: "data-table"
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "sinθ"), /*#__PURE__*/React.createElement("th", null, "e = BLv sinθ [V]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① θ = 30°")), /*#__PURE__*/React.createElement("td", null, "0.5"), /*#__PURE__*/React.createElement("td", null, "1 × 0.5 × 10 × 0.5 = ", /*#__PURE__*/React.createElement("strong", null, "2.5\xA0V"))), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② θ = 60°")), /*#__PURE__*/React.createElement("td", null, "√3/2 ≈ 0.866"), /*#__PURE__*/React.createElement("td", null, "1 × 0.5 × 10 × 0.866 ≈ ", /*#__PURE__*/React.createElement("strong", null, "4.33\xA0V"))), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ θ = 90°")), /*#__PURE__*/React.createElement("td", null, "1"), /*#__PURE__*/React.createElement("td", null, "1 × 0.5 × 10 × 1 = ", /*#__PURE__*/React.createElement("strong", null, "5\xA0V"))))), /*#__PURE__*/React.createElement("p", {
   style: {
     marginTop: 8
   }
@@ -46275,7 +46418,7 @@ const ElectromagneticForceLearnTab = ({
     color: "var(--ink-soft)",
     marginTop: 8
   }
-}, "※ ", /*#__PURE__*/React.createElement("strong", null, "θ=90°（v⊥B）で最大・θ=0°（v∥B）でゼロ"), "。磁束を横切らない向きに動かしても、切る磁束が増えないので起電力は生じない。")), /*#__PURE__*/React.createElement(Callout, {
+}, "※ ", /*#__PURE__*/React.createElement("strong", null, "θ=90°（v⊥B）で最大・θ=0°（v∥B）でゼロ"), "。磁束を横切らない向きに動かしても、切る磁束が増えないので起電力は生じない。"), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "典型誤答3択（セットⅡ・自己採点用）"
 }, /*#__PURE__*/React.createElement("ol", {
@@ -46286,7 +46429,7 @@ const ElectromagneticForceLearnTab = ({
   }
 }, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "v ではなく I を掛ける"), "（誤）⇒ ", /*#__PURE__*/React.createElement("span", {
   className: "marker"
-}, "起電力を求めているのに F = BIL sinθ を書く型"), "。", /*#__PURE__*/React.createElement("strong", null, "導体を動かしただけでは I は現れない"), "（閉回路があって初めて電流が流れる＝結果）。", /*#__PURE__*/React.createElement("strong", null, "式に I が居たらそれは力の式"), "で、答えの単位も [N] になる"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "θ を「v と導体のなす角」と取る"), "（誤）⇒ θ は ", /*#__PURE__*/React.createElement("strong", null, "v と B のなす角"), "。導体は v と B の両方に直交する向きが基準で、角度の相手ではない"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "e = −N dΦ/dt を使おうとして N が無くて詰まる"), "（誤）⇒ ", /*#__PURE__*/React.createElement("strong", null, "導体1本が動く型は e = BLv"), "。−N dΦ/dt は N 巻きコイルを貫く磁束が変化する型で、この設定では巻数が与えられていない（→ 公式タブ 1節 notWhen）"))), /*#__PURE__*/React.createElement(Callout, {
+}, "起電力を求めているのに F = BIL sinθ を書く型"), "。", /*#__PURE__*/React.createElement("strong", null, "導体を動かしただけでは I は現れない"), "（閉回路があって初めて電流が流れる＝結果）。", /*#__PURE__*/React.createElement("strong", null, "式に I が居たらそれは力の式"), "で、答えの単位も [N] になる"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "θ を「v と導体のなす角」と取る"), "（誤）⇒ θ は ", /*#__PURE__*/React.createElement("strong", null, "v と B のなす角"), "。導体は v と B の両方に直交する向きが基準で、角度の相手ではない"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "e = −N dΦ/dt を使おうとして N が無くて詰まる"), "（誤）⇒ ", /*#__PURE__*/React.createElement("strong", null, "導体1本が動く型は e = BLv"), "。−N dΦ/dt は N 巻きコイルを貫く磁束が変化する型で、この設定では巻数が与えられていない（→ 公式タブ 1節 notWhen）")))), /*#__PURE__*/React.createElement(Callout, {
   variant: "info",
   title: "④ 仕上げ：I と v が両方あるとき（判別テスト）"
 }, /*#__PURE__*/React.createElement("p", {
@@ -46323,14 +46466,13 @@ const ElectromagneticForceLearnTab = ({
     fontSize: 12,
     color: "var(--ink-soft)"
   }
-}, "※ ", /*#__PURE__*/React.createElement("strong", null, "2つの θ は定義が違う"), "（一方は v と B、他方は I と B）。この配置では", /*#__PURE__*/React.createElement("strong", null, "たまたま両方 90°"), "になるだけで、同じ角ではない。θ が 90° でない設定では別々に取り直す。")), /*#__PURE__*/React.createElement("p", {
+}, "※ ", /*#__PURE__*/React.createElement("strong", null, "2つの θ は定義が違う"), "（一方は v と B、他方は I と B）。この配置では", /*#__PURE__*/React.createElement("strong", null, "たまたま両方 90°"), "になるだけで、同じ角ではない。θ が 90° でない設定では別々に取り直す。"), /*#__PURE__*/React.createElement("p", {
   style: {
     margin: "8px 0 0"
   }
 }, "ここでは ", /*#__PURE__*/React.createElement("strong", null, "I と v が両方与えられている"), "ので、", /*#__PURE__*/React.createElement("span", {
   className: "marker"
-}, "式を取り違えると数値まで変わる（5 と 2）"), "。①〜③で数値が判別に使えなかったのは、数字が1つしか無かったから。", /*#__PURE__*/React.createElement("strong", null, "本番の問題文は両方与えてくれるとは限らない"), "——だから頼るべきは数値ではなく", /*#__PURE__*/React.createElement("strong", null, "「求める量 → 単位 → 能動変数」の順"), "。")), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
+}, "式を取り違えると数値まで変わる（5 と 2）"), "。①〜③で数値が判別に使えなかったのは、数字が1つしか無かったから。", /*#__PURE__*/React.createElement("strong", null, "本番の問題文は両方与えてくれるとは限らない"), "——だから頼るべきは数値ではなく", /*#__PURE__*/React.createElement("strong", null, "「求める量 → 単位 → 能動変数」の順"), "。"))), /*#__PURE__*/React.createElement(AfterSolve, {
   title: "セットⅠとⅡで答えの数字が一致することの意味"
 }, /*#__PURE__*/React.createElement("p", {
   style: {
@@ -48759,15 +48901,16 @@ const MagneticCircuitLearnTab = ({
     mark: "×",
     reason: "起磁力を N²I とする誤り。コイルの起磁力は NI（N²はインダクタンス L∝N² との混同）"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけポイント（5項目）"
-}, /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, "起磁力 F に N を掛け忘れる（F=", /*#__PURE__*/React.createElement("strong", null, "NI"), "。I だけは誤り）"), /*#__PURE__*/React.createElement("li", null, "起磁力を ", /*#__PURE__*/React.createElement("strong", null, "N²I"), " としてしまう（N²はインダクタンス L∝N² との混同）"), /*#__PURE__*/React.createElement("li", null, "磁束 Φ=F/Rm の", /*#__PURE__*/React.createElement("strong", null, "割り算"), "を、Rm をそのまま掛ける形 (l/μS)I と取り違える"), /*#__PURE__*/React.createElement("li", null, "磁気抵抗 Rm=l/(μS) の分母分子を逆（μS/l）にする"), /*#__PURE__*/React.createElement("li", null, "記号式は「数値が無い＝難しい」と飛ばす（オームの法則の型に当てはめるだけ）"))), /*#__PURE__*/React.createElement("p", {
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけポイント（5項目）"
+}, /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, "起磁力 F に N を掛け忘れる（F=", /*#__PURE__*/React.createElement("strong", null, "NI"), "。I だけは誤り）"), /*#__PURE__*/React.createElement("li", null, "起磁力を ", /*#__PURE__*/React.createElement("strong", null, "N²I"), " としてしまう（N²はインダクタンス L∝N² との混同）"), /*#__PURE__*/React.createElement("li", null, "磁束 Φ=F/Rm の", /*#__PURE__*/React.createElement("strong", null, "割り算"), "を、Rm をそのまま掛ける形 (l/μS)I と取り違える"), /*#__PURE__*/React.createElement("li", null, "磁気抵抗 Rm=l/(μS) の分母分子を逆（μS/l）にする"), /*#__PURE__*/React.createElement("li", null, "記号式は「数値が無い＝難しい」と飛ばす（オームの法則の型に当てはめるだけ）"))), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "出典と照合"
+}, /*#__PURE__*/React.createElement("p", {
   style: {
     fontSize: "0.85em",
     color: "var(--ink-soft)"
   }
-}, "※ 電験王3（https://denken-ou.com/rironh20-3/）の掲載内容と照合済（H20 は試験センターに冊子が無く、一次照合はしていない）。正解(4) ア:NI イ:(μSN/l)I（記号式の組合せ問題）。"), /*#__PURE__*/React.createElement("h2", {
+}, "※ 電験王3（https://denken-ou.com/rironh20-3/）の掲載内容と照合済（H20 は試験センターに冊子が無く、一次照合はしていない）。正解(4) ア:NI イ:(μSN/l)I（記号式の組合せ問題）。")), /*#__PURE__*/React.createElement("h2", {
   id: "z-3conditions"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -48807,7 +48950,7 @@ const MagneticCircuitLearnTab = ({
     marginTop: 6,
     color: "var(--ink-soft)"
   }
-}, "磁束は磁気抵抗に反比例（Φ=NI/Rm）。空隙を足すと Rm が増え Φ が減る、という感覚を持つ。")), /*#__PURE__*/React.createElement(Callout, {
+}, "磁束は磁気抵抗に反比例（Φ=NI/Rm）。空隙を足すと Rm が増え Φ が減る、という感覚を持つ。"), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "典型誤答3択（自己採点用）"
 }, /*#__PURE__*/React.createElement("ol", {
@@ -48816,7 +48959,7 @@ const MagneticCircuitLearnTab = ({
     paddingLeft: 22,
     lineHeight: 1.8
   }
-}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "① を Φ=2×10⁻⁴ なのに 2×10⁴ と桁ミス"), "（誤）⇒ Φ=F/Rm=200/10⁶=2×10⁻⁴Wb。Rm が分母"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "Rm が増えると Φ も増えると思う"), "（誤）⇒ 磁束は磁気抵抗に", /*#__PURE__*/React.createElement("strong", null, "反比例"), "。Rm↑ で Φ↓"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "起磁力を V と勘違いし単位を間違える"), "（誤）⇒ F=NI=200A（A であって V ではない）"))), /*#__PURE__*/React.createElement(Callout, {
+}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "① を Φ=2×10⁻⁴ なのに 2×10⁴ と桁ミス"), "（誤）⇒ Φ=F/Rm=200/10⁶=2×10⁻⁴Wb。Rm が分母"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "Rm が増えると Φ も増えると思う"), "（誤）⇒ 磁束は磁気抵抗に", /*#__PURE__*/React.createElement("strong", null, "反比例"), "。Rm↑ で Φ↓"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "起磁力を V と勘違いし単位を間違える"), "（誤）⇒ F=NI=200A（A であって V ではない）")))), /*#__PURE__*/React.createElement(Callout, {
   variant: "tip",
   title: "セルフ判定"
 }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "3条件すべて即答"), " ⇒ 磁気のオーム則 OK。", /*#__PURE__*/React.createElement("strong", null, "1問でも誤答"), " ⇒ 該当条件を公式タブと解説タブ4節で復習。")), /*#__PURE__*/React.createElement("h2", {
@@ -60713,9 +60856,8 @@ const AcBasicsLearnTab = ({
     mark: "○",
     reason: "120π t=π/4・sin=1/√2 で初めて 4\xA0A。t₁ = 1/480\xA0s"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけポイント（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけポイント（5項目）"
 }, /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "第2象限の解(3π/4→1/160)を答える"), "：『初めて』は第1象限 π/4。sin は1周期に2解"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "角度の単位ミス"), "：120π t は ", /*#__PURE__*/React.createElement("strong", null, "ラジアン"), "。π/4=45° のラジアン換算を即想起"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "ピーク到達時刻(π/2→1/240)と混同"), "：4\xA0A は瞬時値・最大値は 4√2\xA0A"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "最大値と実効値の混同"), "：振幅 4√2\xA0A・実効値 4\xA0A。瞬時値が 4\xA0A に達する時刻を問うている"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "周期 T と時刻 t の混同"), "：T=1/f=1/60\xA0s ≠ 答え"))), /*#__PURE__*/React.createElement("h2", {
   id: "z-3conditions"
 }, /*#__PURE__*/React.createElement("span", {
@@ -60738,7 +60880,7 @@ const AcBasicsLearnTab = ({
   }
 }, /*#__PURE__*/React.createElement("strong", null, "即答してから下の解答を開くこと"), "（暗算 30 秒目安）。"), /*#__PURE__*/React.createElement("table", {
   className: "data-table"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "|Z| [Ω]"), /*#__PURE__*/React.createElement("th", null, "位相 φ"), /*#__PURE__*/React.createElement("th", null, "|I| [A]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① RL 直列"), "（R + jX_L）"), /*#__PURE__*/React.createElement("td", null, "√(10² + 31.4²) ≈ 32.95"), /*#__PURE__*/React.createElement("td", null, "arctan(31.4/10) ≈ 72.3°（電流遅れ）"), /*#__PURE__*/React.createElement("td", null, "≈ 3.03")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② RC 直列"), "（R − jX_C）"), /*#__PURE__*/React.createElement("td", null, "√(10² + 31.8²) ≈ 33.34"), /*#__PURE__*/React.createElement("td", null, "arctan(−31.8/10) ≈ −72.5°（電流進み）"), /*#__PURE__*/React.createElement("td", null, "≈ 3.00")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ RLC 直列"), "（R + j(X_L−X_C)）"), /*#__PURE__*/React.createElement("td", null, "√(10² + (31.4−31.8)²) ≈ 10.01"), /*#__PURE__*/React.createElement("td", null, "arctan(−0.4/10) ≈ −2.3°（ほぼ同相）"), /*#__PURE__*/React.createElement("td", null, "≈ 9.99")))), /*#__PURE__*/React.createElement("details", {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "|Z| [Ω]"), /*#__PURE__*/React.createElement("th", null, "位相 φ"), /*#__PURE__*/React.createElement("th", null, "|I| [A]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① RL 直列"), "（R + jX_L）"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② RC 直列"), "（R − jX_C）"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ RLC 直列"), "（R + j(X_L−X_C)）"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?")))), /*#__PURE__*/React.createElement("details", {
   style: {
     marginTop: 10,
     padding: "10px 14px",
@@ -60751,7 +60893,9 @@ const AcBasicsLearnTab = ({
     cursor: "pointer",
     fontWeight: 600
   }
-}, "解答の導出（3 条件まとめて）"), /*#__PURE__*/React.createElement("p", {
+}, "解答の導出（3 条件まとめて）"), /*#__PURE__*/React.createElement("table", {
+  className: "data-table"
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "|Z| [Ω]"), /*#__PURE__*/React.createElement("th", null, "位相 φ"), /*#__PURE__*/React.createElement("th", null, "|I| [A]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① RL 直列"), "（R + jX_L）"), /*#__PURE__*/React.createElement("td", null, "√(10² + 31.4²) ≈ 32.95"), /*#__PURE__*/React.createElement("td", null, "arctan(31.4/10) ≈ 72.3°（電流遅れ）"), /*#__PURE__*/React.createElement("td", null, "≈ 3.03")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② RC 直列"), "（R − jX_C）"), /*#__PURE__*/React.createElement("td", null, "√(10² + 31.8²) ≈ 33.34"), /*#__PURE__*/React.createElement("td", null, "arctan(−31.8/10) ≈ −72.5°（電流進み）"), /*#__PURE__*/React.createElement("td", null, "≈ 3.00")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ RLC 直列"), "（R + j(X_L−X_C)）"), /*#__PURE__*/React.createElement("td", null, "√(10² + (31.4−31.8)²) ≈ 10.01"), /*#__PURE__*/React.createElement("td", null, "arctan(−0.4/10) ≈ −2.3°（ほぼ同相）"), /*#__PURE__*/React.createElement("td", null, "≈ 9.99")))), /*#__PURE__*/React.createElement("p", {
   style: {
     marginTop: 8
   }
@@ -60761,7 +60905,7 @@ const AcBasicsLearnTab = ({
     color: "var(--ink-soft)",
     marginTop: 8
   }
-}, "※ X_L と X_C が拮抗する設定（X_L−X_C ≈ 0）では ", /*#__PURE__*/React.createElement("strong", null, "RLC 共振"), "（2.4節参照）になり |Z| が極小化する。")), /*#__PURE__*/React.createElement(Callout, {
+}, "※ X_L と X_C が拮抗する設定（X_L−X_C ≈ 0）では ", /*#__PURE__*/React.createElement("strong", null, "RLC 共振"), "（2.4節参照）になり |Z| が極小化する。"), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "典型誤答 3 択（自己採点用）"
 }, /*#__PURE__*/React.createElement("ol", {
@@ -60779,7 +60923,7 @@ const AcBasicsLearnTab = ({
   style: {
     textDecoration: "underline"
   }
-}, "解説タブ セクション4"), " で v = L di/dt から導出済"))), /*#__PURE__*/React.createElement(Callout, {
+}, "解説タブ セクション4"), " で v = L di/dt から導出済")))), /*#__PURE__*/React.createElement(Callout, {
   variant: "tip",
   title: "セルフ判定"
 }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "3 条件すべて即答できた"), " ⇒ B 問題（RLC 合成・", /*#__PURE__*/React.createElement(Term, null, "共振"), "）でも止まらない。", /*#__PURE__*/React.createElement("strong", null, "1 問でも誤答"), " ⇒ 該当条件の導出を ", /*#__PURE__*/React.createElement("a", {
@@ -63066,7 +63210,7 @@ const RlcResonanceLearnTab = ({
   }
 }, /*#__PURE__*/React.createElement("strong", null, "即答してから下の解答を開くこと"), "（暗算 30 秒目安）。"), /*#__PURE__*/React.createElement("table", {
   className: "data-table"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "LC"), /*#__PURE__*/React.createElement("th", null, "ω₀ [rad/s]"), /*#__PURE__*/React.createElement("th", null, "f₀ [Hz]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① C = 1\xA0μF")), /*#__PURE__*/React.createElement("td", null, "10⁻² × 10⁻⁶ = 10⁻⁸"), /*#__PURE__*/React.createElement("td", null, "10⁴"), /*#__PURE__*/React.createElement("td", null, "≈ 1592")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② C = 10\xA0μF")), /*#__PURE__*/React.createElement("td", null, "10⁻² × 10⁻⁵ = 10⁻⁷"), /*#__PURE__*/React.createElement("td", null, "10³·√10 ≈ 3.16×10³"), /*#__PURE__*/React.createElement("td", null, "≈ 503")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ C = 100\xA0μF")), /*#__PURE__*/React.createElement("td", null, "10⁻² × 10⁻⁴ = 10⁻⁶"), /*#__PURE__*/React.createElement("td", null, "10³"), /*#__PURE__*/React.createElement("td", null, "≈ 159")))), /*#__PURE__*/React.createElement("details", {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "LC"), /*#__PURE__*/React.createElement("th", null, "ω₀ [rad/s]"), /*#__PURE__*/React.createElement("th", null, "f₀ [Hz]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① C = 1\xA0μF")), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② C = 10\xA0μF")), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ C = 100\xA0μF")), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?")))), /*#__PURE__*/React.createElement("details", {
   style: {
     marginTop: 10,
     padding: "10px 14px",
@@ -63079,7 +63223,9 @@ const RlcResonanceLearnTab = ({
     cursor: "pointer",
     fontWeight: 600
   }
-}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("p", {
+}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("table", {
+  className: "data-table"
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "LC"), /*#__PURE__*/React.createElement("th", null, "ω₀ [rad/s]"), /*#__PURE__*/React.createElement("th", null, "f₀ [Hz]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① C = 1\xA0μF")), /*#__PURE__*/React.createElement("td", null, "10⁻² × 10⁻⁶ = 10⁻⁸"), /*#__PURE__*/React.createElement("td", null, "10⁴"), /*#__PURE__*/React.createElement("td", null, "≈ 1592")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② C = 10\xA0μF")), /*#__PURE__*/React.createElement("td", null, "10⁻² × 10⁻⁵ = 10⁻⁷"), /*#__PURE__*/React.createElement("td", null, "10³·√10 ≈ 3.16×10³"), /*#__PURE__*/React.createElement("td", null, "≈ 503")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ C = 100\xA0μF")), /*#__PURE__*/React.createElement("td", null, "10⁻² × 10⁻⁴ = 10⁻⁶"), /*#__PURE__*/React.createElement("td", null, "10³"), /*#__PURE__*/React.createElement("td", null, "≈ 159")))), /*#__PURE__*/React.createElement("p", {
   style: {
     marginTop: 8
   }
@@ -63089,7 +63235,7 @@ const RlcResonanceLearnTab = ({
     color: "var(--ink-soft)",
     marginTop: 8
   }
-}, "※ ", /*#__PURE__*/React.createElement("strong", null, "C を 10 倍にすると f₀ は 1/√10 倍"), "（≈ 1/3.16）。LC が「同じ桁数の積」になる組合せ（1\xA0H × 1\xA0μF など）は ω₀ = 10³ rad/s（f₀ = ω₀/2π ≈ 159\xA0Hz）で覚えておくと便利。")), /*#__PURE__*/React.createElement(Callout, {
+}, "※ ", /*#__PURE__*/React.createElement("strong", null, "C を 10 倍にすると f₀ は 1/√10 倍"), "（≈ 1/3.16）。LC が「同じ桁数の積」になる組合せ（1\xA0H × 1\xA0μF など）は ω₀ = 10³ rad/s（f₀ = ω₀/2π ≈ 159\xA0Hz）で覚えておくと便利。"), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "典型誤答3択（自己採点用）"
 }, /*#__PURE__*/React.createElement("ol", {
@@ -63098,7 +63244,7 @@ const RlcResonanceLearnTab = ({
     paddingLeft: 22,
     lineHeight: 1.8
   }
-}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "ω₀ と f₀ を混同して 2π で割り忘れる"), "（誤）⇒ ω₀ [rad/s] と f₀ [Hz] は 2π 倍の関係。問われた単位を確認"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "単位変換忘れ（mH のまま代入）"), "（誤）⇒ 10\xA0mH = 10⁻² H・1\xA0μF = 10⁻⁶ F。SI 単位に正規化してから代入"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "R を共振", /*#__PURE__*/React.createElement(Term, null, "周波数"), "の式に入れる"), "（誤）⇒ f₀ は L と C のみで決まる。R は Q（鋭さ）に影響するだけ"))), /*#__PURE__*/React.createElement(Callout, {
+}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "ω₀ と f₀ を混同して 2π で割り忘れる"), "（誤）⇒ ω₀ [rad/s] と f₀ [Hz] は 2π 倍の関係。問われた単位を確認"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "単位変換忘れ（mH のまま代入）"), "（誤）⇒ 10\xA0mH = 10⁻² H・1\xA0μF = 10⁻⁶ F。SI 単位に正規化してから代入"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "R を共振", /*#__PURE__*/React.createElement(Term, null, "周波数"), "の式に入れる"), "（誤）⇒ f₀ は L と C のみで決まる。R は Q（鋭さ）に影響するだけ")))), /*#__PURE__*/React.createElement(Callout, {
   variant: "tip",
   title: "セルフ判定"
 }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "3条件すべて即答できた"), " ⇒ B 問題（過渡＋RLC合成）でも止まらない。", /*#__PURE__*/React.createElement("strong", null, "1問でも誤答"), " ⇒ 該当条件の導出を", /*#__PURE__*/React.createElement("a", {
@@ -63149,9 +63295,8 @@ const RlcResonanceLearnTab = ({
     mark: "×",
     reason: "25 は X_L を誤って 125\xA0Ω 等と求めた過大値"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけポイント（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけポイント（5項目）"
 }, /*#__PURE__*/React.createElement("ol", {
   style: {
     margin: "6px 0",
@@ -63854,7 +63999,8 @@ const ConceptQuizItem = ({
   q,
   pageId,
   pageTitle,
-  required
+  required,
+  onNav
 }) => {
   const key = `denken_check::riron_${pageId}::quiz::${q.id}`;
   const [selected, setSelected] = React.useState(null);
@@ -63896,6 +64042,8 @@ const ConceptQuizItem = ({
       if (raw) setPrev(JSON.parse(raw));
     } catch (e) {}
   }, [key]);
+  // 表示順だけを並べ替える（q.id ごとに固定）。判定は key と correct で行う
+  const shown = React.useMemo(() => rironShuffleChoices(q.choices, q.id), [q.id, q.choices]);
   const correctKey = (q.choices.find(c => c.correct) || {}).key;
   // select（公式選択ミス）= 式は知っていたが選び違えた・適用先/射程を間違えた。
   // formula（公式忘れ）= そもそも式が出てこない。別クラスなので混ぜない。
@@ -63990,6 +64138,21 @@ const ConceptQuizItem = ({
   };
   const isCorrect = revealed && selected === correctKey;
   const rescuedView = isCorrect && missed; // 同一セッション再回答での正解＝克服ではない（表示用）
+  // 間違えたときの戻り先。ホームのミックス確認（onNav あり）は単元の先頭、単元の中では解説タブ（タブの無い単元では出さない）
+  const explainTab = () => document.querySelector('.main [role="tab"][data-tab="explain"]');
+  const backLink = !revealed || isCorrect ? null : onNav ? {
+    label: `→ 本文で確かめる（${rironPageLabel(pageId)}）`,
+    go: () => onNav(pageId)
+  } : explainTab() ? {
+    label: '→ 解説タブで確かめる',
+    go: () => {
+      const t = explainTab();
+      t.click();
+      requestAnimationFrame(() => t.scrollIntoView({
+        block: 'start'
+      }));
+    }
+  } : null;
   return /*#__PURE__*/React.createElement("div", {
     style: {
       border: '1px solid var(--rule)',
@@ -64062,7 +64225,7 @@ const ConceptQuizItem = ({
       flexDirection: 'column',
       gap: 6
     }
-  }, q.choices.map(c => {
+  }, shown.map(c => {
     let bg = 'transparent',
       bd = '1px solid var(--rule)';
     if (revealed) {
@@ -64088,7 +64251,7 @@ const ConceptQuizItem = ({
         cursor: revealed ? 'default' : 'pointer',
         fontSize: 14
       }
-    }, /*#__PURE__*/React.createElement("strong", null, c.key, "."), " ", c.label, revealed && c.correct && /*#__PURE__*/React.createElement("span", {
+    }, revealed && /*#__PURE__*/React.createElement("strong", null, c.key, ". "), c.label, revealed && c.correct && /*#__PURE__*/React.createElement("span", {
       style: {
         color: 'var(--ok)',
         fontWeight: 700
@@ -64136,7 +64299,22 @@ const ConceptQuizItem = ({
     style: {
       margin: '6px 0 0'
     }
-  }, q.explanation), !isCorrect && /*#__PURE__*/React.createElement("div", {
+  }, q.explanation), backLink && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: backLink.go,
+    style: {
+      marginTop: 8,
+      padding: '6px 12px',
+      background: 'transparent',
+      color: 'var(--accent-ink)',
+      border: '1px solid var(--accent)',
+      borderRadius: 6,
+      cursor: 'pointer',
+      fontSize: 13,
+      fontWeight: 700,
+      fontFamily: 'inherit'
+    }
+  }, backLink.label), !isCorrect && /*#__PURE__*/React.createElement("div", {
     style: {
       marginTop: 10
     }
@@ -64402,12 +64580,14 @@ const ConceptQuiz = ({
     required: wikiQuizIsRequired(q)
   });
   return /*#__PURE__*/React.createElement("div", {
+    id: "quiz",
     style: {
       border: '2px solid var(--accent)',
       borderRadius: 12,
       padding: '16px 18px',
       margin: '0 0 24px',
-      background: 'var(--bg)'
+      background: 'var(--bg)',
+      scrollMarginTop: 16
     }
   }, /*#__PURE__*/React.createElement("h3", {
     style: {
@@ -64627,11 +64807,12 @@ const MixedQuiz = ({
       color: 'var(--ink-mute)',
       marginTop: 8
     }
-  }, i + 1 + ' / ' + items.length + '　テーマ: ' + q.topic), /*#__PURE__*/React.createElement(ConceptQuizItem, {
+  }, i + 1 + ' / ' + items.length + '　テーマ: ' + (RIRON_DAILY_TOPIC_LABEL[q.topic] || q.topic)), /*#__PURE__*/React.createElement(ConceptQuizItem, {
     q: q,
     pageId: q.wikiPageId,
     pageTitle: q.topic,
-    required: q.rank === 'S' || q.rank === 'A'
+    required: q.rank === 'S' || q.rank === 'A',
+    onNav: onNav
   })))));
 };
 
@@ -64731,6 +64912,33 @@ const ExamQuestion = ({
     marginTop: 6
   }
 }, window.renderSubSup(note))));
+
+// 解いた後に読むもの（ひっかけポイント・急所・正解の図・正解を書いた照合の注記）。開いたままだと、答えをボタンで
+// 隠していても問題の前後に答えが見える。SolveFlow と同じく既定で閉じ、「過去問は常に即表示」の人には開いて出す。
+const AfterSolve = ({
+  title,
+  children
+}) => /*#__PURE__*/React.createElement("details", {
+  open: _rironExamRevealOpen(),
+  style: {
+    border: '1px solid var(--rule)',
+    borderRadius: 6,
+    padding: '12px 16px',
+    margin: '0 0 24px'
+  }
+}, /*#__PURE__*/React.createElement("summary", {
+  style: {
+    cursor: 'pointer',
+    fontWeight: 700,
+    fontSize: 13,
+    color: 'var(--warn)'
+  }
+}, "解いた後に読む：", title), /*#__PURE__*/React.createElement("div", {
+  style: {
+    marginTop: 10,
+    fontSize: 14
+  }
+}, children));
 
 // 過去問の正解は「即表示＝受動再読」。reveal-gate でまず自分で解答させる（active recall・hoki #263 同型）。
 // グローバル退避: localStorage 'riron_exam_reveal'='open' で全過去問を即表示。hoki と独立キー。
@@ -69305,7 +69513,86 @@ const InductanceLearnTab = ({
 }, /*#__PURE__*/React.createElement("p", null, "自己インダクタンス ", /*#__PURE__*/React.createElement("strong", null, "L = 5\xA0H"), " のコイルに", /*#__PURE__*/React.createElement("strong", null, "直流電流源"), "が電流 i [mA] を供給する。i の時間変化が", /*#__PURE__*/React.createElement("strong", null, "折れ線グラフ"), "で与えられ、コイルの端子間電圧の大きさ ", /*#__PURE__*/React.createElement(Eq, {
   tex: "|v|",
   inline: true
-}), " の", /*#__PURE__*/React.createElement("strong", null, "最大値"), "を求める。選択肢は 0.25 / 0.5 / 1 / 1.25 / 1.5\xA0V。")), /*#__PURE__*/React.createElement(Callout, {
+}), " の", /*#__PURE__*/React.createElement("strong", null, "最大値"), "を求める。選択肢は 0.25 / 0.5 / 1 / 1.25 / 1.5\xA0V。"), /*#__PURE__*/React.createElement("svg", {
+  viewBox: "0 0 318 158",
+  role: "img",
+  "aria-label": "R05上期問10の電流波形。0から5msで0から1.0mAへ直線で上がり、10msまで一定、15msまでに0.5mAへ下がり、20msまで一定、22msで0になる",
+  style: {
+    display: "block",
+    width: "100%",
+    height: "auto",
+    maxWidth: "400px",
+    margin: "10px auto 0"
+  }
+}, [[99, 34], [158, 34], [217, 72], [276, 72]].map(([x, y]) => /*#__PURE__*/React.createElement("line", {
+  key: x,
+  x1: x,
+  y1: y,
+  x2: x,
+  y2: "110",
+  stroke: "var(--rule)",
+  strokeDasharray: "3 3"
+})), /*#__PURE__*/React.createElement("line", {
+  x1: "40",
+  y1: "34",
+  x2: "99",
+  y2: "34",
+  stroke: "var(--rule)",
+  strokeDasharray: "3 3"
+}), /*#__PURE__*/React.createElement("line", {
+  x1: "40",
+  y1: "72",
+  x2: "217",
+  y2: "72",
+  stroke: "var(--rule)",
+  strokeDasharray: "3 3"
+}), /*#__PURE__*/React.createElement("line", {
+  x1: "40",
+  y1: "22",
+  x2: "40",
+  y2: "110",
+  stroke: "var(--ink-mute)",
+  strokeWidth: "1.2"
+}), /*#__PURE__*/React.createElement("line", {
+  x1: "40",
+  y1: "110",
+  x2: "312",
+  y2: "110",
+  stroke: "var(--ink-mute)",
+  strokeWidth: "1.2"
+}), /*#__PURE__*/React.createElement("text", {
+  x: "40",
+  y: "14",
+  textAnchor: "middle",
+  fontSize: "12",
+  fill: "var(--ink-soft)"
+}, "i [mA]"), /*#__PURE__*/React.createElement("text", {
+  x: "170",
+  y: "150",
+  textAnchor: "middle",
+  fontSize: "12",
+  fill: "var(--ink-soft)"
+}, "t [ms]"), [["1.0", 34], ["0.5", 72], ["0", 110]].map(([t, y]) => /*#__PURE__*/React.createElement("text", {
+  key: t,
+  x: "34",
+  y: y + 4,
+  textAnchor: "end",
+  fontSize: "12",
+  fill: "var(--ink-soft)"
+}, t)), [["0", 40], ["5", 99], ["10", 158], ["15", 217], ["20", 274], ["22", 300]].map(([t, x]) => /*#__PURE__*/React.createElement("text", {
+  key: t,
+  x: x,
+  y: "127",
+  textAnchor: "middle",
+  fontSize: "12",
+  fill: "var(--ink-soft)"
+}, t)), /*#__PURE__*/React.createElement("polyline", {
+  points: "40,110 99,34 158,34 217,72 276,72 299.6,110",
+  fill: "none",
+  stroke: "var(--accent)",
+  strokeWidth: "2.4",
+  strokeLinejoin: "round"
+}))), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "⚠️ まずやりがちな初動ミス：ωL を持ち出す"
 }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "「最大値」と書いてあるので反射的に ", /*#__PURE__*/React.createElement(Eq, {
@@ -69342,7 +69629,9 @@ const InductanceLearnTab = ({
 }), "。", /*#__PURE__*/React.createElement("strong", null, "mA/ms ＝ A/s"), " なので、グラフの数値をそのまま割ってよい（10⁻³ どうしが約分される）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "最も急な区間だけ L 倍する"), "：", /*#__PURE__*/React.createElement(Eq, {
   tex: "|v|_{\\max} = L\\left|\\dfrac{\\Delta I}{\\Delta t}\\right|_{\\max}",
   inline: true
-}))), /*#__PURE__*/React.createElement("figure", {
+}))), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "区間ごとの傾きと電圧（図・表・選択肢の作られ方）"
+}, /*#__PURE__*/React.createElement("figure", {
   style: {
     margin: "10px 0 14px",
     background: "var(--bg-elev)",
@@ -69635,7 +69924,7 @@ const InductanceLearnTab = ({
 }, "（出題意図そのものは公表されていない。ここで言えるのは「途中で止まった値が選択肢と一致する」という事実まで）")), /*#__PURE__*/React.createElement(Callout, {
   variant: "tip",
   title: "単位のショートカット：mA/ms ＝ A/s"
-}, /*#__PURE__*/React.createElement("p", null, "0.5\xA0mA ÷ 2\xA0ms ＝ (0.5×10⁻³ A) ÷ (2×10⁻³ s) ＝ 0.25\xA0A/s。", /*#__PURE__*/React.createElement("strong", null, "10⁻³ が上下で約分される"), "ので、グラフの目盛の数字をそのまま割って A/s と読んでよい。これを知らないと 10⁻³ の付け外しで事故る（UNIT 型失点）。")), /*#__PURE__*/React.createElement(Callout, {
+}, /*#__PURE__*/React.createElement("p", null, "0.5\xA0mA ÷ 2\xA0ms ＝ (0.5×10⁻³ A) ÷ (2×10⁻³ s) ＝ 0.25\xA0A/s。", /*#__PURE__*/React.createElement("strong", null, "10⁻³ が上下で約分される"), "ので、グラフの目盛の数字をそのまま割って A/s と読んでよい。これを知らないと 10⁻³ の付け外しで事故る（UNIT 型失点）。"))), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "この型の見分け方（次に同じ問題を落とさないために）"
 }, /*#__PURE__*/React.createElement("ol", {
@@ -69720,7 +70009,7 @@ const InductanceLearnTab = ({
   }
 }, /*#__PURE__*/React.createElement("strong", null, "即答してから下の解答を開くこと"), "（暗算 30 秒目安）。"), /*#__PURE__*/React.createElement("table", {
   className: "data-table"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "|Z| [Ω]"), /*#__PURE__*/React.createElement("th", null, "位相（電流の遅れ）"), /*#__PURE__*/React.createElement("th", null, "|I| [A]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① 純 L"), "（R を含まない）"), /*#__PURE__*/React.createElement("td", null, "X_L = 31.4"), /*#__PURE__*/React.createElement("td", null, "90°"), /*#__PURE__*/React.createElement("td", null, "3.18")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② RL 直列")), /*#__PURE__*/React.createElement("td", null, "√(R²+X_L²) ≈ 32.95"), /*#__PURE__*/React.createElement("td", null, "arctan(X_L/R) ≈ 72.3°"), /*#__PURE__*/React.createElement("td", null, "3.03")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ RL 並列")), /*#__PURE__*/React.createElement("td", null, "RX_L/√(R²+X_L²) ≈ 9.53"), /*#__PURE__*/React.createElement("td", null, "arctan(R/X_L) ≈ 17.7°"), /*#__PURE__*/React.createElement("td", null, "10.49")))), /*#__PURE__*/React.createElement("details", {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "|Z| [Ω]"), /*#__PURE__*/React.createElement("th", null, "位相（電流の遅れ）"), /*#__PURE__*/React.createElement("th", null, "|I| [A]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① 純 L"), "（R を含まない）"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② RL 直列")), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ RL 並列")), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?")))), /*#__PURE__*/React.createElement("details", {
   style: {
     marginTop: 10,
     padding: "10px 14px",
@@ -69733,7 +70022,9 @@ const InductanceLearnTab = ({
     cursor: "pointer",
     fontWeight: 600
   }
-}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("p", {
+}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("table", {
+  className: "data-table"
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "|Z| [Ω]"), /*#__PURE__*/React.createElement("th", null, "位相（電流の遅れ）"), /*#__PURE__*/React.createElement("th", null, "|I| [A]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① 純 L"), "（R を含まない）"), /*#__PURE__*/React.createElement("td", null, "X_L = 31.4"), /*#__PURE__*/React.createElement("td", null, "90°"), /*#__PURE__*/React.createElement("td", null, "3.18")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② RL 直列")), /*#__PURE__*/React.createElement("td", null, "√(R²+X_L²) ≈ 32.95"), /*#__PURE__*/React.createElement("td", null, "arctan(X_L/R) ≈ 72.3°"), /*#__PURE__*/React.createElement("td", null, "3.03")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ RL 並列")), /*#__PURE__*/React.createElement("td", null, "RX_L/√(R²+X_L²) ≈ 9.53"), /*#__PURE__*/React.createElement("td", null, "arctan(R/X_L) ≈ 17.7°"), /*#__PURE__*/React.createElement("td", null, "10.49")))), /*#__PURE__*/React.createElement("p", {
   style: {
     marginTop: 8
   }
@@ -69755,7 +70046,7 @@ const InductanceLearnTab = ({
     color: "var(--ink-soft)",
     marginTop: 8
   }
-}, "※ R と X_L の", /*#__PURE__*/React.createElement("strong", null, "どちらが大きいか"), "で位相が90°側か0°側かが決まる感覚をつかむ：直列は X_L 寄り（72°）、並列は R 寄りに見えるが位相は arctan(R/X_L)＝小さい角（17°）。")), /*#__PURE__*/React.createElement(Callout, {
+}, "※ R と X_L の", /*#__PURE__*/React.createElement("strong", null, "どちらが大きいか"), "で位相が90°側か0°側かが決まる感覚をつかむ：直列は X_L 寄り（72°）、並列は R 寄りに見えるが位相は arctan(R/X_L)＝小さい角（17°）。"), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "典型誤答3択（自己採点用）"
 }, /*#__PURE__*/React.createElement("ol", {
@@ -69779,7 +70070,7 @@ const InductanceLearnTab = ({
   style: {
     textDecoration: "underline"
   }
-}, "解説タブ セクション4 位相導出"), "で v = L di/dt から導出済"))), /*#__PURE__*/React.createElement(Callout, {
+}, "解説タブ セクション4 位相導出"), "で v = L di/dt から導出済")))), /*#__PURE__*/React.createElement(Callout, {
   variant: "tip",
   title: "セルフ判定"
 }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "3条件すべて即答できた"), " ⇒ B 問題（過渡＋RL／RLC合成）でも止まらない。", /*#__PURE__*/React.createElement("strong", null, "1問でも誤答"), " ⇒ 該当条件の導出を", /*#__PURE__*/React.createElement("a", {
@@ -73793,9 +74084,8 @@ const OpAmpLearnTab = ({
     mark: "○",
     reason: "v⁺=2〜3V を遷移。上げ閾値3V・下げ閾値2V・特性はヒステリシス。すべて節点の式と整合"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけポイント（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけポイント（5項目）"
 }, /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, "正帰還なのに仮想短絡で解こうとして破綻する（帰還が＋入力＝正帰還）"), /*#__PURE__*/React.createElement("li", null, "v⁺ を単純分圧で出し、出力からの 20kΩ の寄与を忘れる（節点の式に 20kΩ の項も入れる）"), /*#__PURE__*/React.createElement("li", null, "上げ閾値（3V）と下げ閾値（2V）を逆に答える"), /*#__PURE__*/React.createElement("li", null, "「ヒステリシス」を「位相遅れ」と取り違える"), /*#__PURE__*/React.createElement("li", null, "kΩ と Ω を混ぜてコンダクタンス合成（1/R の和）を誤る（全部 kΩ でそろえれば kΩ のまま計算してよい）"))), /*#__PURE__*/React.createElement("h2", {
   id: "z-3conditions"
 }, /*#__PURE__*/React.createElement("span", {
@@ -73831,7 +74121,7 @@ const OpAmpLearnTab = ({
     cursor: "pointer",
     fontWeight: 600
   }
-}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "① 反転"), "：Av = −Rf/Ri = −50/10 = −5 → Vo = −5 × 0.2 = ", /*#__PURE__*/React.createElement("strong", null, "−1.0\xA0V")), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "② 非反転"), "：Av = 1 + Rf/Ri = 1 + 5 = 6 → Vo = 6 × 0.2 = ", /*#__PURE__*/React.createElement("strong", null, "+1.2\xA0V")), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "③ フォロワ"), "：Av = 1 → Vo = ", /*#__PURE__*/React.createElement("strong", null, "+0.2\xA0V"), "（入力と同じ・", /*#__PURE__*/React.createElement(Term, null, "インピーダンス"), "変換用）")), /*#__PURE__*/React.createElement(Callout, {
+}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "① 反転"), "：Av = −Rf/Ri = −50/10 = −5 → Vo = −5 × 0.2 = ", /*#__PURE__*/React.createElement("strong", null, "−1.0\xA0V")), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "② 非反転"), "：Av = 1 + Rf/Ri = 1 + 5 = 6 → Vo = 6 × 0.2 = ", /*#__PURE__*/React.createElement("strong", null, "+1.2\xA0V")), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "③ フォロワ"), "：Av = 1 → Vo = ", /*#__PURE__*/React.createElement("strong", null, "+0.2\xA0V"), "（入力と同じ・", /*#__PURE__*/React.createElement(Term, null, "インピーダンス"), "変換用）"), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "典型誤答3択（自己採点用）"
 }, /*#__PURE__*/React.createElement("ol", {
@@ -73840,7 +74130,7 @@ const OpAmpLearnTab = ({
     paddingLeft: 22,
     lineHeight: 1.8
   }
-}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "① を +1.0V"), "（誤）⇒ 反転はマイナス。Vo=−1.0V"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "② を Av=5（1足し忘れ）"), "（誤）⇒ 非反転は 1+Rf/Ri=6。Vo=+1.2V"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "③ を「増幅していないので0」"), "（誤）⇒ Av=1 で入力をそのまま通す。用途は", /*#__PURE__*/React.createElement(Term, null, "インピーダンス"), "変換"))), /*#__PURE__*/React.createElement(Callout, {
+}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "① を +1.0V"), "（誤）⇒ 反転はマイナス。Vo=−1.0V"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "② を Av=5（1足し忘れ）"), "（誤）⇒ 非反転は 1+Rf/Ri=6。Vo=+1.2V"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "③ を「増幅していないので0」"), "（誤）⇒ Av=1 で入力をそのまま通す。用途は", /*#__PURE__*/React.createElement(Term, null, "インピーダンス"), "変換")))), /*#__PURE__*/React.createElement(Callout, {
   variant: "tip",
   title: "セルフ判定"
 }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "3条件すべて即答"), " ⇒ 反転/非反転の得点源化 OK。", /*#__PURE__*/React.createElement("strong", null, "1問でも誤答"), " ⇒ 該当条件を公式タブと解説タブ 4節 で復習。")), /*#__PURE__*/React.createElement("h2", {
@@ -76360,15 +76650,16 @@ const MeasurementLearnTab = ({
     mark: "×",
     reason: "3台の最大目盛の単純和100+50+50。分流比を無視し全計器が同時に最大と誤仮定した過大値"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけポイント（5項目）"
-}, /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, "各計器の電流比は", /*#__PURE__*/React.createElement("strong", null, "指示値の比＝一定"), "（90:40:35＝18:8:7）。これを使わず最大目盛だけで考える"), /*#__PURE__*/React.createElement("li", null, "最大目盛の", /*#__PURE__*/React.createElement("strong", null, "単純合計200\xA0A"), "を答えにする（分流比を無視）"), /*#__PURE__*/React.createElement("li", null, "どの計器が", /*#__PURE__*/React.createElement("strong", null, "先に満杯（律速）"), "になるか判定し忘れる（本問はⅠが律速）"), /*#__PURE__*/React.createElement("li", null, "Ⅲの分流を数え落とす（Ⅰ+Ⅱだけで144とする）"), /*#__PURE__*/React.createElement("li", null, "並列は内部抵抗に", /*#__PURE__*/React.createElement("strong", null, "反比例"), "。指示値の比＝電流の比である点を取り違える"))), /*#__PURE__*/React.createElement("p", {
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけポイント（5項目）"
+}, /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, "各計器の電流比は", /*#__PURE__*/React.createElement("strong", null, "指示値の比＝一定"), "（90:40:35＝18:8:7）。これを使わず最大目盛だけで考える"), /*#__PURE__*/React.createElement("li", null, "最大目盛の", /*#__PURE__*/React.createElement("strong", null, "単純合計200\xA0A"), "を答えにする（分流比を無視）"), /*#__PURE__*/React.createElement("li", null, "どの計器が", /*#__PURE__*/React.createElement("strong", null, "先に満杯（律速）"), "になるか判定し忘れる（本問はⅠが律速）"), /*#__PURE__*/React.createElement("li", null, "Ⅲの分流を数え落とす（Ⅰ+Ⅱだけで144とする）"), /*#__PURE__*/React.createElement("li", null, "並列は内部抵抗に", /*#__PURE__*/React.createElement("strong", null, "反比例"), "。指示値の比＝電流の比である点を取り違える"))), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "出典と照合"
+}, /*#__PURE__*/React.createElement("p", {
   style: {
     fontSize: "0.85em",
     color: "var(--ink-soft)"
   }
-}, "※ 電験王3（https://denken-ou.com/rironr6-1-16/）で照合済。本問は(a)(b)のB問題で、(a)＝測定可能な最大電流（正解(4)183\xA0A）。"), /*#__PURE__*/React.createElement("h2", {
+}, "※ 電験王3（https://denken-ou.com/rironr6-1-16/）で照合済。本問は(a)(b)のB問題で、(a)＝測定可能な最大電流（正解(4)183\xA0A）。")), /*#__PURE__*/React.createElement("h2", {
   id: "z-conditions"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -76403,7 +76694,7 @@ const MeasurementLearnTab = ({
     cursor: "pointer",
     fontWeight: 600
   }
-}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "① 電圧計5倍"), "：倍率器（直列）R_m=(n−1)R_v=(5−1)×10=", /*#__PURE__*/React.createElement("strong", null, "40\xA0Ω")), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "② 電流計5倍"), "：分流器（並列）R_s=R_v/(n−1)=10/(5−1)=", /*#__PURE__*/React.createElement("strong", null, "2.5\xA0Ω")), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "③ 電流計11倍"), "：分流器（並列）R_s=R_v/(n−1)=10/(11−1)=", /*#__PURE__*/React.createElement("strong", null, "1.0\xA0Ω"))), /*#__PURE__*/React.createElement(Callout, {
+}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "① 電圧計5倍"), "：倍率器（直列）R_m=(n−1)R_v=(5−1)×10=", /*#__PURE__*/React.createElement("strong", null, "40\xA0Ω")), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "② 電流計5倍"), "：分流器（並列）R_s=R_v/(n−1)=10/(5−1)=", /*#__PURE__*/React.createElement("strong", null, "2.5\xA0Ω")), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "③ 電流計11倍"), "：分流器（並列）R_s=R_v/(n−1)=10/(11−1)=", /*#__PURE__*/React.createElement("strong", null, "1.0\xA0Ω")), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "典型誤答3択（自己採点用）"
 }, /*#__PURE__*/React.createElement("ol", {
@@ -76412,7 +76703,7 @@ const MeasurementLearnTab = ({
     paddingLeft: 22,
     lineHeight: 1.8
   }
-}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "① を R_m=50Ω（n倍で計算）"), "（誤）⇒ (n−1)=4 を使う。R_m=40Ω"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "② に倍率器の式 R=(n−1)R_v=40Ω"), "（誤）⇒ 電流計は分流器（並列）。R_s=R_v/(n−1)=2.5Ω"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "③ を R_s=10/11≈0.91Ω"), "（誤）⇒ 分母は (n−1)=10。R_s=1.0Ω"))), /*#__PURE__*/React.createElement(Callout, {
+}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "① を R_m=50Ω（n倍で計算）"), "（誤）⇒ (n−1)=4 を使う。R_m=40Ω"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "② に倍率器の式 R=(n−1)R_v=40Ω"), "（誤）⇒ 電流計は分流器（並列）。R_s=R_v/(n−1)=2.5Ω"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "③ を R_s=10/11≈0.91Ω"), "（誤）⇒ 分母は (n−1)=10。R_s=1.0Ω")))), /*#__PURE__*/React.createElement(Callout, {
   variant: "tip",
   title: "セルフ判定"
 }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "3条件すべて即答"), " ⇒ 倍率器・分流器の得点源化 OK。", /*#__PURE__*/React.createElement("strong", null, "1問でも誤答"), " ⇒ 該当条件を公式タブと解説タブ 3節 で復習。")), /*#__PURE__*/React.createElement("h2", {
@@ -80178,9 +80469,8 @@ const ElectronMotionLearnTab = ({
     mark: "×",
     reason: "E と H の位置が逆。速度の次元にならない"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけ（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけ（5項目）"
 }, /*#__PURE__*/React.createElement("ol", {
   style: {
     margin: "6px 0",
@@ -80231,9 +80521,8 @@ const ElectronMotionLearnTab = ({
     mark: "○",
     reason: "v⊥=0.5v で v=5.0、負電荷の反転で向き②"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけ（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけ（5項目）"
 }, /*#__PURE__*/React.createElement("ol", {
   style: {
     margin: "6px 0",
@@ -80278,9 +80567,8 @@ const ElectronMotionLearnTab = ({
     mark: "×",
     reason: "(ア)eE 混同＋(イ)係数も誤り"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけ（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけ（5項目）"
 }, /*#__PURE__*/React.createElement("ol", {
   style: {
     margin: "6px 0",
@@ -80290,14 +80578,16 @@ const ElectronMotionLearnTab = ({
 }, /*#__PURE__*/React.createElement("li", null, "電子が得る", /*#__PURE__*/React.createElement("strong", null, "エネルギーは eV"), "（＝eE×d）。", /*#__PURE__*/React.createElement("strong", null, "力 eE と混同しない"), "（(4)(5)の罠）"), /*#__PURE__*/React.createElement("li", null, "「初速0で陽極到達」＝得たエネルギーが全て運動エネルギーになる（eV=½mv²）"), /*#__PURE__*/React.createElement("li", null, "v=√(2eV/m) の係数は 2（½mv²=eV を2倍して移項）。√(4eV/m) は誤り"), /*#__PURE__*/React.createElement("li", null, "電界 E が式に直接出ず、電圧 V とエネルギー eV だけで解ける"), /*#__PURE__*/React.createElement("li", null, "磁界中（r=mv/(eB)・速さ不変）と混同しない。これは電界中＝エネルギー保存で速さが変わる"), /*#__PURE__*/React.createElement("li", null, "（ア）の答え ", /*#__PURE__*/React.createElement("strong", null, "eV は単位ではなく e（電荷）×V（電圧）の掛け算"), "。単位は C·V＝", /*#__PURE__*/React.createElement("strong", null, "J（ジュール）"), "。単位の「電子ボルト〔eV〕」とは別物（詳細は", /*#__PURE__*/React.createElement("strong", null, "解説タブ「3 電界中の電子」の『つまずき解消』"), "）"))), /*#__PURE__*/React.createElement(SectionCheck, {
   pageId: "electron-motion",
   sectionId: "r06u-q12"
-}), /*#__PURE__*/React.createElement("p", {
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "3枚の出典と照合"
+}, /*#__PURE__*/React.createElement("p", {
   "data-updated": "2026-08-20",
   style: {
     fontSize: 12,
     color: "var(--ink-soft)",
     margin: "4px 0 0"
   }
-}, "※ 上の3枚（R03・R04下・R06上）は ", /*#__PURE__*/React.createElement("strong", null, "2026-08-20 に電験王3の個別問題ページで問題文・選択肢・正答を逐語照合済み"), "（R03=(3) E/(μ₀H)／R04下=(5) 5.0・向き②／R06上=(2) eV・√(2eV/m)）。 ただし ", /*#__PURE__*/React.createElement("strong", null, "R04下の①②がどちら向きかは原典ではテキストに無く図でのみ示される"), "ため、本ページの割当 （①=+y寄り・②=−y寄り）は", /*#__PURE__*/React.createElement("strong", null, "公表正答(5)＝②と物理からの間接確定"), "である （F=q(v×B)・q<0・B∥+z より F が +x を向くのは v が −y 成分をもつとき）。原典図の直読による確認ではない。"), /*#__PURE__*/React.createElement("h2", {
+}, "※ 上の3枚（R03・R04下・R06上）は ", /*#__PURE__*/React.createElement("strong", null, "2026-08-20 に電験王3の個別問題ページで問題文・選択肢・正答を逐語照合済み"), "（R03=(3) E/(μ₀H)／R04下=(5) 5.0・向き②／R06上=(2) eV・√(2eV/m)）。 ただし ", /*#__PURE__*/React.createElement("strong", null, "R04下の①②がどちら向きかは原典ではテキストに無く図でのみ示される"), "ため、本ページの割当 （①=+y寄り・②=−y寄り）は", /*#__PURE__*/React.createElement("strong", null, "公表正答(5)＝②と物理からの間接確定"), "である （F=q(v×B)・q<0・B∥+z より F が +x を向くのは v が −y 成分をもつとき）。原典図の直読による確認ではない。")), /*#__PURE__*/React.createElement("h2", {
   id: "h24-q12"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -80344,9 +80634,8 @@ const ElectronMotionLearnTab = ({
     mark: "×",
     reason: "（イ）が正しい半径の1/2で、つられて（ウ）も周期の1/2。（エ）だけ正しい形だが、（ウ）から ω=2π/T を計算すると 2eB/m₀ になり枝の中で矛盾。（ア）も逆向き"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけ（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけ（5項目）"
 }, /*#__PURE__*/React.createElement("ol", {
   style: {
     margin: "6px 0",
@@ -80355,14 +80644,16 @@ const ElectronMotionLearnTab = ({
   }
 }, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "出題文の「遠心力と釣り合う」を静止して見る立場に持ち込まない"), "：そこで2力を描くと合力0＝曲がらない。立式に使うのは1本の式だけ（解説4節）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "ω と T は逆数関係"), "：ω = 2π/T = eB/m₀。ここを崩すと(3)を選ぶ"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "B の次数"), "：r も T も B の", /*#__PURE__*/React.createElement("strong", null, "1乗"), "に反比例。B² が出たら誤り（(1)(4)）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "選択肢の絞り込み"), "：図の向きに自信がなくても、（イ）（ウ）（エ）が3つとも正しいのは(2)だけ＝", /*#__PURE__*/React.createElement("span", {
   className: "marker"
-}, "（ア）を後回しにしても答えは決まる")), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "電子は負電荷"), "：フレミング左手の中指は運動 v と", /*#__PURE__*/React.createElement("strong", null, "逆向き"), "。ここを忘れると（ア）が反転する"))), /*#__PURE__*/React.createElement("p", {
+}, "（ア）を後回しにしても答えは決まる")), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "電子は負電荷"), "：フレミング左手の中指は運動 v と", /*#__PURE__*/React.createElement("strong", null, "逆向き"), "。ここを忘れると（ア）が反転する"))), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "出典と照合"
+}, /*#__PURE__*/React.createElement("p", {
   "data-updated": "2026-08-20",
   style: {
     fontSize: 12,
     color: "var(--ink-soft)",
     margin: "6px 0 0"
   }
-}, "出典: 平成24年度 理論 問12（電験王3・電験三種まとめました の2系統で問題文・選択肢・正答(2)を照合／2026-08-20）。"), /*#__PURE__*/React.createElement("h2", {
+}, "出典: 平成24年度 理論 問12（電験王3・電験三種まとめました の2系統で問題文・選択肢・正答(2)を照合／2026-08-20）。")), /*#__PURE__*/React.createElement("h2", {
   id: "h30-q12"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -80409,9 +80700,8 @@ const ElectronMotionLearnTab = ({
     mark: "○",
     reason: "垂直入射＝等速円運動・周期 2πm/(eB)、平行入射＝力ゼロで等速直線運動"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけ（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけ（5項目）"
 }, /*#__PURE__*/React.createElement("ol", {
   style: {
     margin: "6px 0",
@@ -80420,14 +80710,16 @@ const ElectronMotionLearnTab = ({
   }
 }, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "平行入射と斜め入射を混同しない"), "：平行（θ=0）は力ゼロで", /*#__PURE__*/React.createElement("strong", null, "直進"), "、斜めが", /*#__PURE__*/React.createElement("strong", null, "らせん"), "（解説4節）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "「元の位置に戻る時間」＝周期 T"), "：半周期や 1/4 周期ではない"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "2π の有無"), "：T = 2πm/(eB)。m/(eB) は 1/ω であって周期ではない"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "単振動ではない"), "：等速円運動を1方向から見ると単振動に見えるだけで、運動そのものは円"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "図の空欄は後回しでよい"), "：（ア）（イ）（エ）で(5)に絞れる＝", /*#__PURE__*/React.createElement("span", {
   className: "marker"
-}, "図の読み取りに自信がなくても得点できる")))), /*#__PURE__*/React.createElement("p", {
+}, "図の読み取りに自信がなくても得点できる")))), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "出典と照合"
+}, /*#__PURE__*/React.createElement("p", {
   "data-updated": "2026-08-20",
   style: {
     fontSize: 12,
     color: "var(--ink-soft)",
     margin: "6px 0 0"
   }
-}, "出典: 平成30年度 理論 問12（電験王3・電験三種まとめました の2系統で問題文・選択肢・正答(5)を照合／2026-08-20）。（ウ）の a は原典図に依存するため、本ページでは図を再現せず", /*#__PURE__*/React.createElement("strong", null, "他の3空欄で確定する解き方"), "を示している。"), /*#__PURE__*/React.createElement("h2", {
+}, "出典: 平成30年度 理論 問12（電験王3・電験三種まとめました の2系統で問題文・選択肢・正答(5)を照合／2026-08-20）。（ウ）の a は原典図に依存するため、本ページでは図を再現せず", /*#__PURE__*/React.createElement("strong", null, "他の3空欄で確定する解き方"), "を示している。")), /*#__PURE__*/React.createElement("h2", {
   id: "drill"
 }, /*#__PURE__*/React.createElement("span", {
   className: "h-num"
@@ -80475,7 +80767,7 @@ const ElectronMotionLearnTab = ({
   style: {
     margin: "4px 0 0"
   }
-}, /*#__PURE__*/React.createElement("strong", null, "③ v・B とも2倍"), "：r=不変（2×½）・T=1/2・ω=2倍")), /*#__PURE__*/React.createElement(Callout, {
+}, /*#__PURE__*/React.createElement("strong", null, "③ v・B とも2倍"), "：r=不変（2×½）・T=1/2・ω=2倍"), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "典型誤答3択（自己採点用）"
 }, /*#__PURE__*/React.createElement("ol", {
@@ -80484,7 +80776,7 @@ const ElectronMotionLearnTab = ({
     paddingLeft: 22,
     lineHeight: 1.8
   }
-}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "v を2倍 → 周期 T も2倍"), "（誤）⇒ T=2πm/(eB) は v に無関係。円も大きくなり相殺"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "B を2倍 → 半径 r も2倍"), "（誤）⇒ B は分母。r は 1/2"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "磁界中で電子が加速して運動エネルギー増加"), "（誤）⇒ 磁界は仕事をしない。速さ一定"))), /*#__PURE__*/React.createElement(Callout, {
+}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "v を2倍 → 周期 T も2倍"), "（誤）⇒ T=2πm/(eB) は v に無関係。円も大きくなり相殺"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "B を2倍 → 半径 r も2倍"), "（誤）⇒ B は分母。r は 1/2"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "磁界中で電子が加速して運動エネルギー増加"), "（誤）⇒ 磁界は仕事をしない。速さ一定")))), /*#__PURE__*/React.createElement(Callout, {
   variant: "tip",
   title: "セルフ判定"
 }, /*#__PURE__*/React.createElement("p", {
@@ -80541,7 +80833,7 @@ const ElectronMotionLearnTab = ({
 }, /*#__PURE__*/React.createElement("strong", null, "③ サイクロイド"), "：静止＝磁界の力ゼロなので、まず電界の力だけで動き出す → 動いた瞬間から磁界が曲げる、の繰り返し。→ R06下問12（マグネトロン）。ここに ", /*#__PURE__*/React.createElement(Eq, {
   tex: "r=mv/(eB)",
   inline: true
-}), " を当てないこと（磁界だけの式）。")), /*#__PURE__*/React.createElement(Callout, {
+}), " を当てないこと（磁界だけの式）。"), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "典型誤答3択（自己採点用）"
 }, /*#__PURE__*/React.createElement("ol", {
@@ -80550,7 +80842,7 @@ const ElectronMotionLearnTab = ({
     paddingLeft: 22,
     lineHeight: 1.8
   }
-}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "① を「円運動」"), "（誤）⇒ 円になるのは", /*#__PURE__*/React.createElement("strong", null, "垂直入射（θ=90°）だけ"), "。斜めは必ずらせん"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "② を「放物線」"), "（誤）⇒ 初速が E と平行なら曲がりようがない。放物線は", /*#__PURE__*/React.createElement("strong", null, "垂直または斜めの初速"), "があるとき"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "③ を「静止したまま」"), "（誤）⇒ 静止で力ゼロなのは", /*#__PURE__*/React.createElement("strong", null, "磁界だけ"), "の話。電界は止まっていても押す"))), /*#__PURE__*/React.createElement(Callout, {
+}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "① を「円運動」"), "（誤）⇒ 円になるのは", /*#__PURE__*/React.createElement("strong", null, "垂直入射（θ=90°）だけ"), "。斜めは必ずらせん"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "② を「放物線」"), "（誤）⇒ 初速が E と平行なら曲がりようがない。放物線は", /*#__PURE__*/React.createElement("strong", null, "垂直または斜めの初速"), "があるとき"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "③ を「静止したまま」"), "（誤）⇒ 静止で力ゼロなのは", /*#__PURE__*/React.createElement("strong", null, "磁界だけ"), "の話。電界は止まっていても押す")))), /*#__PURE__*/React.createElement(Callout, {
   variant: "tip",
   title: "セルフ判定"
 }, /*#__PURE__*/React.createElement("p", {
@@ -82669,9 +82961,8 @@ const BridgeCircuitLearnTab = ({
     mark: "×",
     reason: "0.5A は Rth を片側 R₁∥R₃=8Ω だけにし Rg も無視した値（4/8）。Rth は両側の直列和20Ω、分母は Rth+Rg=40Ω"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけポイント（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけポイント（5項目）"
 }, /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, "平衡判定を飛ばし、対辺の積で未知素子を出そうとする（本問は不平衡でテブナン）"), /*#__PURE__*/React.createElement("li", null, "開放電圧 Vth で左右の分圧の", /*#__PURE__*/React.createElement("strong", null, "差"), "を取らず、片方だけで答える"), /*#__PURE__*/React.createElement("li", null, "等価抵抗 Rth で R₁∥R₃ と R₂∥R₄ の", /*#__PURE__*/React.createElement("strong", null, "直列"), "合成を、並列と取り違える"), /*#__PURE__*/React.createElement("li", null, "検流計抵抗 Rg を分母に加え忘れる（4/20=0.2A の誤答が出る）"), /*#__PURE__*/React.createElement("li", null, "Ω のまま vs S（コンダクタンス）で並列計算の式を取り違える"))), /*#__PURE__*/React.createElement("h2", {
   id: "z-3conditions"
 }, /*#__PURE__*/React.createElement("span", {
@@ -82707,7 +82998,7 @@ const BridgeCircuitLearnTab = ({
     cursor: "pointer",
     fontWeight: 600
   }
-}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "① R₃=4・R₄=6"), "：R₁R₄=2×6=12、R₂R₃=3×4=12 → 等しい → ", /*#__PURE__*/React.createElement("strong", null, "平衡（Ig=0）")), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "② R₃=4・R₄=5"), "：R₁R₄=2×5=10、R₂R₃=3×4=12 → 不一致 → ", /*#__PURE__*/React.createElement("strong", null, "不平衡（Ig≠0・テブナン）")), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "③ R₃=6・R₄=4"), "：R₁R₄=2×4=8、R₂R₃=3×6=18 → 不一致 → ", /*#__PURE__*/React.createElement("strong", null, "不平衡"), "（隣接辺でも不一致だが判定法として誤り。①では結論が逆転する）")), /*#__PURE__*/React.createElement(Callout, {
+}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "① R₃=4・R₄=6"), "：R₁R₄=2×6=12、R₂R₃=3×4=12 → 等しい → ", /*#__PURE__*/React.createElement("strong", null, "平衡（Ig=0）")), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "② R₃=4・R₄=5"), "：R₁R₄=2×5=10、R₂R₃=3×4=12 → 不一致 → ", /*#__PURE__*/React.createElement("strong", null, "不平衡（Ig≠0・テブナン）")), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "③ R₃=6・R₄=4"), "：R₁R₄=2×4=8、R₂R₃=3×6=18 → 不一致 → ", /*#__PURE__*/React.createElement("strong", null, "不平衡"), "（隣接辺でも不一致だが判定法として誤り。①では結論が逆転する）"), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "典型誤答3択（自己採点用）"
 }, /*#__PURE__*/React.createElement("ol", {
@@ -82716,7 +83007,7 @@ const BridgeCircuitLearnTab = ({
     paddingLeft: 22,
     lineHeight: 1.8
   }
-}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "① を隣接辺 R₁R₂=R₃R₄ で判定（6 vs 24 で不平衡と誤答）"), "（誤）⇒ 対辺の積 R₁R₄=R₂R₃ で判定。①は平衡"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "② を「ブリッジだから平衡」と即断"), "（誤）⇒ 対辺の積が一致して初めて平衡。②は10≠12で不平衡"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "③ を「不平衡だから電流が全く流れない/全部流れる」と極端化"), "（誤）⇒ 不平衡は橋絡部に電流が流れる。Ig はテブナンで有限値"))), /*#__PURE__*/React.createElement(Callout, {
+}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "① を隣接辺 R₁R₂=R₃R₄ で判定（6 vs 24 で不平衡と誤答）"), "（誤）⇒ 対辺の積 R₁R₄=R₂R₃ で判定。①は平衡"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "② を「ブリッジだから平衡」と即断"), "（誤）⇒ 対辺の積が一致して初めて平衡。②は10≠12で不平衡"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "③ を「不平衡だから電流が全く流れない/全部流れる」と極端化"), "（誤）⇒ 不平衡は橋絡部に電流が流れる。Ig はテブナンで有限値")))), /*#__PURE__*/React.createElement(Callout, {
   variant: "tip",
   title: "セルフ判定"
 }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "3条件すべて即答"), " ⇒ 平衡判定の得点源化 OK。", /*#__PURE__*/React.createElement("strong", null, "1問でも誤答"), " ⇒ 解説タブ 1節（導出）・6節（対辺vs隣接）を復習。")), /*#__PURE__*/React.createElement("h2", {
@@ -83891,6 +84182,10 @@ const TransientFormulasTab = ({
     borderRadius: 8,
     padding: "12px 8px 8px"
   }
+}, /*#__PURE__*/React.createElement(SplitSvg, {
+  cuts: [368],
+  y: [0, 262],
+  note: /*#__PURE__*/React.createElement(React.Fragment, null, "v", /*#__PURE__*/React.createElement("sub", null, "C"), " は極性そのままで「増える／減る」が逆・i はどちらも減衰するが放電では流れる向きが反転する")
 }, /*#__PURE__*/React.createElement("svg", {
   viewBox: "0 0 720 300",
   role: "img",
@@ -84060,18 +84355,7 @@ const TransientFormulasTab = ({
       fill: "var(--danger)"
     }, p.charge ? "i（＋向き）" : "i（逆向き＝負）"));
   });
-})(), /*#__PURE__*/React.createElement("text", {
-  x: "370",
-  y: "288",
-  textAnchor: "middle",
-  fontSize: "11.5",
-  fill: "var(--ink-soft)"
-}, "v", /*#__PURE__*/React.createElement("tspan", {
-  dy: "0.2em",
-  fontSize: "0.72em"
-}, "C"), /*#__PURE__*/React.createElement("tspan", {
-  dy: "-0.144em"
-}, "​"), " は極性そのままで「増える／減る」が逆・i はどちらも減衰するが放電では流れる向きが反転する")), /*#__PURE__*/React.createElement("figcaption", {
+})())), /*#__PURE__*/React.createElement("figcaption", {
   style: {
     fontSize: "12.5px",
     color: "var(--ink-mute)",
@@ -84679,9 +84963,8 @@ const TransientLearnTab = ({
     mark: "×",
     reason: "2.5 は抵抗の組み合わせを取り違えた値"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけポイント（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけポイント（5項目）"
 }, /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "t=0 でコンデンサを開放扱い"), "（誤）⇒ 初期電荷ゼロの C は t=0 で短絡。電流は最大"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "t=∞ でコンデンサを短絡扱い"), "（誤）⇒ 定常では C 開放。4Ω 枝は電流ゼロで 12Ω のみ効く"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "4Ω と 12Ω を直列にする"), "（誤）⇒ t=0 では両者は並列（3Ω）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "電流比の向きを I/I₀ と逆に取る"), "（誤）⇒ 問われるのは I₀/I（過渡÷定常）"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "電源電圧 E の値を探して止まる"), "（誤）⇒ E は比で約分。値が無くても解ける"))), /*#__PURE__*/React.createElement("h2", {
   id: "z-3conditions"
 }, /*#__PURE__*/React.createElement("span", {
@@ -84704,7 +84987,7 @@ const TransientLearnTab = ({
   }
 }, /*#__PURE__*/React.createElement("strong", null, "即答してから下の解答を開くこと"), "（暗算 30 秒目安）。"), /*#__PURE__*/React.createElement("table", {
   className: "data-table"
-}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "v", /*#__PURE__*/React.createElement("sub", null, "C"), " [V]"), /*#__PURE__*/React.createElement("th", null, "充電率"), /*#__PURE__*/React.createElement("th", null, "電流 i [mA]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① t = τ（0.1\xA0s）")), /*#__PURE__*/React.createElement("td", null, "6.32"), /*#__PURE__*/React.createElement("td", null, "63.2\xA0%"), /*#__PURE__*/React.createElement("td", null, "1.84")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② t = 2τ（0.2\xA0s）")), /*#__PURE__*/React.createElement("td", null, "8.65"), /*#__PURE__*/React.createElement("td", null, "86.5\xA0%"), /*#__PURE__*/React.createElement("td", null, "0.68")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ t = 3τ（0.3\xA0s）")), /*#__PURE__*/React.createElement("td", null, "9.50"), /*#__PURE__*/React.createElement("td", null, "95.0\xA0%"), /*#__PURE__*/React.createElement("td", null, "0.25")))), /*#__PURE__*/React.createElement("details", {
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "v", /*#__PURE__*/React.createElement("sub", null, "C"), " [V]"), /*#__PURE__*/React.createElement("th", null, "充電率"), /*#__PURE__*/React.createElement("th", null, "電流 i [mA]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① t = τ（0.1\xA0s）")), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② t = 2τ（0.2\xA0s）")), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ t = 3τ（0.3\xA0s）")), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?"), /*#__PURE__*/React.createElement("td", null, "?")))), /*#__PURE__*/React.createElement("details", {
   style: {
     marginTop: 10,
     padding: "10px 14px",
@@ -84717,13 +85000,15 @@ const TransientLearnTab = ({
     cursor: "pointer",
     fontWeight: 600
   }
-}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "① t=τ"), ": 1−e", /*#__PURE__*/React.createElement("sup", null, "−1"), "=0.632 → v", /*#__PURE__*/React.createElement("sub", null, "C"), "=10×0.632=6.32V・i=5×0.368=1.84mA"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "② t=2τ"), ": 1−e", /*#__PURE__*/React.createElement("sup", null, "−2"), "=0.865 → v", /*#__PURE__*/React.createElement("sub", null, "C"), "=10×0.865=8.65V・i=5×0.135=0.68mA"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "③ t=3τ"), ": 1−e", /*#__PURE__*/React.createElement("sup", null, "−3"), "=0.950 → v", /*#__PURE__*/React.createElement("sub", null, "C"), "=10×0.950=9.50V・i=5×0.0498=0.25mA"), /*#__PURE__*/React.createElement("p", {
+}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("table", {
+  className: "data-table"
+}, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", null, "条件"), /*#__PURE__*/React.createElement("th", null, "v", /*#__PURE__*/React.createElement("sub", null, "C"), " [V]"), /*#__PURE__*/React.createElement("th", null, "充電率"), /*#__PURE__*/React.createElement("th", null, "電流 i [mA]"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "① t = τ（0.1\xA0s）")), /*#__PURE__*/React.createElement("td", null, "6.32"), /*#__PURE__*/React.createElement("td", null, "63.2\xA0%"), /*#__PURE__*/React.createElement("td", null, "1.84")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "② t = 2τ（0.2\xA0s）")), /*#__PURE__*/React.createElement("td", null, "8.65"), /*#__PURE__*/React.createElement("td", null, "86.5\xA0%"), /*#__PURE__*/React.createElement("td", null, "0.68")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "③ t = 3τ（0.3\xA0s）")), /*#__PURE__*/React.createElement("td", null, "9.50"), /*#__PURE__*/React.createElement("td", null, "95.0\xA0%"), /*#__PURE__*/React.createElement("td", null, "0.25")))), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "① t=τ"), ": 1−e", /*#__PURE__*/React.createElement("sup", null, "−1"), "=0.632 → v", /*#__PURE__*/React.createElement("sub", null, "C"), "=10×0.632=6.32V・i=5×0.368=1.84mA"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "② t=2τ"), ": 1−e", /*#__PURE__*/React.createElement("sup", null, "−2"), "=0.865 → v", /*#__PURE__*/React.createElement("sub", null, "C"), "=10×0.865=8.65V・i=5×0.135=0.68mA"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "③ t=3τ"), ": 1−e", /*#__PURE__*/React.createElement("sup", null, "−3"), "=0.950 → v", /*#__PURE__*/React.createElement("sub", null, "C"), "=10×0.950=9.50V・i=5×0.0498=0.25mA"), /*#__PURE__*/React.createElement("p", {
   style: {
     marginTop: 8,
     fontSize: 12,
     color: "var(--ink-soft)"
   }
-}, "※ 電圧は上がるほど電源との差が縮むので、電流は逆に減衰する。")), /*#__PURE__*/React.createElement(Callout, {
+}, "※ 電圧は上がるほど電源との差が縮むので、電流は逆に減衰する。"), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "典型誤答3択（自己採点用）"
 }, /*#__PURE__*/React.createElement("ol", {
@@ -84732,7 +85017,7 @@ const TransientLearnTab = ({
     paddingLeft: 22,
     lineHeight: 1.8
   }
-}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "① で「100%充電」と答える"), "（誤）⇒ τ 後は 63.2%。τ は時定数で完了時間ではない"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "電流 i が時間とともに増えると答える"), "（誤）⇒ 充電電流は減衰（e", /*#__PURE__*/React.createElement("sup", null, "−t/τ"), "）。電圧上昇で", /*#__PURE__*/React.createElement(Term, null, "電位"), "差が減り電流も減る"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "v", /*#__PURE__*/React.createElement("sub", null, "C"), "(2τ)=2×v", /*#__PURE__*/React.createElement("sub", null, "C"), "(τ) と答える"), "（誤）⇒ 指数なので比例しない。6.32×2=12.64V は E=10V を超え物理的に不可能"))), /*#__PURE__*/React.createElement(Callout, {
+}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "① で「100%充電」と答える"), "（誤）⇒ τ 後は 63.2%。τ は時定数で完了時間ではない"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "電流 i が時間とともに増えると答える"), "（誤）⇒ 充電電流は減衰（e", /*#__PURE__*/React.createElement("sup", null, "−t/τ"), "）。電圧上昇で", /*#__PURE__*/React.createElement(Term, null, "電位"), "差が減り電流も減る"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "v", /*#__PURE__*/React.createElement("sub", null, "C"), "(2τ)=2×v", /*#__PURE__*/React.createElement("sub", null, "C"), "(τ) と答える"), "（誤）⇒ 指数なので比例しない。6.32×2=12.64V は E=10V を超え物理的に不可能")))), /*#__PURE__*/React.createElement(Callout, {
   variant: "tip",
   title: "セルフ判定"
 }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "3条件すべて即答"), " ⇒ 充電・放電の時間発展 B 問題対応 OK。", /*#__PURE__*/React.createElement("strong", null, "1問でも誤答"), " ⇒ 解説タブ 3節グラフ・4節（初期値・最終値）を再読。")), /*#__PURE__*/React.createElement("h2", {
@@ -87143,9 +87428,8 @@ const SemiconductorLearnTab = ({
     mark: "×",
     reason: "（イ）反転層が誤り。正しくは空乏層（他項目は正しいだけに引っかかりやすい）"
   }]
-}), /*#__PURE__*/React.createElement(Callout, {
-  variant: "warn",
-  title: "本問のひっかけポイント（5項目）"
+}), /*#__PURE__*/React.createElement(AfterSolve, {
+  title: "ひっかけポイント（5項目）"
 }, /*#__PURE__*/React.createElement("ol", null, /*#__PURE__*/React.createElement("li", null, "順バイアスで使うと取り違える（バラクタは", /*#__PURE__*/React.createElement("strong", null, "逆バイアス"), "）"), /*#__PURE__*/React.createElement("li", null, "「反転層」と「空乏層」を混同する（pn接合は", /*#__PURE__*/React.createElement("strong", null, "空乏層"), "・反転層はMOS）"), /*#__PURE__*/React.createElement("li", null, "逆電圧↑で容量↑と逆に覚える（d 広がる→", /*#__PURE__*/React.createElement("strong", null, "容量は小"), "）"), /*#__PURE__*/React.createElement("li", null, "用途を受光/変調と取り違える（バラクタは", /*#__PURE__*/React.createElement("strong", null, "同調回路"), "）"), /*#__PURE__*/React.createElement("li", null, "選択肢(5)は(イ)1語だけ誤り＝部分一致の罠。全項目を確認する"))), /*#__PURE__*/React.createElement("h2", {
   id: "z-3conditions"
 }, /*#__PURE__*/React.createElement("span", {
@@ -87181,7 +87465,7 @@ const SemiconductorLearnTab = ({
     cursor: "pointer",
     fontWeight: 600
   }
-}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "① 5価のリン"), "：ドナー → ", /*#__PURE__*/React.createElement("strong", null, "N型"), "・多数キャリアは", /*#__PURE__*/React.createElement("strong", null, "電子"), "・呼称は", /*#__PURE__*/React.createElement("strong", null, "ドナー"), "（全体は中性）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "② アノード低電位"), "：", /*#__PURE__*/React.createElement("strong", null, "逆バイアス"), " → 空乏層", /*#__PURE__*/React.createElement("strong", null, "拡大"), " → ", /*#__PURE__*/React.createElement("strong", null, "逆飽和電流のみ"), "（ほぼ遮断・完全ゼロではない）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "③ 温度↑"), "：キャリア増加 → 抵抗", /*#__PURE__*/React.createElement("strong", null, "減少"), "（NTC・金属とは逆）")), /*#__PURE__*/React.createElement(Callout, {
+}, "解答の導出（3条件まとめて）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "① 5価のリン"), "：ドナー → ", /*#__PURE__*/React.createElement("strong", null, "N型"), "・多数キャリアは", /*#__PURE__*/React.createElement("strong", null, "電子"), "・呼称は", /*#__PURE__*/React.createElement("strong", null, "ドナー"), "（全体は中性）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "② アノード低電位"), "：", /*#__PURE__*/React.createElement("strong", null, "逆バイアス"), " → 空乏層", /*#__PURE__*/React.createElement("strong", null, "拡大"), " → ", /*#__PURE__*/React.createElement("strong", null, "逆飽和電流のみ"), "（ほぼ遮断・完全ゼロではない）"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "③ 温度↑"), "：キャリア増加 → 抵抗", /*#__PURE__*/React.createElement("strong", null, "減少"), "（NTC・金属とは逆）"), /*#__PURE__*/React.createElement(Callout, {
   variant: "warn",
   title: "典型誤答3択（自己採点用）"
 }, /*#__PURE__*/React.createElement("ol", {
@@ -87190,7 +87474,7 @@ const SemiconductorLearnTab = ({
     paddingLeft: 22,
     lineHeight: 1.8
   }
-}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "① を「P型」"), "（誤）⇒ 5価＝ドナー＝N型。3価（ボロン）がP型"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "② を「電流ゼロ」"), "（誤）⇒ 逆飽和電流が流れる。完全ゼロではない"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "③ を「抵抗増加」"), "（誤）⇒ 金属の感覚。半導体はNTCで抵抗減少"))), /*#__PURE__*/React.createElement(Callout, {
+}, /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "① を「P型」"), "（誤）⇒ 5価＝ドナー＝N型。3価（ボロン）がP型"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "② を「電流ゼロ」"), "（誤）⇒ 逆飽和電流が流れる。完全ゼロではない"), /*#__PURE__*/React.createElement("li", null, /*#__PURE__*/React.createElement("strong", null, "③ を「抵抗増加」"), "（誤）⇒ 金属の感覚。半導体はNTCで抵抗減少")))), /*#__PURE__*/React.createElement(Callout, {
   variant: "tip",
   title: "セルフ判定"
 }, /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("strong", null, "3条件すべて即答"), " ⇒ 半導体A問題（問11）の得点源化 OK。", /*#__PURE__*/React.createElement("strong", null, "1問でも誤答"), " ⇒ 該当論点を公式タブと解説タブの対応節で復習。")), /*#__PURE__*/React.createElement("h2", {
@@ -90729,7 +91013,14 @@ function searchIndex(idx, q, data) {
   // 全角英数（ｒｍｓ・Ｚ）と半角を同じに扱う。NFKC は Φ・Ω などのギリシャ文字は変えない
   const norm = s => s.normalize('NFKC').toLowerCase();
   const lower = norm(q);
-  const head = idx.filter(i => norm(i.terms).includes(lower)).slice(0, 12).map(i => {
+  // 見出しとの一致で並べる（同じ段の中は索引の順のまま）: 0=見出しが検索語と同じ 1=検索語で始まる 2=見出しに含む 3=説明文だけに含む。
+  // 並べずに12件で切ると、説明文にその語を含む別の用語が先に並び、「電圧」で用語の「電圧」が出なかった
+  const rank = i => {
+    const t = norm(i.title);
+    if (t.split('(')[0].trim() === lower) return 0; // NFKC で全角の（ も ( になっている
+    return t.startsWith(lower) ? 1 : t.includes(lower) ? 2 : 3;
+  };
+  const head = idx.filter(i => norm(i.terms).includes(lower)).map(i => [rank(i), i]).sort((a, b) => a[0] - b[0]).slice(0, 12).map(([, i]) => {
     const re = new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'i');
     return {
       ...i,
@@ -94920,6 +95211,7 @@ const RironDailyQuestion = ({
   onNav
 }) => {
   const [answered, setAnswered] = React.useState(null);
+  const [picked, setPicked] = React.useState(null); // 選んだ肢の key（どれを選んだかの表示だけに使う。記録には入れない）
   const [currentQ, setCurrentQ] = React.useState(null);
   const [attemptN, setAttemptN] = React.useState(0);
   const [historyOpen, setHistoryOpen] = React.useState(false);
@@ -94946,9 +95238,10 @@ const RironDailyQuestion = ({
     const d = new Date();
     return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日';
   };
-  const handleChoice = correct => {
+  const handleChoice = (correct, key) => {
     if (answered !== null || !currentQ) return;
     const result = correct ? 'correct' : 'wrong';
+    setPicked(key);
     setAnswered(result);
     setUnsaved(_rironDailyRecordAnswer(currentQ, result));
     setDailyVersion(v => v + 1);
@@ -94967,6 +95260,7 @@ const RironDailyQuestion = ({
     _rironDailyMarkServed(q.id);
     setAttemptN(next);
     setAnswered(null);
+    setPicked(null);
     setUnsaved([]);
   };
   return /*#__PURE__*/React.createElement("div", {
@@ -95068,7 +95362,7 @@ const RironDailyQuestion = ({
       flexDirection: 'column',
       gap: 6
     }
-  }, currentQ.choices.map(c => {
+  }, rironShuffleChoices(currentQ.choices, currentQ.id).map(c => {
     let bg = 'var(--bg)';
     let border = '1px solid var(--rule)';
     let color = 'var(--ink)';
@@ -95077,7 +95371,7 @@ const RironDailyQuestion = ({
         bg = '#d4f0d4';
         border = '1px solid #52a952';
         color = '#1a6b1a';
-      } else if (!c.correct && answered === 'wrong') {
+      } else if (c.key === picked) {
         bg = '#fde8e8';
         border = '1px solid #d95454';
         color = '#9b2020';
@@ -95085,7 +95379,7 @@ const RironDailyQuestion = ({
     }
     return /*#__PURE__*/React.createElement("button", {
       key: c.key,
-      onClick: () => handleChoice(c.correct),
+      onClick: () => handleChoice(c.correct, c.key),
       style: {
         display: 'flex',
         alignItems: 'center',
@@ -95100,12 +95394,18 @@ const RironDailyQuestion = ({
         textAlign: 'left',
         fontFamily: 'inherit'
       }
-    }, /*#__PURE__*/React.createElement("span", {
+    }, answered !== null && /*#__PURE__*/React.createElement("span", {
       style: {
         fontWeight: 700,
         minWidth: 18
       }
-    }, c.key), /*#__PURE__*/React.createElement("span", null, c.label));
+    }, c.key), /*#__PURE__*/React.createElement("span", null, c.label), /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontWeight: 700,
+        marginLeft: 'auto',
+        whiteSpace: 'nowrap'
+      }
+    }, answered === null ? '' : c.correct ? picked === c.key ? '← あなたの答え・正解' : '← 正解' : picked === c.key ? '← あなたの答え' : ''));
   })), answered === null && /*#__PURE__*/React.createElement("div", {
     style: {
       marginTop: 8
@@ -95375,6 +95675,20 @@ const App = () => {
     return h && pageIds().includes(h) ? h : 'home';
   });
   const [mobileOpen, setMobileOpen] = useState(false);
+  // スマホの全画面メニューは、開くボタン（×）のほかに Esc とブラウザの戻るでも閉じる
+  useEffect(() => {
+    if (!mobileOpen) return undefined;
+    const close = () => setMobileOpen(false);
+    const onKey = e => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('popstate', close);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('popstate', close);
+    };
+  }, [mobileOpen]);
   const [searchQuery, setSearchQuery] = useState('');
   // 検索から用語集へ飛ぶときの対象用語。n は「同じ用語を続けて選んでも再発火させる」ための連番。
   const [gloTarget, setGloTarget] = useState(() => {
@@ -95468,15 +95782,20 @@ const App = () => {
     const USER_INPUT = ['wheel', 'touchmove', 'keydown', 'mousedown'];
     /* PageTabs 側と同じ理由で、jump は**発火時に hash を読み直す**（捕捉した parts を
        使うと先行アンカーのタイマーが引き戻す）。 */
+    /* 節は最後の段。#pageId:tab:section（ホームの「今日やる」の #<単元>:learn:quiz）でタブの無い単元に来ても節へ着く */
+    const tablessSection = () => {
+      const parts = location.hash.replace(/^#/, '').split(':');
+      return (parts.length === 2 || parts.length === 3) && parts[0] !== 'glossary' ? parts[parts.length - 1] : '';
+    };
     const jump = () => {
       if (document.querySelector('[role="tab"]')) return; /* タブ付きページは PageTabs の管轄 */
-      const parts = location.hash.replace(/^#/, '').split(':');
-      if (parts.length !== 2 || !parts[1] || parts[0] === 'glossary') return;
+      const sec = tablessSection();
+      if (!sec) return;
       let id;
       try {
-        id = decodeURIComponent(parts[1]);
+        id = decodeURIComponent(sec);
       } catch (e) {
-        id = parts[1];
+        id = sec;
       }
       const el = document.getElementById(id);
       if (!el) return;
@@ -95493,8 +95812,7 @@ const App = () => {
       timers = [];
       cancelled = false;
       gen++;
-      const parts = location.hash.replace(/^#/, '').split(':');
-      if (parts.length !== 2 || !parts[1] || parts[0] === 'glossary') return;
+      if (!tablessSection()) return;
       [150, 600, 1500, 3000].forEach(ms => timers.push(setTimeout(jump, ms)));
       if (document.readyState !== 'complete') {
         window.addEventListener('load', () => {
@@ -95514,6 +95832,36 @@ const App = () => {
       USER_INPUT.forEach(ev => window.removeEventListener(ev, cancel));
       cancelled = true; /* 古い effect の load の再試行も止める（effect のやり直しで残らないように） */
       timers.forEach(clearTimeout);
+    };
+  }, [page]);
+
+  /* 図がスマホの横スクロールの枠より広いとき、続きがある側（右端）に影を付ける印（data-fig-more）。端まで送ったら外す。
+     見た目は riron-head-template.html。図の直接の親だけを見る（数式の KaTeX も svg を持つので、横に送れる枠に限る） */
+  useEffect(() => {
+    const main = document.querySelector('.main');
+    if (!main || !window.ResizeObserver) return undefined;
+    const mark = el => {
+      el.style.setProperty('--fig-r', el.scrollLeft + el.clientWidth + 'px'); /* いま見えている右端の位置 */
+      el.toggleAttribute('data-fig-more', el.scrollWidth - el.clientWidth - el.scrollLeft > 8);
+    };
+    const isFrame = el => !el.closest('.katex') && /auto|scroll/.test(getComputedStyle(el).overflowX);
+    const scan = () => new Set([...main.querySelectorAll('svg[viewBox]')].map(v => v.parentElement)).forEach(el => {
+      if (isFrame(el)) mark(el);
+    });
+    const onScroll = e => {
+      if (e.target.nodeType === 1 && e.target.querySelector(':scope > svg[viewBox]')) mark(e.target);
+    };
+    const ro = new ResizeObserver(scan); /* タブの切り替え・折りたたみの開閉・画面の回転は、本文の高さか幅が変わる */
+    ro.observe(main);
+    main.addEventListener('scroll', onScroll, {
+      capture: true,
+      passive: true
+    });
+    return () => {
+      ro.disconnect();
+      main.removeEventListener('scroll', onScroll, {
+        capture: true
+      });
     };
   }, [page]);
   function pageIds() {
@@ -95640,7 +95988,8 @@ const App = () => {
   })), /*#__PURE__*/React.createElement("button", {
     className: "mobile-menu-btn",
     onClick: () => setMobileOpen(o => !o),
-    "aria-label": "メニュー"
+    "aria-label": mobileOpen ? "メニューを閉じる" : "メニュー",
+    "aria-expanded": mobileOpen
   }, /*#__PURE__*/React.createElement("svg", {
     width: "20",
     height: "20",
@@ -95648,7 +95997,17 @@ const App = () => {
     fill: "none",
     stroke: "currentColor",
     strokeWidth: "2"
-  }, /*#__PURE__*/React.createElement("line", {
+  }, mobileOpen ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("line", {
+    x1: "5",
+    y1: "5",
+    x2: "19",
+    y2: "19"
+  }), /*#__PURE__*/React.createElement("line", {
+    x1: "19",
+    y1: "5",
+    x2: "5",
+    y2: "19"
+  })) : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("line", {
     x1: "3",
     y1: "6",
     x2: "21",
@@ -95663,7 +96022,7 @@ const App = () => {
     y1: "18",
     x2: "21",
     y2: "18"
-  }))), window.TweaksPanel && /*#__PURE__*/React.createElement(window.TweaksPanel, {
+  })))), window.TweaksPanel && /*#__PURE__*/React.createElement(window.TweaksPanel, {
     title: "Tweaks"
   }, /*#__PURE__*/React.createElement(window.TweakSection, {
     title: "表示"

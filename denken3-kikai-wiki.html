@@ -797,6 +797,7 @@ table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--b
   table.cards-m tr:nth-child(n) td { background: transparent; border: 0; border-bottom: 1px solid var(--rule-soft); white-space: normal !important; overflow-wrap: anywhere; }
   table.cards-m tr td:last-child { border-bottom: 0; }
   table.cards-m tr td:first-child { background: var(--bg-sunken); font-weight: 600; }
+  table.cards-m td:first-child[data-label]::before { content: attr(data-label); }   /* 1列目が番号だけの表。「1」を「モード1」と出す */
   table.cards-m td:not(:first-child)::before {
     content: attr(data-label);
     display: block;
@@ -1227,6 +1228,8 @@ table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--b
     width: 100%;
     height: 100%;
   }
+  /* メニュー（z-index 100）を開いている間は、閉じるボタンをその上に出す */
+  .mobile-menu-btn.open { z-index: 110; }
 }
 
 /* Scrollbar */
@@ -1234,6 +1237,9 @@ table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--b
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--rule); border-radius: 5px; border: 2px solid var(--bg); }
 ::-webkit-scrollbar-thumb:hover { background: var(--ink-mute); }
+
+/* 「今日やる」の題名から着地する問題。右上に固定した Wiki 切替が問いの1行目に重ならないよう、上を空ける */
+.qr-item[id], .trap-table tr[id], #quiz-box, #quiz-box [id^="q-"] { scroll-margin-top: 56px; }
 
 /* ── TrapTable（よくあるひっかけ）─────────────────────────────
    色はトークンだけで書く。生色を置くと check_text_color_token.py と
@@ -1551,7 +1557,7 @@ table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--b
 .om-qlist li.v .om-id { color: var(--accent-ink); font-weight: 700; }
 
 /* === 図のスマホ横スクロール（法規 hoki-head-template.html と同じ作り） ===
-   幅 360〜610 の viewBox を本文カラム（390px 端末で約 316〜338px）に縮めると、図中の文字が
+   幅 360〜800 の viewBox を本文カラム（390px 端末で約 316〜338px）に縮めると、図中の文字が
    6〜7px まで潰れていた（実測: 文字を含む図 73 枚のうち 67 枚が最小 10px 未満）。
    スマホ幅では図を設計幅のまま描き、図の直接親の中だけを横スクロールさせる。ページ全体は横に溢れない。
    幅リストは kikai-*.jsx の viewBox 実測分布。横向き（幅 760px 超）では従来どおり縮小表示。 */
@@ -1566,7 +1572,8 @@ table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--b
     > svg[viewBox^="0 0 470 "],
     > svg[viewBox^="0 0 480 "],
     > svg[viewBox^="0 0 500 "],
-    > svg[viewBox^="0 0 610 "]) {
+    > svg[viewBox^="0 0 610 "],
+    > svg[viewBox^="0 0 800 "]) {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
   }
@@ -1580,6 +1587,7 @@ table.data-table tr:nth-child(even) td { background: color-mix(in oklab, var(--b
   .main svg[viewBox^="0 0 480 "] { min-width: 480px; }
   .main svg[viewBox^="0 0 500 "] { min-width: 500px; }
   .main svg[viewBox^="0 0 610 "] { min-width: 610px; }
+  .main svg[viewBox^="0 0 800 "] { min-width: 720px; }  /* 図F.1。720px で最小の文字が約 10px になる */
 }
 
 /* タッチ端末（指で押す画面）では、押す部品の高さを 44px 以上にする（監査 M09。WCAG 2.5.5 の目安）。
@@ -2180,6 +2188,8 @@ const wikiDueList = (subject, kinds, today, opts) => {
      解き方と答えを先に見せない（wiki-philosophy 柱4「問題=open／解答=closed」）。
    - 押すまで中身を出さない部品（穴埋めの空欄など。cfg.hiders）の中と、押すまで出ない答え・理由を持つデータの項目
      （ひっかけ表の正しくは・理由など。cfg.hideKeys の名前の値）も、折りたたみの側に入れる。
+   - 題のまわり（パンくず Crumbs と、PageHeader に渡す eyebrow・title・deck・meta。機械の StubPage は渡す eyebrow・title・deck だけ）は「題の欄」として別に持つ。本文にも当たる語は本文から
+     抜粋を作り、本文に無い語だけ題の欄から作る（「水車」を押すとページの先頭に着き、説明の節へ届かなかった）。
    - 数式のソース（\frac・\text{…} などを含む文字列）は入れない。画面には数式として出るので、英字の検索が命令名に当たる。
    字句の分け方は、vendor の Babel 7.29 の構文木と、日本語を含む文字列が一致することを科目ごとに確かめた（PR 本文）。
    初回の検索（入力欄に入ったとき）に1回だけ作る。作れなかったら console.error で知らせ、
@@ -2203,6 +2213,8 @@ function WikiBodyJumpTabRestore(saved, mine) {
 }
 
 (function () {
+  const HEAD_TAG = /^(?:PageHeader|Crumbs)$/;   /* 題のまわりを描く部品（法規には無い） */
+  const HEAD_PROPS = { StubPage: /^(?:eyebrow|title|deck)$/ };   /* 本文も引数で受け取る部品は、題のまわりに出す引数だけを題の欄にする */
   const BODY_CJK = /[぀-ヿ㐀-鿿！-～]/;
   const BODY_TEX = /\\(?:[A-Za-z]{2,}|[{}\\,;!])/;
   const BODY_REGEX_PREV = '(,=:[!&|?{};+-*%<>~^';
@@ -2224,7 +2236,7 @@ function WikiBodyJumpTabRestore(saved, mine) {
     });
   }
 
-  /* 変換後の JS を字句に分け、日本語を含む文字列を [文字列, 折りたたみの中か] で返す。
+  /* 変換後の JS を字句に分け、日本語を含む文字列を [文字列, 折りたたみの中か, 題の欄か] で返す。
      hiders: 中身を最初は閉じて見せる部品の名前（"details" と、それを描く部品）。その呼び出しの括弧の中は折りたたみとみなす。
      hideKey: 値を折りたたみの側に入れるデータの項目名（答え・理由）を見分ける正規表現。null なら使わない。
      コメント・正規表現リテラルは読み飛ばす。テンプレート文字列は ${…} の入れ子を追う。 */
@@ -2237,17 +2249,19 @@ function WikiBodyJumpTabRestore(saved, mine) {
     const braces = [];      /* 開いている { の印（h: 答えの項目の値として開いた { か） */
     const tpl = [];         /* テンプレートの ${ の中で開いている { の数 */
     let hidden = 0;
+    let inHead = 0;         /* 開いている PageHeader・Crumbs の呼び出しの数 */
     let prev = '';          /* 直前の意味のある文字（/ を正規表現か割り算か見分ける） */
     let i = 0;
     let keyHide = false;    /* 「答えの項目名:」の値の中にいる（値を折りたたみ側に入れる） */
     let keyDepth = -1;      /* その項目名があった括弧の深さ。この深さで , か ; が来るか、括弧が閉じて浅くなったら値が終わる */
+    let headKey = -1;       /* HEAD_PROPS の引数の値の中にいるときの、その引数名があった括弧の深さ（終わり方は keyHide と同じ） */
     let bracket = 0;        /* 開いている [ の数 */
     let gate = false;       /* 直前が「revealed &&」など、押した後にだけ描く条件だった（次の createElement を折りたたみ側に入れる） */
     const depthNow = () => parens.length + braces.length + bracket;
     const emit = (raw, h) => {
       /* 文字列に書いた <sub>・<strong> などのタグ（ページでは renderSubSup などで描く）は抜粋に出さず、検索でも語を切らない */
       const s = unescape(raw).replace(/<\/?(?:sub|sup|br|strong|b|i|em|span|small|u|mark|code)\b[^<>]*>/gi, '').replace(/\s+/g, ' ').trim();
-      if (s && BODY_CJK.test(s) && !BODY_TEX.test(s)) out.push([s, hidden > 0 || h]);
+      if (s && BODY_CJK.test(s) && !BODY_TEX.test(s)) out.push([s, hidden > 0 || h, inHead > 0 || headKey >= 0]);
     };
     const readTemplate = (h) => {   /* i は ` か } の次。テンプレートの文字部分を読み、` で閉じるか ${ で式へ入る */
       const start = i;
@@ -2276,6 +2290,8 @@ function WikiBodyJumpTabRestore(saved, mine) {
         const d0 = depthNow();
         /* 値の終わり: 項目名と同じ深さの , か ; */
         if (keyHide && d0 === keyDepth && /[,;]/.test(seg.replace(KEY_TAIL, ''))) keyHide = false;
+        if (d0 === headKey && /[,;]/.test(seg.replace(KEY_TAIL, ''))) headKey = -1;
+        if (headKey < 0 && km && top && braces.length === top.bd + 1 && HEAD_PROPS[top.tag] && HEAD_PROPS[top.tag].test(km[1])) headKey = d0;
         /* 押した後にだけ描く条件（revealed && … など）。! の付いた条件（答える前）は対象外 */
         if (GATE.test(seg)) gate = true;
         else if (!/^\s*(?:React\.createElement)?\s*$/.test(seg)) gate = false;
@@ -2346,11 +2362,13 @@ function WikiBodyJumpTabRestore(saved, mine) {
         parens.push({ h, hh, on: false, arg: 0, unh, tag, seigo, tds: 0, hp, bd: braces.length, bk: bracket, tl: tpl.length });
         if (h) hidden++;
         if (unh) hidden--;
+        if (HEAD_TAG.test(tag)) inHead++;
       } else if (c === ')') {
         const e = parens.pop();
-        if (e) { if (e.h) hidden--; if (e.on) hidden--; if (e.unh) hidden++; }
+        if (e) { if (e.h) hidden--; if (e.on) hidden--; if (e.unh) hidden++; if (HEAD_TAG.test(e.tag)) inHead--; }
       }
       if ((c === ']' || c === '}' || c === ')') && keyHide && depthNow() < keyDepth) keyHide = false;
+      if (depthNow() < headKey) headKey = -1;
       prev = c;
       i++;
     }
@@ -2485,15 +2503,15 @@ function WikiBodyJumpTabRestore(saved, mine) {
     const fold = cfg.fold || (s => s);
     const idx = {};
     Object.keys(reach).forEach(pid => {
-      const vis = [], hid = [];
+      const vis = [], hid = [], top = [];
       reach[pid].forEach(nm => {
         if (nm !== pageComp[pid] && count[nm] !== 1) return;
-        litOf(nm).forEach(([s, h]) => (h || hiddenOnly[nm] ? hid : vis).push(s));
+        litOf(nm).forEach(([s, h, hd]) => (h || hiddenOnly[nm] ? hid : hd ? top : vis).push(s));
       });
       if (cfg.extra) cfg.extra(pid, data).forEach(s => vis.push(s));
       /* fold で長さの変わる文字（全角英数など）を先に畳んでおく。抜粋は畳んだ後の文から切るので、位置がずれない */
-      const text = fold(vis.join(' ')), htext = fold(hid.join(' '));
-      if (text || htext) idx[pid] = { text, lower: text.toLowerCase(), hlower: htext.toLowerCase() };
+      const text = fold(vis.join(' ')), htext = fold(hid.join(' ')), ttext = fold(top.join(' '));
+      if (text || htext || ttext) idx[pid] = { text, lower: text.toLowerCase(), hlower: htext.toLowerCase(), ttext, tlower: ttext.toLowerCase() };
     });
     return idx;
   }
@@ -2544,11 +2562,15 @@ function WikiBodyJumpTabRestore(saved, mine) {
   const shown = (n) => { const e = n.parentElement; return !!(e && (e.offsetParent || e.getClientRects().length)); };
   const squash = (s, fold) => fold(String(s || '')).toLowerCase().replace(/\s+/g, '');
   /* 語の出る位置を全部拾い、点の高い順に1つ選ぶ。
-     点: 結果に出した前後の文字（ctx）と何文字そろうか（多いほど、押した結果の文の位置）→ 見えている文 → 図（SVG）→ 閉じた details の中。
+     点: 結果に出した前後の文字（ctx）と何文字そろうか（多いほど、押した結果の文の位置）→ 見えている文 → 図（SVG）→ 題のまわり → 閉じた details の中。
+     抜粋を本文から作った結果（ctx.body）では、題のまわりとの一致は数えない（似た文があると、本文でなく題へ着いた）。
      どれでもない（タブの外・押すまで描かない部品の中など、開けない場所）は選ばない */
   function findHit(root, needle, fold, ctx) {
     const m = textMap(root, fold);
     const before = ctx ? squash(ctx.before, fold) : '', after = ctx ? squash(ctx.after, fold) : '';
+    /* 数式の文字か。索引には数式が無いので、前後の文字を比べるときは飛ばす */
+    const inTex = m.nodes.map(t => !!t.parentElement.closest('.katex'));
+    const tex = (i) => inTex[m.pos[i * 2]];
     let best = null, bestScore = -1;
     for (let at = m.text.indexOf(needle); at >= 0; at = m.text.indexOf(needle, at + 1)) {
       const a = at * 2, b = (at + needle.length - 1) * 2;
@@ -2556,15 +2578,14 @@ function WikiBodyJumpTabRestore(saved, mine) {
       const cd = closedDetails(hit.sn);
       const inSvg = !!(hit.sn.parentElement && hit.sn.parentElement.closest('svg'));
       let place;
-      if (!cd.length && shown(hit.sn)) place = inSvg ? 2 : 3;
+      if (!cd.length && shown(hit.sn)) place = hit.sn.parentElement.closest('.page-header, .crumbs') ? 1.5 : inSvg ? 2 : 3;
       else if (cd.length) place = 1;
       else continue;
       let k = 0;
-      while (k < before.length && at - 1 - k >= 0 && m.text[at - 1 - k] === before[before.length - 1 - k]) k++;
+      for (let i = at - 1; k < before.length && i >= 0; i--) { if (tex(i)) continue; if (m.text[i] !== before[before.length - 1 - k]) break; k++; }
       let r = 0;
-      const e = at + needle.length;
-      while (r < after.length && e + r < m.text.length && m.text[e + r] === after[r]) r++;
-      const near = k + r >= 4 ? k + r : 0;      /* 3文字以下の一致は偶然とみなす */
+      for (let i = at + needle.length; r < after.length && i < m.text.length; i++) { if (tex(i)) continue; if (m.text[i] !== after[r]) break; r++; }
+      const near = k + r >= 4 && !(place === 1.5 && ctx && ctx.body) ? k + r : 0;      /* 3文字以下の一致は偶然とみなす */
       const score = near * 10 + place;
       if (score > bestScore) { best = hit; bestScore = score; }
     }
@@ -2736,8 +2757,10 @@ function WikiBodyJumpTabRestore(saved, mine) {
       order.forEach((pid, rank) => {
         const b = body[pid];
         if (!b || shown.has(pid)) return;
-        const n = countIn(b.lower) + countIn(b.hlower);
-        if (n) hits.push({ pid, rank, n, first: b.lower.indexOf(lower) });
+        const n = countIn(b.lower) + countIn(b.hlower) + countIn(b.tlower);
+        /* 抜粋（と着地）は本文を先に使い、本文に無いときだけ題の欄から作る */
+        const inBody = b.lower.indexOf(lower);
+        if (n) hits.push({ pid, rank, n, first: inBody >= 0 ? inBody : b.tlower.indexOf(lower), src: inBody >= 0 ? b.text : b.ttext, inBody: inBody >= 0 });
       });
       hits.sort((a, b) => b.n - a.n || a.rank - b.rank);
       return head.concat(hits.slice(0, max).map(h => {
@@ -2745,9 +2768,9 @@ function WikiBodyJumpTabRestore(saved, mine) {
         const base = { kind: "本文", title, id: h.pid, titleHtml: escapeHtml(title), context: '', q };
         /* 折りたたみ（解き方と答え・判定など）の中だけに当たった。中身は見せず、場所だけ伝える */
         if (h.first < 0) return { ...base, contextHtml: '折りたたみの中にある（ページで開くと読める）' };
-        const t = body[h.pid].text;
+        const t = h.src;
         const at = h.first, len = lower.length;
-        base.ctx = { before: t.slice(Math.max(0, at - 12), at), after: t.slice(at + len, at + len + 12) };
+        base.ctx = { before: t.slice(Math.max(0, at - 12), at), after: t.slice(at + len, at + len + 12), body: h.inBody };
         const s = Math.max(0, at - 20), e = Math.min(t.length, at + len + 30);
         const snip = (s > 0 ? '…' : '') + t.slice(s, at) + '\u0000' + t.slice(at, at + len) + '\u0001' + t.slice(at + len, e) + (e < t.length ? '…' : '');
         return { ...base, contextHtml: escapeHtml(snip).replace('\u0000', '<mark>').replace('\u0001', '</mark>') };
@@ -2778,7 +2801,7 @@ window.WIKI_DATA = {
     /* 内容を更新したらここだけ直す。ホームの「最終更新」はここだけを見る。
        YYYY-MM-DD 形式にしないのは check_hardcoded_date.py の検出対象を避けるためではなく、
        日単位の鮮度を主張できるほど毎日は更新しないため（月単位が実態に合う）。 */
-    updated: "2026.09",
+    updated: "2026.12",
   },
 
   /* 出題構成。**特定の回の実績**であって、将来も同じとは限らない。
@@ -2822,16 +2845,17 @@ window.WIKI_DATA = {
 
      ページ見出しに出る出題頻度の文言は kikai-components.jsx の kakomonFreqMeta が
      台帳から算出する。**ここにも本文にも出題数を手書きしない。** */
+  // kana は検索でひらがな・略称からもページを引くための語（画面には出さない）
   chapters: [
     {
       id: "ch1",
       num: "01",
       title: "回転機",
       pages: [
-        { id: "dc-machine",        num: "1.1", title: "直流機",                    prio: "A", freq: "high" },
-        { id: "induction-machine", num: "1.2", title: "三相誘導電動機",          prio: "S", freq: "max" },
-        { id: "synchronous",       num: "1.3", title: "同期機",                    prio: "S", freq: "high" },
-        { id: "single-phase-im",   num: "1.4", title: "単相誘導電動機",          prio: "C", freq: "low" },
+        { id: "dc-machine",        num: "1.1", title: "直流機", kana: "ちょくりゅうき",                    prio: "A", freq: "high" },
+        { id: "induction-machine", num: "1.2", title: "三相誘導電動機", kana: "ゆうどうき ゆうどうでんどうき 誘導機",          prio: "S", freq: "max" },
+        { id: "synchronous",       num: "1.3", title: "同期機", kana: "どうきき どうきはつでんき どうきでんどうき",                    prio: "S", freq: "high" },
+        { id: "single-phase-im",   num: "1.4", title: "単相誘導電動機", kana: "たんそうゆうどうでんどうき",          prio: "C", freq: "low" },
       ],
     },
     {
@@ -2839,11 +2863,11 @@ window.WIKI_DATA = {
       num: "02",
       title: "静止器・電力変換",
       pages: [
-        { id: "transformer",   num: "2.1", title: "変圧器",        prio: "S", freq: "max" },
+        { id: "transformer",   num: "2.1", title: "変圧器", kana: "へんあつき",        prio: "S", freq: "max" },
         // 小問シェア 14.1%（S。10回基準）。B問16 は H21〜R8上 の22回のうち19回がこの単元だが、B問の枠は prio に含めない（ホーム4節の箱で説明）
-        { id: "power-elec",    num: "2.2", title: "パワーエレクトロニクス", prio: "S", freq: "max" },
+        { id: "power-elec",    num: "2.2", title: "パワーエレクトロニクス", kana: "ぱわえれ パワエレ", prio: "S", freq: "max" },
         // H21〜R8上 の22回でも主題としての出題ゼロ（C）。範囲内なので残す
-        { id: "keiki-yo-henseiki", num: "2.3", title: "計器用変成器（CT・VT）", prio: "C", freq: "low" },
+        { id: "keiki-yo-henseiki", num: "2.3", title: "計器用変成器（CT・VT）", kana: "けいきようへんせいき", prio: "C", freq: "low" },
       ],
     },
     {
@@ -2851,9 +2875,9 @@ window.WIKI_DATA = {
       num: "03",
       title: "制御・応用",
       pages: [
-        { id: "auto-control",  num: "3.1", title: "自動制御",   prio: "A", freq: "high" },
+        { id: "auto-control",  num: "3.1", title: "自動制御", kana: "じどうせいぎょ",   prio: "A", freq: "high" },
         // 小問シェア 10.9%（S。10回基準）。B問18 は H21〜R8上 の22回で 18回だが、B問の枠は prio に含めない
-        { id: "info-elec",     num: "3.2", title: "情報・電子回路", prio: "S", freq: "high" },
+        { id: "info-elec",     num: "3.2", title: "情報・電子回路", kana: "じょうほう でんしかいろ", prio: "S", freq: "high" },
       ],
     },
     {
@@ -2861,12 +2885,12 @@ window.WIKI_DATA = {
       num: "04",
       title: "電気応用",
       pages: [
-        { id: "lighting",      num: "4.1", title: "照明",        prio: "B", freq: "mid" },
-        { id: "heat",          num: "4.2", title: "電熱",        prio: "B", freq: "mid" },
-        { id: "chemistry",     num: "4.3", title: "電気化学",   prio: "C", freq: "low" },
-        { id: "drive-mech",    num: "4.4", title: "電動機応用", prio: "B", freq: "mid" },
-      { id: "denki-kakou",   num: "4.5", title: "電気加工",   prio: "C", freq: "low" },
-      { id: "mechatronics",  num: "4.6", title: "メカトロニクス", prio: "C", freq: "low" },
+        { id: "lighting",      num: "4.1", title: "照明", kana: "しょうめい しょうど",        prio: "B", freq: "mid" },
+        { id: "heat",          num: "4.2", title: "電熱", kana: "でんねつ",        prio: "B", freq: "mid" },
+        { id: "chemistry",     num: "4.3", title: "電気化学", kana: "でんきかがく でんち",   prio: "C", freq: "low" },
+        { id: "drive-mech",    num: "4.4", title: "電動機応用", kana: "でんどうきおうよう", prio: "B", freq: "mid" },
+      { id: "denki-kakou",   num: "4.5", title: "電気加工", kana: "でんきかこう",   prio: "C", freq: "low" },
+      { id: "mechatronics",  num: "4.6", title: "メカトロニクス", kana: "めかとろにくす", prio: "C", freq: "low" },
       ],
     },
     {
@@ -2938,6 +2962,9 @@ window.WIKI_DATA = {
     { page: "dc-machine", pageTitle: "1.1 直流機", anchor: "brushless-dc",
       title: "ブラシレス DC モータ", desc: "整流子＋ブラシ→半導体スイッチ＋位置検出。界磁と電機子が直流機と逆",
       keywords: "ブラシレスDCモータ ブラシレス 半導体スイッチ インバータ 位置検出 ホール素子 センサレス 永久磁石 整流子なし" },
+    { page: "induction-machine", pageTitle: "1.2 三相誘導電動機", anchor: "start",
+      title: "始動方式", desc: "全電圧・Y-Δ・始動補償器・リアクトル・二次抵抗・インバータの比較",
+      keywords: "しどう スターデルタ スターデルタ始動 すたーでるた Y-Δ始動 直入れ 全電圧始動 始動補償器 リアクトル始動 二次抵抗始動 始動電流 始動トルク 1/3" },
     { page: "induction-machine", pageTitle: "1.2 三相誘導電動機", anchor: "speed-vector",
       title: "V/f 一定制御とベクトル制御の違い", desc: "V/f は磁束の大きさだけ、ベクトルは励磁成分とトルク成分に分解。VVVF と CVCF",
       keywords: "V/f一定制御 Vf一定 スカラー制御 ベクトル制御 VVVF CVCF 可変電圧可変周波数 定電圧定周波数 励磁電流成分 トルク電流成分 始動トルク 速応性 回転磁界" },
@@ -3099,7 +3126,7 @@ window.WIKI_DATA = {
       keywords: "短絡試験 インピーダンス試験 銅損 Ze Re Xe インピーダンス電圧 力率 検算 インピーダンス三角形 漏れリアクタンス" },
     { page: "transformer", pageTitle: "2.1 変圧器", anchor: "loss",
       title: "損失・通常効率・全日効率", desc: "鉄損と銅損の違い、kWとkWhの区別、全日効率とシミュレータ",
-      keywords: "鉄損 銅損 効率 最大効率 全日効率 負荷率 全負荷銅損 kWh 日負荷曲線" },
+      keywords: "鉄損 てつそん 銅損 どうそん 効率 最大効率 全日効率 負荷率 全負荷銅損 kWh 日負荷曲線" },
     { page: "transformer", pageTitle: "2.1 変圧器", anchor: "loss-map",
       title: "損失と効率の全体像（1つの分岐から全部出る）", desc: "鉄損は電圧で決まり負荷に依らない・銅損は電流で決まり負荷率の2乗。等価回路・2つの試験・効率の式・最高効率・全日効率・周波数依存はすべてこの分岐の帰結",
       keywords: "全体像 まとめ 損失 分類 無負荷損 負荷損 鉄損 銅損 負荷率 相加相乗平均 最高効率 導出 なぜ 構造 一覧 出題意図" },
@@ -11489,7 +11516,13 @@ const LayersFold = ({
       color: 'var(--ink-soft)',
       fontSize: 13
     }
-  }, label || '全体像（森・ミクロ・マクロの図と表）'), /*#__PURE__*/React.createElement("div", {
+  }, label || '全体像（森・ミクロ・マクロの図と表）'), /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontSize: 13,
+      color: 'var(--ink-soft)',
+      margin: '6px 0 0'
+    }
+  }, "先に下の確認問題で腕試しをするなら、ここは閉じる。ここには答えの式が並んでいる。"), /*#__PURE__*/React.createElement("div", {
     style: {
       marginTop: 6
     }
@@ -12362,7 +12395,8 @@ const QuickReviewItem = ({
   // 旧形式の review（「要復習」1択だった）は △ として表示する。新しく押すと vague か wrong で保存する
   const st = rec ? rec.status === 'review' ? 'vague' : rec.status : null;
   return /*#__PURE__*/React.createElement("div", {
-    className: "qr-item"
+    className: "qr-item",
+    id: KIKAI_DUE_PREFIX.quickreview + key.split('::').pop()
   }, children, /*#__PURE__*/React.createElement("div", {
     className: "qr-row"
   }, /*#__PURE__*/React.createElement("button", {
@@ -12669,7 +12703,8 @@ const TrapTable = ({
     const sawIt = ans === (row.isTrue ? '正' : '誤');
     const prev = prevRef.current ? prevRef.current[i] : null;
     return /*#__PURE__*/React.createElement("tr", {
-      key: i
+      key: i,
+      id: KIKAI_DUE_PREFIX.trap + keyOf(t).split('::').pop()
     }, /*#__PURE__*/React.createElement("td", {
       className: "trap-q"
     }, row.text, prev && !revealed && /*#__PURE__*/React.createElement("div", {
@@ -12980,6 +13015,7 @@ const ConceptQuizItem = ({
   const rescuedView = isCorrect && answerCtx.rescued; // 同じ日の再回答での正解＝克服ではない
   const unsureView = isCorrect && answerCtx.unsureHit; // 迷って正解＝要復習
   return /*#__PURE__*/React.createElement("div", {
+    id: KIKAI_DUE_PREFIX.quiz + q.id,
     style: {
       border: '1px solid var(--rule)',
       borderRadius: 8,
@@ -13201,7 +13237,13 @@ const ConceptQuizItem = ({
     style: {
       margin: '6px 0 0'
     }
-  }, q.explanation), !isCorrect && /*#__PURE__*/React.createElement("div", {
+  }, q.explanation), (!isCorrect || rescuedView || unsureView || reasonGate === 'no') && Array.isArray(q.evidence) && q.evidence.length > 0 && /*#__PURE__*/React.createElement("p", {
+    style: {
+      margin: '6px 0 0',
+      fontSize: 12,
+      color: 'var(--ink-soft)'
+    }
+  }, "読み直す所: ", q.evidence.join('／')), !isCorrect && /*#__PURE__*/React.createElement("div", {
     style: {
       marginTop: 10
     }
@@ -13456,6 +13498,7 @@ const ConceptQuiz = ({
     return `${m} 次回 ${kikaiShortDate(st[q.id].next)}`;
   };
   return /*#__PURE__*/React.createElement("div", {
+    id: "quiz-box",
     style: {
       border: '2px solid var(--accent)',
       borderRadius: 12,
@@ -13853,10 +13896,28 @@ const KIKAI_WIKI_KINDS = {
 /* ホームの「今日やる」に出す Wiki 内の記録（確認問題・ひっかけ・1分復習）。
    規則（期限・× → △ → ◎ の並び・出さない記録）は wiki-review.js の wikiDueList（理論と共通）。 */
 const kikaiWikiDue = today => wikiDueList('kikai', ['quiz', 'trap', 'quickreview'], today);
+/* 「今日やる」の題名のリンク。押すと、その単元の同じ問題へ着く。着地先の id は「種類の頭＋記録キーの末尾」で、
+   QuickReviewItem・TrapTable の行・ConceptQuizItem が同じ形で付ける。まだ描かれていない確認問題は kikai-app.jsx の landingEl が枠に着ける */
+const KIKAI_DUE_PREFIX = {
+  quiz: 'q-',
+  trap: 't-',
+  quickreview: 'r-'
+};
+const WikiDueLink = ({
+  r,
+  onNav
+}) => /*#__PURE__*/React.createElement("a", {
+  href: "#",
+  onClick: e => {
+    e.preventDefault();
+    onNav(r.pageId, KIKAI_DUE_PREFIX[r.kind] + r.key.split('::').pop());
+  }
+}, (r.title || '（題名なし）').replace(/^【正誤】/, ''));
 /* 「今日やる」の1件。ページから行が消えた・文が変わった記録（孤児）は、開いても解けないので一覧から消えない。
    その逃げ道として、1件ずつ記録を消せるようにする。誤って消さないよう、2段階で押させる。 */
 const WikiDueItem = ({
-  r
+  r,
+  onNav
 }) => {
   const [arm, setArm] = React.useState(false);
   // 消せなかったら一覧に残るので、押しても何も起きないように見える。消せなかったことを知らせる
@@ -13886,7 +13947,10 @@ const WikiDueItem = ({
     style: {
       color: 'var(--ink-soft)'
     }
-  }, "[", KIKAI_WIKI_KINDS[r.kind], "]"), " ", (r.title || '（題名なし）').replace(/^【正誤】/, ''), !arm && /*#__PURE__*/React.createElement("button", {
+  }, "[", KIKAI_WIKI_KINDS[r.kind], "]"), " ", /*#__PURE__*/React.createElement(WikiDueLink, {
+    r: r,
+    onNav: onNav
+  }), !arm && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "trap-btn maru",
     style: btn,
@@ -14011,7 +14075,12 @@ const WikiReviewToday = ({
         fontSize: 12,
         color: 'var(--ink-mute)'
       }
-    }, rs.slice(0, 3).map(r => kikaiStatusMark(r.status) + ' ' + (r.title || '').replace(/^【正誤】/, '')).join(' ／ '), rs.length > 3 ? ` ／ ほか ${rs.length - 3} 件` : ''), /*#__PURE__*/React.createElement("details", {
+    }, rs.slice(0, 3).map((r, i) => /*#__PURE__*/React.createElement(React.Fragment, {
+      key: r.key
+    }, i > 0 && ' ／ ', kikaiStatusMark(r.status), " ", /*#__PURE__*/React.createElement(WikiDueLink, {
+      r: r,
+      onNav: onNav
+    }))), rs.length > 3 ? ` ／ ほか ${rs.length - 3} 件` : ''), /*#__PURE__*/React.createElement("details", {
       style: {
         fontSize: 12.5
       }
@@ -14027,7 +14096,8 @@ const WikiReviewToday = ({
       }
     }, rs.map(r => /*#__PURE__*/React.createElement(WikiDueItem, {
       key: r.key,
-      r: r
+      r: r,
+      onNav: onNav
     })))));
   })), /*#__PURE__*/React.createElement("p", {
     style: {
@@ -14035,7 +14105,7 @@ const WikiReviewToday = ({
       fontSize: 12,
       color: 'var(--ink-soft)'
     }
-  }, "単元を開いて、同じ問題をもう一度解く。◎ が付けば次回は先へ延び、△・× なら近くに戻る。過去問の解き直しは", /*#__PURE__*/React.createElement("a", {
+  }, "題名を押すと、その問題へ飛ぶ。同じ問題をもう一度解く。◎ が付けば次回は先へ延び、△・× なら近くに戻る。過去問の解き直しは", /*#__PURE__*/React.createElement("a", {
     href: "#",
     onClick: e => {
       e.preventDefault();
@@ -16417,6 +16487,8 @@ const TOC = ({
    anchor を持つ項目は選択時に #<pageId>/<anchor> へ直接着地する。 */
 function buildSearchIndex(data) {
   const items = [];
+  // 用語の読みはローマ字なので、ひらがなでも引けるようにする。変換は用語集の並べ替えと同じ部品（後から届くので、届いたら作り直す）
+  const kana = r => typeof glRomaToKana === 'function' ? glRomaToKana(r).kana : '';
   data.chapters.forEach(ch => {
     ch.pages.forEach(p => {
       items.push({
@@ -16424,7 +16496,7 @@ function buildSearchIndex(data) {
         title: p.title,
         id: p.id,
         context: `${ch.title} / ${p.num}`,
-        terms: `${p.title} ${p.num}`
+        terms: `${p.title} ${p.num} ${p.kana || ''}`
       });
     });
   });
@@ -16445,10 +16517,13 @@ function buildSearchIndex(data) {
       id: "glossary",
       anchor: "gl-" + g.term,
       context: g.def.slice(0, 40) + "…",
-      terms: `${g.term} ${g.reading} ${g.gist || ''} ${g.def}`
+      terms: `${g.term} ${g.reading} ${kana(g.reading)} ${g.gist || ''} ${g.def}`
     });
   });
-  return items;
+  return items.map(i => ({
+    ...i,
+    key: searchFold(i.terms).text
+  }));
 }
 
 /* 本文の索引: 本文にしか無い語も引く。仕組みと隠す規則は wiki-body-search.js（理論・電力と共通）。
@@ -16460,23 +16535,79 @@ const BODY_SEARCH = WikiBodySearch.make({
   /* Blank は過去問の穴埋めの空欄。押すまで答えを出さない。
      ひっかけ表（TrapTable）の correct・why と、1分復習の答え a は、判定・押すまで出ない */
   hiders: ['Blank'],
-  hideKeys: ['correct', 'why', 'a']
+  hideKeys: ['correct', 'why', 'a'],
+  /* 抜粋は畳んだ後の文から切るので、画面の文字が変わらない英数字だけを半角にする。
+     全体を NFKC にすると、I²R が I2R、[min⁻¹] が [min−1]、③ が 3 と出る。残りの表記の揺れは、下の searchIndex が語の側で吸収する */
+  fold: s => s.replace(/[０-９Ａ-Ｚａ-ｚ]/g, c => c.normalize('NFKC'))
 });
 
-/* build がデータの「110 V」の空白を U+00A0 にする（scripts/nbsp_units_babel.js の --patch）。
-   入力の普通の空白で探すと当たらないので、比べる前に両方を普通の空白にそろえる（理論は NFKC で同じことをしている） */
-const searchSp = s => String(s).replace(/[\u00a0\u202f]/g, ' ');
+/* 比べる前に、入力と索引の両方を同じ形に畳む。
+   - 全角の英数字は半角にする（ＶＶＶＦ → VVVF）。build が「110 V」に入れる U+00A0 も普通の空白になる（NFKC）
+   - カタカナ語の末尾の長音は落とす（インバーター → インバータ）。「キー」「バー」のような2文字の語は残す
+   at は、畳んだ後の各文字が元の文字列の何文字目から来たか（題名に <mark> を付ける位置を戻すため） */
+const SEARCH_CHOON = /([ァ-ヴー][ァ-ヴ])ー(?![ァ-ヴー])/g;
+const searchFold = s => {
+  const ch = [],
+    src = [];
+  Array.from(String(s)).reduce((i, c) => {
+    for (const d of c.normalize('NFKC').toLowerCase()) {
+      ch.push(d);
+      src.push(i);
+    }
+    return i + c.length;
+  }, 0);
+  const keep = ch.map(() => true);
+  let pos = 0; /* 文字の番号 → 連結した文字列の位置（1文字が2単位の字がある） */
+  const at = ch.map(d => {
+    const p = pos;
+    pos += d.length;
+    return p;
+  });
+  ch.join('').replace(SEARCH_CHOON, (m, a, p) => {
+    keep[at.indexOf(p + a.length)] = false;
+    return m;
+  });
+  const out = {
+    text: '',
+    at: []
+  };
+  ch.forEach((d, i) => {
+    if (keep[i]) {
+      for (let k = 0; k < d.length; k++) out.at.push(src[i]);
+      out.text += d;
+    }
+  });
+  return out;
+};
 function searchIndex(idx, q, data) {
-  if (!q || !q.trim()) return [];
-  const lower = searchSp(q).toLowerCase();
-  const head = idx.filter(i => searchSp(i.terms).toLowerCase().includes(lower)).slice(0, 12).map(i => {
-    const re = new RegExp(`(${searchSp(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[ \\u00a0\\u202f]')})`, 'i');
+  /* 入力は先に全体を NFKC にする（半角カナの濁点は別の文字なので、1文字ずつではまとまらない）。本文は、全角を直した語（half）で先に引く */
+  const raw = String(q || '').trim();
+  q = raw.normalize('NFKC');
+  if (!q) return [];
+  const lower = searchFold(q).text;
+  const head = idx.filter(i => i.key.includes(lower)).slice(0, 12).map(i => {
+    const t = searchFold(i.title),
+      p = t.text.indexOf(lower);
+    if (p < 0) return {
+      ...i,
+      titleHtml: i.title
+    };
+    const s = t.at[p];
+    let e = p + lower.length < t.at.length ? t.at[p + lower.length] : i.title.length;
+    if (q.endsWith('ー') && i.title[e] === 'ー') e++; /* 「パワー」の印を「パワ」で切らない */
     return {
       ...i,
-      titleHtml: i.title.replace(re, '<mark>$1</mark>')
+      titleHtml: `${i.title.slice(0, s)}<mark>${i.title.slice(s, e)}</mark>${i.title.slice(e)}`
     };
   });
-  return BODY_SEARCH.search(head, q, data);
+  /* 本文は「インバータ」とも「モーター」とも書く。全角の記号・空白と半角カナを直した語（％Ｚ → %Z）→ 入れた語のまま → 末尾の長音を落とした語の順に引き、
+     まだ出ていないページを足す。長音を落とした語を最後にするのは、印を「パワ」で切らないため。件数の上限は共通部品の既定（8ページ）と同じ */
+  const half = raw.replace(/\u3000/g, ' ').replace(/[！-～｡-ﾟ]+/g, c => c.normalize('NFKC'));
+  const hits = [];
+  new Set([half, raw, half.replace(SEARCH_CHOON, '$1')]).forEach(w => BODY_SEARCH.search(head, w, data).slice(head.length).forEach(r => {
+    if (!hits.some(o => o.id === r.id)) hits.push(r);
+  }));
+  return head.concat(hits.slice(0, 8));
 }
 
 /* ---------- Hash routing ----------
@@ -16510,6 +16641,12 @@ function parseHash() {
   };
 }
 
+/* 着地先の要素。確認問題（q-<問題番号>）は最初の数問しか描かれない。まだ描かれていないか、閉じた折りたたみの中なら、確認問題の枠に着ける */
+const landingEl = id => {
+  const el = document.getElementById(id);
+  return /^q-/.test(id) && !(el && !el.closest('details:not([open])')) ? document.getElementById('quiz-box') : el;
+};
+
 /* ---------- App ---------- */
 const App = () => {
   const data = window.WIKI_DATA;
@@ -16524,6 +16661,20 @@ const App = () => {
   // 着地させたいセクションid。ページ描画（KaTeX含む）完了後に scrollIntoView する。
   const [anchor, setAnchor] = useState(() => parseHash().anchor);
   const [mobileOpen, setMobileOpen] = useState(false);
+  // スマホの全画面メニューは、Esc とブラウザの「戻る」でも閉じる
+  useEffect(() => {
+    if (!mobileOpen) return undefined;
+    const close = () => setMobileOpen(false);
+    const onKey = e => {
+      if (e.key === 'Escape' && !e.isComposing) close();
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('popstate', close);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('popstate', close);
+    };
+  }, [mobileOpen]);
   // スマホ幅の「📓 復習」ボタンに出す件数。ホームの「今日やる」と同じ kikaiWikiDue で数え、数え方を二重に持たない。
   // 更新の合図もホームと同じ（記録の変更 section-check-changed・別タブの storage）。
   // 件数は state に持たず、ホーム（WikiReviewToday）と同じく描画のたびに数え直す。state に持つと、
@@ -16561,7 +16712,7 @@ const App = () => {
   // 検索結果から用語集の特定語へ着地させるための対象。tick を持たせることで
   // 同じ語を続けて選択しても effect が再発火する（hash 経由だと再発火しない）。
   const [glossaryFocus, setGlossaryFocus] = useState(null);
-  const searchIdx = useMemo(() => buildSearchIndex(data), [data]);
+  const searchIdx = useMemo(() => buildSearchIndex(data), [data, pagesReady]);
   const searchResults = useMemo(() => searchIndex(searchIdx, searchQuery, data), [searchIdx, searchQuery, data, pagesReady]);
 
   // Apply tweaks to root
@@ -16580,8 +16731,14 @@ const App = () => {
     setAnchor(sectionId || null);
     // 日本語アンカー（gl-同期速度 等）はエンコードして格納（reload 時は parseHash が decode）
     location.hash = sectionId ? `${id}/${encodeURIComponent(sectionId)}` : id;
-    if (!sectionId) window.scrollTo({
+    // 別のページへ移るときは先に先頭へ戻す（着地先が見つからない古い記録のリンクでも、先頭に着く）
+    if (!sectionId || id !== page) window.scrollTo({
       top: 0,
+      behavior: 'auto'
+    });
+    // 同じ節を続けて押すと page も anchor も変わらず、下の着地の effect が走らない。ここで直接移る
+    else if (sectionId === anchor) landingEl(sectionId)?.scrollIntoView({
+      block: 'start',
       behavior: 'auto'
     });
   };
@@ -16610,7 +16767,7 @@ const App = () => {
     if (!anchor) return;
     let tries = 0;
     const timer = setInterval(() => {
-      const el = document.getElementById(anchor);
+      const el = landingEl(anchor);
       if (el) {
         el.scrollIntoView({
           block: 'start',
@@ -16746,9 +16903,10 @@ const App = () => {
     className: "review-badge",
     "aria-hidden": "true"
   }, reviewDueN > 99 ? '99+' : reviewDueN)), /*#__PURE__*/React.createElement("button", {
-    className: "mobile-menu-btn",
+    className: `mobile-menu-btn${mobileOpen ? ' open' : ''}`,
     onClick: () => setMobileOpen(o => !o),
-    "aria-label": "メニュー"
+    "aria-expanded": mobileOpen,
+    "aria-label": mobileOpen ? 'メニューを閉じる' : 'メニュー'
   }, /*#__PURE__*/React.createElement("svg", {
     width: "20",
     height: "20",
@@ -16756,7 +16914,17 @@ const App = () => {
     fill: "none",
     stroke: "currentColor",
     strokeWidth: "2"
-  }, /*#__PURE__*/React.createElement("line", {
+  }, mobileOpen ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("line", {
+    x1: "5",
+    y1: "5",
+    x2: "19",
+    y2: "19"
+  }), /*#__PURE__*/React.createElement("line", {
+    x1: "19",
+    y1: "5",
+    x2: "5",
+    y2: "19"
+  })) : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("line", {
     x1: "3",
     y1: "6",
     x2: "21",
@@ -16771,7 +16939,7 @@ const App = () => {
     y1: "18",
     x2: "21",
     y2: "18"
-  }))), window.TweaksPanel && /*#__PURE__*/React.createElement(window.TweaksPanel, {
+  })))), window.TweaksPanel && /*#__PURE__*/React.createElement(window.TweaksPanel, {
     title: "Tweaks"
   }, /*#__PURE__*/React.createElement(window.TweakSection, {
     title: "表示"
@@ -24037,7 +24205,7 @@ const DCMachinePage = ({
 }, "4."), "励磁方式"), /*#__PURE__*/React.createElement("div", {
   className: "table-wrap"
 }, /*#__PURE__*/React.createElement("table", {
-  className: "data"
+  className: "data cards-m"
 }, /*#__PURE__*/React.createElement("caption", null, "表1.1.1  ", /*#__PURE__*/React.createElement(Term, null, "励磁"), "方式の比較"), /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", {
   scope: "col"
 }, "方式"), /*#__PURE__*/React.createElement("th", {
@@ -24050,15 +24218,55 @@ const DCMachinePage = ({
   scope: "col"
 }, "特徴"), /*#__PURE__*/React.createElement("th", {
   scope: "col"
-}, "用途"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Term, null, "他励"), "式"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Term, null, "界磁"), "を別電源"), /*#__PURE__*/React.createElement("td", null, "負荷によらず一定"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Eq, {
+}, "用途"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Term, null, "他励"), "式"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "結線"
+}, /*#__PURE__*/React.createElement(Term, null, "界磁"), "を別電源"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "磁束 φ"
+}, "負荷によらず一定"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "トルク特性"
+}, /*#__PURE__*/React.createElement(Eq, {
   tex: "T \\propto I_a"
-})), /*#__PURE__*/React.createElement("td", null, "速度安定性◎"), /*#__PURE__*/React.createElement("td", null, "圧延機など精密制御")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Term, null, "分巻"), "式（自励）"), /*#__PURE__*/React.createElement("td", null, "界磁と", /*#__PURE__*/React.createElement(Term, null, "電機子"), "を並列"), /*#__PURE__*/React.createElement("td", null, "ほぼ一定（界磁電流が端子電圧で決まる）"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Eq, {
+})), /*#__PURE__*/React.createElement("td", {
+  "data-label": "特徴"
+}, "速度安定性◎"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "用途"
+}, "圧延機など精密制御")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Term, null, "分巻"), "式（自励）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "結線"
+}, "界磁と", /*#__PURE__*/React.createElement(Term, null, "電機子"), "を並列"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "磁束 φ"
+}, "ほぼ一定（界磁電流が端子電圧で決まる）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "トルク特性"
+}, /*#__PURE__*/React.createElement(Eq, {
   tex: "T \\propto I_a"
-})), /*#__PURE__*/React.createElement("td", null, "定速度特性"), /*#__PURE__*/React.createElement("td", null, "送風機・工作機械")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Term, null, "直巻"), "式（自励）"), /*#__PURE__*/React.createElement("td", null, "界磁と電機子を直列"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Eq, {
+})), /*#__PURE__*/React.createElement("td", {
+  "data-label": "特徴"
+}, "定速度特性"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "用途"
+}, "送風機・工作機械")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Term, null, "直巻"), "式（自励）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "結線"
+}, "界磁と電機子を直列"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "磁束 φ"
+}, /*#__PURE__*/React.createElement(Eq, {
   tex: "\\phi \\propto I_a"
-}), "（不飽和域）"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Eq, {
+}), "（不飽和域）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "トルク特性"
+}, /*#__PURE__*/React.createElement(Eq, {
   tex: "T \\propto I_a^{2}"
-})), /*#__PURE__*/React.createElement("td", null, "始動トルク大、無負荷で過速度"), /*#__PURE__*/React.createElement("td", null, "電車・クレーン")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Term, null, "複巻"), "式（自励）"), /*#__PURE__*/React.createElement("td", null, "分巻＋直巻"), /*#__PURE__*/React.createElement("td", null, "和動: 両者が加わる／差動: 打ち消す"), /*#__PURE__*/React.createElement("td", null, "和動は両者の中間"), /*#__PURE__*/React.createElement("td", null, "和動は始動トルクが大きく速度変動も小さい。", /*#__PURE__*/React.createElement("strong", null, "差動は負荷が増すと φ が減って速度が上がる"), "ため不安定になりやすく、用途は限られる"), /*#__PURE__*/React.createElement("td", null, "圧延・巻上げ"))))), /*#__PURE__*/React.createElement(Box, {
+})), /*#__PURE__*/React.createElement("td", {
+  "data-label": "特徴"
+}, "始動トルク大、無負荷で過速度"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "用途"
+}, "電車・クレーン")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Term, null, "複巻"), "式（自励）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "結線"
+}, "分巻＋直巻"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "磁束 φ"
+}, "和動: 両者が加わる／差動: 打ち消す"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "トルク特性"
+}, "和動は両者の中間"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "特徴"
+}, "和動は始動トルクが大きく速度変動も小さい。", /*#__PURE__*/React.createElement("strong", null, "差動は負荷が増すと φ が減って速度が上がる"), "ため不安定になりやすく、用途は限られる"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "用途"
+}, "圧延・巻上げ"))))), /*#__PURE__*/React.createElement(Box, {
   kind: "tip",
   label: "トルク特性の違いは「φ が負荷で動くかどうか」だけから出る"
 }, /*#__PURE__*/React.createElement("p", null, "トルクの式は ", /*#__PURE__*/React.createElement(Eq, {
@@ -24634,7 +24842,7 @@ const DCMachinePage = ({
 }), " のどこを動かすかで分類できる。"), "新しい原理は出てこないので、式のどの文字に触るのかで整理する。"), /*#__PURE__*/React.createElement("div", {
   className: "table-wrap"
 }, /*#__PURE__*/React.createElement("table", {
-  className: "data"
+  className: "data cards-m"
 }, /*#__PURE__*/React.createElement("caption", null, "表1.1.2  速度制御の3方式 — 式のどこを動かすか"), /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", {
   scope: "col"
 }, "方式"), /*#__PURE__*/React.createElement("th", {
@@ -24645,17 +24853,41 @@ const DCMachinePage = ({
   scope: "col"
 }, "効率"), /*#__PURE__*/React.createElement("th", {
   scope: "col"
-}, "備考"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "電圧制御")), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Eq, {
+}, "備考"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "電圧制御")), /*#__PURE__*/React.createElement("td", {
+  "data-label": "動かす量"
+}, /*#__PURE__*/React.createElement(Eq, {
   tex: "V"
-})), /*#__PURE__*/React.createElement("td", null, "下げれば遅く・上げれば速く"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "良い"), "（余分な抵抗で熱を捨てない）"), /*#__PURE__*/React.createElement("td", null, "電圧は定格値までしか上げられないので、定格速度", /*#__PURE__*/React.createElement("strong", null, "以下"), "で使う。", /*#__PURE__*/React.createElement(Eq, {
+})), /*#__PURE__*/React.createElement("td", {
+  "data-label": "速度の向き"
+}, "下げれば遅く・上げれば速く"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "効率"
+}, /*#__PURE__*/React.createElement("strong", null, "良い"), "（余分な抵抗で熱を捨てない）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "備考"
+}, "電圧は定格値までしか上げられないので、定格速度", /*#__PURE__*/React.createElement("strong", null, "以下"), "で使う。", /*#__PURE__*/React.createElement(Eq, {
   tex: "\\phi"
 }), " は定格のままなので、定格電流で出せるトルク ", /*#__PURE__*/React.createElement(Eq, {
   tex: "T = K'\\phi I_a"
-}), " は速度によらず同じ＝", /*#__PURE__*/React.createElement("strong", null, "定トルク領域"))), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, /*#__PURE__*/React.createElement(Term, null, "界磁制御"))), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Eq, {
+}), " は速度によらず同じ＝", /*#__PURE__*/React.createElement("strong", null, "定トルク領域"))), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, /*#__PURE__*/React.createElement(Term, null, "界磁制御"))), /*#__PURE__*/React.createElement("td", {
+  "data-label": "動かす量"
+}, /*#__PURE__*/React.createElement(Eq, {
   tex: "\\phi"
-})), /*#__PURE__*/React.createElement("td", null, "弱めれば", /*#__PURE__*/React.createElement("strong", null, "速く"), "なる"), /*#__PURE__*/React.createElement("td", null, "良い（", /*#__PURE__*/React.createElement(Term, null, "界磁"), "電流は小さい）"), /*#__PURE__*/React.createElement("td", null, "定格速度より上へは φ を弱めるしかない（弱め界磁）。電流は定格値までしか流せないので、φ を 1/m にすると出せるトルクも 1/m。速度は m 倍になるので出力 P＝Tω は変わらない＝", /*#__PURE__*/React.createElement("strong", null, "定出力領域"), "（「出せるトルク」は定格電流での上限の話。負荷トルクが変わらなければ、実際のトルクは負荷と同じで、電流のほうが増える。下の Box）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "抵抗制御")), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Eq, {
+})), /*#__PURE__*/React.createElement("td", {
+  "data-label": "速度の向き"
+}, "弱めれば", /*#__PURE__*/React.createElement("strong", null, "速く"), "なる"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "効率"
+}, "良い（", /*#__PURE__*/React.createElement(Term, null, "界磁"), "電流は小さい）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "備考"
+}, "定格速度より上へは φ を弱めるしかない（弱め界磁）。電流は定格値までしか流せないので、φ を 1/m にすると出せるトルクも 1/m。速度は m 倍になるので出力 P＝Tω は変わらない＝", /*#__PURE__*/React.createElement("strong", null, "定出力領域"), "（「出せるトルク」は定格電流での上限の話。負荷トルクが変わらなければ、実際のトルクは負荷と同じで、電流のほうが増える。下の Box）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "抵抗制御")), /*#__PURE__*/React.createElement("td", {
+  "data-label": "動かす量"
+}, /*#__PURE__*/React.createElement(Eq, {
   tex: "R_a"
-}), " を外から増やす"), /*#__PURE__*/React.createElement("td", null, "遅くなる"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "悪い")), /*#__PURE__*/React.createElement("td", null, "直列抵抗で ", /*#__PURE__*/React.createElement(Eq, {
+}), " を外から増やす"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "速度の向き"
+}, "遅くなる"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "効率"
+}, /*#__PURE__*/React.createElement("strong", null, "悪い")), /*#__PURE__*/React.createElement("td", {
+  "data-label": "備考"
+}, "直列抵抗で ", /*#__PURE__*/React.createElement(Eq, {
   tex: "I_a^2 R"
 }), " を熱に捨てる。簡便だが連続運転には向かない"))))), /*#__PURE__*/React.createElement(Box, {
   kind: "mistake",
@@ -45925,7 +46157,7 @@ const PowerElecPage = ({
 }, "ゲート電圧を下げるだけ"), "で済む。 ゲート駆動回路が小さくなり、スイッチング周波数も上げやすい。"), /*#__PURE__*/React.createElement("div", {
   className: "table-wrap"
 }, /*#__PURE__*/React.createElement("table", {
-  className: "data-table"
+  className: "data-table cards-m"
 }, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", {
   scope: "col"
 }, "素子"), /*#__PURE__*/React.createElement("th", {
@@ -45938,11 +46170,61 @@ const PowerElecPage = ({
   scope: "col"
 }, "速度・容量の傾向"), /*#__PURE__*/React.createElement("th", {
   scope: "col"
-}, "主な用途"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "ダイオード"), /*#__PURE__*/React.createElement("td", null, "ゲート無し"), /*#__PURE__*/React.createElement("td", null, "—（オンも制御できない）"), /*#__PURE__*/React.createElement("td", null, "電流が自然に零になるまで導通"), /*#__PURE__*/React.createElement("td", null, "—"), /*#__PURE__*/React.createElement("td", null, "整流・還流")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "サイリスタ（SCR）"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "電流"), "駆動（ゲート電流でトリガ）"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "できない")), /*#__PURE__*/React.createElement("td", null, "主電流を保持電流より小さくする（転流）"), /*#__PURE__*/React.createElement("td", null, "低速・大容量"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Term, null, "位相制御"), "整流・", /*#__PURE__*/React.createElement(Term, null, "サイクロコンバータ"))), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "GTO"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "電流"), "駆動"), /*#__PURE__*/React.createElement("td", null, "できる"), /*#__PURE__*/React.createElement("td", null, "ゲートに", /*#__PURE__*/React.createElement("span", {
+}, "主な用途"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "ダイオード"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "ゲートの駆動"
+}, "ゲート無し"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "自己消弧"
+}, "—（オンも制御できない）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "オフにする手段"
+}, "電流が自然に零になるまで導通"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "速度・容量の傾向"
+}, "—"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "主な用途"
+}, "整流・還流")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "サイリスタ（SCR）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "ゲートの駆動"
+}, /*#__PURE__*/React.createElement("strong", null, "電流"), "駆動（ゲート電流でトリガ）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "自己消弧"
+}, /*#__PURE__*/React.createElement("strong", null, "できない")), /*#__PURE__*/React.createElement("td", {
+  "data-label": "オフにする手段"
+}, "主電流を保持電流より小さくする（転流）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "速度・容量の傾向"
+}, "低速・大容量"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "主な用途"
+}, /*#__PURE__*/React.createElement(Term, null, "位相制御"), "整流・", /*#__PURE__*/React.createElement(Term, null, "サイクロコンバータ"))), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "GTO"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "ゲートの駆動"
+}, /*#__PURE__*/React.createElement("strong", null, "電流"), "駆動"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "自己消弧"
+}, "できる"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "オフにする手段"
+}, "ゲートに", /*#__PURE__*/React.createElement("span", {
   className: "marker"
-}, "逆向きの大きな電流"), "を流す"), /*#__PURE__*/React.createElement("td", null, "IGBT より低速・大容量"), /*#__PURE__*/React.createElement("td", null, "大容量インバータ")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "パワーMOSFET"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "電圧"), "駆動（ゲートは絶縁）"), /*#__PURE__*/React.createElement("td", null, "できる"), /*#__PURE__*/React.createElement("td", null, "ゲート電圧を下げる"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("span", {
+}, "逆向きの大きな電流"), "を流す"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "速度・容量の傾向"
+}, "IGBT より低速・大容量"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "主な用途"
+}, "大容量インバータ")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "パワーMOSFET"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "ゲートの駆動"
+}, /*#__PURE__*/React.createElement("strong", null, "電圧"), "駆動（ゲートは絶縁）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "自己消弧"
+}, "できる"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "オフにする手段"
+}, "ゲート電圧を下げる"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "速度・容量の傾向"
+}, /*#__PURE__*/React.createElement("span", {
   className: "marker"
-}, "最も高速"), "・小容量"), /*#__PURE__*/React.createElement("td", null, "低電圧・高周波スイッチング")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "IGBT"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, "電圧"), "駆動（ゲートは絶縁）"), /*#__PURE__*/React.createElement("td", null, "できる"), /*#__PURE__*/React.createElement("td", null, "ゲート電圧を下げる"), /*#__PURE__*/React.createElement("td", null, "MOSFET より低速・GTO より高速・中〜大容量"), /*#__PURE__*/React.createElement("td", null, "汎用インバータ（6個ブリッジ）"))))), /*#__PURE__*/React.createElement("p", {
+}, "最も高速"), "・小容量"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "主な用途"
+}, "低電圧・高周波スイッチング")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "IGBT"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "ゲートの駆動"
+}, /*#__PURE__*/React.createElement("strong", null, "電圧"), "駆動（ゲートは絶縁）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "自己消弧"
+}, "できる"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "オフにする手段"
+}, "ゲート電圧を下げる"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "速度・容量の傾向"
+}, "MOSFET より低速・GTO より高速・中〜大容量"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "主な用途"
+}, "汎用インバータ（6個ブリッジ）"))))), /*#__PURE__*/React.createElement("p", {
   style: {
     margin: "6px 0 0",
     fontSize: "12.5px",
@@ -47341,7 +47623,7 @@ const PowerElecPage = ({
 }, "番号の振り方は問題図に合わせて読み替える"), "。 本質は番号ではなく", /*#__PURE__*/React.createElement("strong", null, "「電流を上げるアーム（P 側）か、下ろすアーム（N 側）か」"), "で、 そのアームで", /*#__PURE__*/React.createElement("strong", null, "電流が素子の順方向か逆方向か"), "だけが導通素子を決める。"), /*#__PURE__*/React.createElement("div", {
   className: "table-wrap"
 }, /*#__PURE__*/React.createElement("table", {
-  className: "data"
+  className: "data cards-m"
 }, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("th", {
   scope: "col"
 }, "モード"), /*#__PURE__*/React.createElement("th", {
@@ -47356,51 +47638,107 @@ const PowerElecPage = ({
   scope: "col"
 }, "電流が通る道"), /*#__PURE__*/React.createElement("th", {
   scope: "col"
-}, "電力の向き"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "1"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Eq, {
+}, "電力の向き"))), /*#__PURE__*/React.createElement("tbody", null, /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", {
+  "data-label": "モード"
+}, "1"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "ゲート信号"
+}, /*#__PURE__*/React.createElement(Eq, {
   tex: "Q_1,Q_2"
-}), " へ"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Eq, {
+}), " へ"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "出力電圧"
+}, /*#__PURE__*/React.createElement(Eq, {
   tex: "+E"
-})), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("span", {
+})), /*#__PURE__*/React.createElement("td", {
+  "data-label": "電流の向き"
+}, /*#__PURE__*/React.createElement("span", {
   className: "marker"
-}, "まだ負"), "（前の向きのまま）"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, /*#__PURE__*/React.createElement(Eq, {
+}, "まだ負"), "（前の向きのまま）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "導通する素子"
+}, /*#__PURE__*/React.createElement("strong", null, /*#__PURE__*/React.createElement(Eq, {
   tex: "D_1,D_2"
-})), "（ダイオード）"), /*#__PURE__*/React.createElement("td", null, "B → 負荷 → A → ", /*#__PURE__*/React.createElement(Eq, {
+})), "（ダイオード）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "電流が通る道"
+}, "B → 負荷 → A → ", /*#__PURE__*/React.createElement(Eq, {
   tex: "D_1"
 }), " → P → 電源 → N → ", /*#__PURE__*/React.createElement(Eq, {
   tex: "D_2"
-}), " → B"), /*#__PURE__*/React.createElement("td", null, "負荷 → 電源（", /*#__PURE__*/React.createElement("strong", null, /*#__PURE__*/React.createElement(Term, null, "回生")), "）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "2"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Eq, {
+}), " → B"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "電力の向き"
+}, "負荷 → 電源（", /*#__PURE__*/React.createElement("strong", null, /*#__PURE__*/React.createElement(Term, null, "回生")), "）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", {
+  "data-label": "モード"
+}, "2"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "ゲート信号"
+}, /*#__PURE__*/React.createElement(Eq, {
   tex: "Q_1,Q_2"
-}), " へ"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Eq, {
+}), " へ"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "出力電圧"
+}, /*#__PURE__*/React.createElement(Eq, {
   tex: "+E"
-})), /*#__PURE__*/React.createElement("td", null, "正（電圧と同じ向き）"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, /*#__PURE__*/React.createElement(Eq, {
+})), /*#__PURE__*/React.createElement("td", {
+  "data-label": "電流の向き"
+}, "正（電圧と同じ向き）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "導通する素子"
+}, /*#__PURE__*/React.createElement("strong", null, /*#__PURE__*/React.createElement(Eq, {
   tex: "Q_1,Q_2"
-})), "（トランジスタ）"), /*#__PURE__*/React.createElement("td", null, "P → ", /*#__PURE__*/React.createElement(Eq, {
+})), "（トランジスタ）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "電流が通る道"
+}, "P → ", /*#__PURE__*/React.createElement(Eq, {
   tex: "Q_1"
 }), " → A → 負荷 → B → ", /*#__PURE__*/React.createElement(Eq, {
   tex: "Q_2"
-}), " → N"), /*#__PURE__*/React.createElement("td", null, "電源 → 負荷（", /*#__PURE__*/React.createElement(Term, null, "力行"), "）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "3"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Eq, {
+}), " → N"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "電力の向き"
+}, "電源 → 負荷（", /*#__PURE__*/React.createElement(Term, null, "力行"), "）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", {
+  "data-label": "モード"
+}, "3"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "ゲート信号"
+}, /*#__PURE__*/React.createElement(Eq, {
   tex: "Q_3,Q_4"
-}), " へ"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Eq, {
+}), " へ"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "出力電圧"
+}, /*#__PURE__*/React.createElement(Eq, {
   tex: "-E"
-})), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("span", {
+})), /*#__PURE__*/React.createElement("td", {
+  "data-label": "電流の向き"
+}, /*#__PURE__*/React.createElement("span", {
   className: "marker"
-}, "まだ正"), "（前の向きのまま）"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, /*#__PURE__*/React.createElement(Eq, {
+}, "まだ正"), "（前の向きのまま）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "導通する素子"
+}, /*#__PURE__*/React.createElement("strong", null, /*#__PURE__*/React.createElement(Eq, {
   tex: "D_3,D_4"
-})), "（ダイオード）"), /*#__PURE__*/React.createElement("td", null, "A → 負荷 → B → ", /*#__PURE__*/React.createElement(Eq, {
+})), "（ダイオード）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "電流が通る道"
+}, "A → 負荷 → B → ", /*#__PURE__*/React.createElement(Eq, {
   tex: "D_3"
 }), " → P → 電源 → N → ", /*#__PURE__*/React.createElement(Eq, {
   tex: "D_4"
-}), " → A"), /*#__PURE__*/React.createElement("td", null, "負荷 → 電源（", /*#__PURE__*/React.createElement("strong", null, "回生"), "）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", null, "4"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Eq, {
+}), " → A"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "電力の向き"
+}, "負荷 → 電源（", /*#__PURE__*/React.createElement("strong", null, "回生"), "）")), /*#__PURE__*/React.createElement("tr", null, /*#__PURE__*/React.createElement("td", {
+  "data-label": "モード"
+}, "4"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "ゲート信号"
+}, /*#__PURE__*/React.createElement(Eq, {
   tex: "Q_3,Q_4"
-}), " へ"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement(Eq, {
+}), " へ"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "出力電圧"
+}, /*#__PURE__*/React.createElement(Eq, {
   tex: "-E"
-})), /*#__PURE__*/React.createElement("td", null, "負（電圧と同じ向き）"), /*#__PURE__*/React.createElement("td", null, /*#__PURE__*/React.createElement("strong", null, /*#__PURE__*/React.createElement(Eq, {
+})), /*#__PURE__*/React.createElement("td", {
+  "data-label": "電流の向き"
+}, "負（電圧と同じ向き）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "導通する素子"
+}, /*#__PURE__*/React.createElement("strong", null, /*#__PURE__*/React.createElement(Eq, {
   tex: "Q_3,Q_4"
-})), "（トランジスタ）"), /*#__PURE__*/React.createElement("td", null, "P → ", /*#__PURE__*/React.createElement(Eq, {
+})), "（トランジスタ）"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "電流が通る道"
+}, "P → ", /*#__PURE__*/React.createElement(Eq, {
   tex: "Q_3"
 }), " → B → 負荷 → A → ", /*#__PURE__*/React.createElement(Eq, {
   tex: "Q_4"
-}), " → N"), /*#__PURE__*/React.createElement("td", null, "電源 → 負荷（力行）"))))), /*#__PURE__*/React.createElement(Box, {
+}), " → N"), /*#__PURE__*/React.createElement("td", {
+  "data-label": "電力の向き"
+}, "電源 → 負荷（力行）"))))), /*#__PURE__*/React.createElement(Box, {
   kind: "tip",
   label: "導通素子は「電圧と電流の向きが合っているか」だけで決まる"
 }, /*#__PURE__*/React.createElement("p", {
